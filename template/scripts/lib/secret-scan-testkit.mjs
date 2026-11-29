@@ -78,13 +78,13 @@ export function gitleaks(args, { cwd, env } = {}) {
   }
 }
 
-/** A throwaway directory with an isolated git configuration (no user hooks, templates or signing). */
+/** A throwaway directory with an isolated git configuration (no user hooks, templates, signing or auto-maintenance: a background repack after a commit races a `git clone --local` of the same repository). */
 export function sandbox(prefix = 'secret-scan-') {
   const base = mkdtempSync(path.join(tmpdir(), prefix));
   const home = path.join(base, 'home');
   mkdirSync(home);
   const gitconfig = path.join(home, '.gitconfig');
-  writeFileSync(gitconfig, '[user]\n\tname = T\n\temail = t@example.com\n[protocol "file"]\n\tallow = always\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[commit]\n\tgpgsign = false\n');
+  writeFileSync(gitconfig, '[user]\n\tname = T\n\temail = t@example.com\n[protocol "file"]\n\tallow = always\n[init]\n\tdefaultBranch = main\n[advice]\n\tdetachedHead = false\n[commit]\n\tgpgsign = false\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n');
   const env = { PATH: process.env.PATH, HOME: home, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', LANG: 'C', GIT_TERMINAL_PROMPT: '0' };
   return { base, env, cleanup: () => rmSync(base, { recursive: true, force: true }) };
 }
