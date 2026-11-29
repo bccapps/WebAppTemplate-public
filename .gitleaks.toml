@@ -224,10 +224,31 @@ secretGroup = 1
 entropy = 3.5
 keywords = ["smx_"]
 
+[[rules]]
+id = "vx-discord-bot-token"
+description = "Discord bot token (<base64url of the bot's user id>.<6 characters>.<27 or more>: the first part is the base64url of a decimal snowflake, so it starts with M, N or O and has 23 to 26 characters); a credential a host stores, not minted by VX — vx-conversation-core connectors/ts/core/src/redaction.ts (TOKEN_PATTERNS), vx-public nest/interaction/utils/maskKnownSecrets.ts"
+regex = '''\b([MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})'''
+secretGroup = 1
+entropy = 4.0
+
+[[rules]]
+id = "vx-meta-access-token"
+description = "Meta Graph API access token (Facebook, Instagram, WhatsApp Cloud API): EAA followed by at least 80 letters or digits (real Graph tokens are about 150 to 250 characters), not inside a base64 run: no letter, digit, + or / before it, none of those or = after it (base64 data such as an embedded audio file contains EAA… runs); a credential a host stores, not minted by VX — vx-conversation-core connectors/ts/core/src/redaction.ts (TOKEN_PATTERNS), vx-public nest/interaction/utils/maskKnownSecrets.ts"
+regex = '''(?:^|[^A-Za-z0-9+/])(EAA[A-Za-z0-9]{80,})(?:[^A-Za-z0-9+/=]|$)'''
+secretGroup = 1
+entropy = 4.5
+keywords = ["EAA"]
+
 [[allowlists]]
 description = "Deliberately fake VX secrets: FAKE or EXAMPLE right after the prefix (and the OAuth marker), by value, never by path"
 regexTarget = "secret"
 regexes = ['''^(?:ac_live_|whsec_|llmpt_|ctd_|tkp_|mst_|ffg_|pwk_|acs_|ahe_|ahf_|ahi_|ahr_|sup_|smx_|tk_|cm_|sm_)(?:at_|rt_|cs_)?(?:FAKE|EXAMPLE)''']
+
+[[allowlists]]
+description = "Deliberately fake third-party tokens: FAKE or EXAMPLE right after the first characters (EAAFAKE…), by value, for the third-party shape rules only"
+targetRules = ["vx-discord-bot-token", "vx-meta-access-token"]
+regexTarget = "secret"
+regexes = ['''^(?:[MNO]|EAA)(?:FAKE|EXAMPLE)''']
 
 # ---- .gitleaks.local.toml (project rules, verbatim) ----
 # vx-public's own gitleaks additions, appended to the generated .gitleaks.toml (node template/scripts/gitleaks-config.mjs .).
