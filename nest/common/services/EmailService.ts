@@ -32,6 +32,16 @@ export type SendEmailOptions = {
   headers?: Record<string, string>;
   /** Plain-text alternative. Improves deliverability on bulk sends. */
   text?: string;
+  /**
+   * `Message-ID` of this message, `<local@domain>` (printable ASCII, no blank, no CR/LF): lets a caller that threads conversations
+   * know the id before the relay answers. Absent: nodemailer generates one. An invalid value fails the send
+   * (`success: false`), nothing is sent.
+   */
+  messageId?: string;
+  /** `In-Reply-To`: the `Message-ID` (`<local@domain>`) of the message this one answers. */
+  inReplyTo?: string;
+  /** `References`: the `Message-ID`s (`<local@domain>`, oldest first) of the thread this message belongs to; the newest 50 are sent. */
+  references?: string[];
   attachments?: Array<{
     filename: string;
     content: string | Buffer;
@@ -65,6 +75,30 @@ const EMAIL_IN_TEXT = /(?<![^\s<>,;:"'()@])([^\s<>,;:"'()@]+)@([^\s<>,;:"'()@]+)
  */
 export function maskEmailAddresses(text: string): string {
   return text.replace(EMAIL_IN_TEXT, (_match, local: string, domain: string) => `${local.charAt(0)}***@${domain}`);
+}
+
+/** RFC 5322 `atext` and `.` (the dot-atom of `id-left` / `id-right`): printable ASCII, no `<`, `>`, `@`, quote, parenthesis, comma, colon, semicolon, bracket, backslash or blank. */
+const MESSAGE_ID_SHAPE = /^<[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+@[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]+>$/;
+
+/** The most `References` entries sent: the newest ones (the end of the list), as RFC 5322 §3.6.4 advises for a long thread. */
+export const MAX_REFERENCES = 50;
+
+/** True for a `Message-ID` of the shape `<local@domain>`: printable ASCII (RFC 5322 dot-atoms), one `@`, no blank (CR/LF, U+0085 and the other Unicode separators included), no angle bracket inside, 255 characters at most. */
+export function isValidMessageId(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 255 && MESSAGE_ID_SHAPE.test(value);
+}
+
+/** The last `MAX_REFERENCES` entries of `references` (the newest); `undefined` stays `undefined`. */
+export function cappedReferences(references?: string[]): string[] | undefined {
+  return references === undefined ? undefined : references.slice(-MAX_REFERENCES);
+}
+
+/** The first threading option that is not a valid `<local@domain>` id, as an error text, or `null` when all are valid. */
+export function threadingOptionsError(options?: SendEmailOptions): string | null {
+  if (options?.messageId !== undefined && !isValidMessageId(options.messageId)) return 'Invalid messageId';
+  if (options?.inReplyTo !== undefined && !isValidMessageId(options.inReplyTo)) return 'Invalid inReplyTo';
+  if (options?.references !== undefined && !(Array.isArray(options.references) && options.references.every(isValidMessageId))) return 'Invalid references';
+  return null;
 }
 
 /** Masked recipient list for a log line: the addresses only (display names dropped), or `***` when none is found. */
@@ -209,6 +243,11 @@ export class EmailService {
     html: string,
     options?: SendEmailOptions,
   ): Promise<SendEmailResult> {
+    const threadingError = threadingOptionsError(options);
+    if (threadingError) {
+      this.logger.warn(threadingError);
+      return { success: false, error: threadingError };
+    }
     const transport = this.getTransport();
     if (!transport) {
       const provider = this.getConfigValue('common_email_provider');
@@ -233,6 +272,9 @@ export class EmailService {
         bcc: options?.bcc,
         replyTo: options?.replyTo,
         headers: options?.headers,
+        messageId: options?.messageId,
+        inReplyTo: options?.inReplyTo,
+        references: cappedReferences(options?.references),
         attachments: options?.attachments,
       });
       this.logger.log(`Email sent to ${maskRecipients(to)}, messageId: ${info.messageId}`);

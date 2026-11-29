@@ -34,7 +34,7 @@ export function secretFormatsPath(candidates = SECRET_FORMATS_CANDIDATES) {
 
 let cached = null;
 
-/** The parsed registry (`formats`, `oauth`, `charsets`, `fakeMarkers`, `identifiers`). */
+/** The parsed registry (`formats`, `thirdPartyShapes`, `oauth`, `charsets`, `fakeMarkers`, `identifiers`). */
 export function loadSecretFormats(file = secretFormatsPath()) {
   if (cached?.file === file) return cached.registry;
   const registry = JSON.parse(readFileSync(file, 'utf8'));
@@ -42,8 +42,38 @@ export function loadSecretFormats(file = secretFormatsPath()) {
     if (!/^[a-z][a-z0-9_]{1,10}_$/.test(format.prefix)) throw new Error(`secret-formats.json: ${format.id}: bad prefix`);
     if (!registry.charsets[format.charset]) throw new Error(`secret-formats.json: ${format.id}: unknown charset ${format.charset}`);
   }
+  const ids = new Set(registry.formats.map((format) => format.id));
+  for (const shape of registry.thirdPartyShapes ?? []) {
+    const problem = shapeProblem(shape, ids);
+    if (problem) throw new Error(`secret-formats.json: ${shape.id}: ${problem}`);
+    ids.add(shape.id);
+  }
   cached = { file, registry };
   return registry;
+}
+
+/** True when `regex` holds a look-around (`(?<=`, `(?<!`, `(?=`, `(?!`) or a named group `(?<`: RE2 (gitleaks) has none of them. Escapes and character classes are skipped. */
+export function hasLookaround(regex) {
+  return /\(\?(?:<|=|!)/.test(regex.replace(/\\./g, '').replace(/\[[^\]]*\]/g, ''));
+}
+
+/** What is wrong with a third-party shape (no group 1, a regex that does not compile or is not RE2-compatible, a duplicate id...), or `null`. */
+function shapeProblem(shape, ids) {
+  if (ids.has(shape.id)) return 'duplicate id';
+  if (typeof shape.regex === 'string' && hasLookaround(shape.regex)) return 'regex has a look-around (RE2, used by gitleaks, has none)';
+  if (!(shape.minEntropy >= 0) || !Array.isArray(shape.keywords) || !shape.fakeAfter) return 'minEntropy >= 0, keywords (array) and fakeAfter are required';
+  try {
+    if (new RegExp(`${shape.regex}|`).exec('').length !== 2) return 'regex must have exactly one group (the secret)';
+    new RegExp(shape.fakeAfter);
+  } catch {
+    return 'regex or fakeAfter does not compile';
+  }
+  return null;
+}
+
+/** The third-party credential shapes of the registry (Discord bot token, Meta access token...), in registry order. */
+export function thirdPartyShapes(registry = loadSecretFormats()) {
+  return registry.thirdPartyShapes ?? [];
 }
 
 /** Every distinct prefix of the registry, in registry order. */

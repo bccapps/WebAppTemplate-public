@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { regularMembers } from './lib/validation-archive.mjs';
-import { TOKEN_PREFIXES, findLeaks, openLogSource, parseSince, scrubForDisplay } from './lib/validation-logs.mjs';
+import { LEAK_PATTERNS, TOKEN_PREFIXES, findLeaks, shannonEntropy, openLogSource, parseSince, scrubForDisplay } from './lib/validation-logs.mjs';
 import { secretPrefixes } from './lib/secret-formats.mjs';
 import { checkFilesUnder, loadRegistry, readSchema, validateSchema } from './lib/validation-registry.mjs';
 
@@ -314,9 +314,42 @@ test('detectors: every prefix of the secret-format registry is a prefixed token 
   }
 });
 
+/** A random base62 string (the alphabet of a Meta Graph token), built at run time. */
+const b62 = (n) => randomBytes(n * 2).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, n).padEnd(n, 'q');
+
+test('detectors: a Discord bot token and a Meta access token are leaks (third-party shapes), placeholders and dotted text are not', () => {
+  const b64 = (n) => randomBytes(n * 2).toString('base64url').replace(/[^A-Za-z0-9_-]/g, 'x').slice(0, n);
+  const discord = `M${b64(23)}.${b64(6)}.${b64(30)}`;
+  const meta = `EAA${b62(100)}`;
+  assert.deepEqual(findLeaks(`bot ${discord} ok`, false).map((l) => [l.type, l.severity, l.length]), [['discord-bot-token', 'high', discord.length]]);
+  assert.ok(findLeaks(`token=${meta}&x=1`, false).some((l) => l.type === 'meta-access-token' && l.severity === 'high'));
+  assert.ok(!scrubForDisplay(`bot ${discord}`).includes(discord.slice(3, 20)));
+  for (const text of ['Version 1.2.3 of the app, see www.example.org/docs.html', `M${'A'.repeat(22)}.${'b'.repeat(6)}.${'C'.repeat(27)}`, `EAA${'A'.repeat(30)}`, `EAA${'A'.repeat(100)}`, `UklGRg/EAA${meta.slice(3)}`, `x+${meta}`, `${meta}=`, `${meta}/x`, 'org.springframework.boot.autoconfigure.SpringBootApplication']) {
+    assert.deepEqual(findLeaks(text, false).filter((l) => /^(discord|meta)-/.test(l.type)), [], text);
+  }
+  assert.ok(shannonEntropy('aaaa') === 0 && Math.abs(shannonEntropy('abcd') - 2) < 1e-9);
+});
+
+test('detectors: a third-party shape is a leak ABOVE its entropy floor (the comparison of gitleaks), not at it', () => {
+  const discord = LEAK_PATTERNS.find((pattern) => pattern.type === 'discord-bot-token');
+  const atFloor = '0123456789abcdef'.repeat(2); // 16 symbols, equal counts: exactly 4 bits per character, the Discord floor
+  assert.equal(shannonEntropy(atFloor), 4);
+  assert.equal(discord.accept(['', atFloor]), false);
+  assert.equal(discord.accept(['', `${atFloor}ghij`]), true);
+});
+
+test('detectors: two third-party tokens one character apart are both reported and both scrubbed (the regex consumes a boundary character)', () => {
+  const [one, two] = [`EAA${b62(100)}`, `EAA${b62(100)}`];
+  const leaks = findLeaks(`${one} ${two}`, false).filter((leak) => leak.type === 'meta-access-token');
+  assert.equal(leaks.length, 2);
+  const scrubbed = scrubForDisplay(`a=${one} ${two}!`);
+  assert.ok(!scrubbed.includes(one.slice(3, 30)) && !scrubbed.includes(two.slice(3, 30)));
+  assert.match(scrubbed, /^a=\[meta-access-token [^\]]+\] \[meta-access-token [^\]]+\]!$/);
+});
+
 test('no ReDoS: hostile 100 KB lines are scanned and scrubbed in under 100 ms', () => {
   const N = 100_000;
-  for (const unit of ['a', 'a@', 'a.', 'eyJ', 'password=', 'x://a:', 'bearer ', 'f', 'tk_', 'Ab1+', '!']) {
+  for (const unit of ['a', 'a@', 'a.', 'M', 'Ma.', 'EAA', 'EAA1+', 'eyJ', 'eyJ-', 'password=', 'x://a:', 'bearer ', 'f', 'tk_', 'Ab1+', '!']) {
     const text = unit.repeat(Math.ceil(N / unit.length)).slice(0, N);
     const t0 = performance.now();
     findLeaks(text, true);

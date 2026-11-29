@@ -244,14 +244,40 @@ export interface GuardedRequest {
   method: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: string;
+  /** IDLE timeout of the socket, ms: fires when nothing moves for that long (a target that drips bytes never trips it). */
   timeoutMs: number;
-  /** Bytes of the response body kept (default 4 096). */
+  /**
+   * HARD total deadline, ms, covering connect, headers and body: the request is destroyed and rejects `TIMEOUT` however
+   * active the socket is. Default: `timeoutMs`, at least `DEFAULT_GUARDED_DEADLINE_MS`; a finite value only, clamped to
+   * [1, `MAX_GUARDED_DEADLINE_MS`] (`guardedDeadlineMs`).
+   */
+  deadlineMs?: number;
+  /** Bytes of the response body kept (default 4 096); the connection is destroyed as soon as the body is longer. */
   maxBodyBytes?: number;
+}
+
+/** Default hard deadline of `guardedRequest` (30 s), never shorter than the request's own idle `timeoutMs`. */
+export const DEFAULT_GUARDED_DEADLINE_MS = 30_000;
+
+/** Longest hard deadline of `guardedRequest` (10 minutes): a larger or infinite value (`Infinity` is a 1 ms timer in Node) is clamped to it. */
+export const MAX_GUARDED_DEADLINE_MS = 600_000;
+
+/**
+ * The hard deadline of a request, ms, always in [1, `MAX_GUARDED_DEADLINE_MS`]. `deadlineMs` is used only when finite
+ * (`NaN`, `Infinity` and a non-number fall back to the default); the default is the larger of `timeoutMs` and
+ * `DEFAULT_GUARDED_DEADLINE_MS`, an unusable (`NaN`) `timeoutMs` counting as 0.
+ */
+export function guardedDeadlineMs(request: Pick<GuardedRequest, 'timeoutMs' | 'deadlineMs'>): number {
+  const idle = Number.isNaN(request.timeoutMs) ? 0 : request.timeoutMs;
+  const fallback = Math.max(idle, DEFAULT_GUARDED_DEADLINE_MS);
+  const wanted = typeof request.deadlineMs === 'number' && Number.isFinite(request.deadlineMs) ? request.deadlineMs : fallback;
+  return Math.min(MAX_GUARDED_DEADLINE_MS, Math.max(1, wanted));
 }
 
 /**
  * ONE HTTP exchange through the guard: a literal IP is checked before the request, a name at connection time; a
- * redirect is never followed (`REDIRECT_REFUSED`); a fresh socket per call (`agent: false`). Throws `NetGuardError`.
+ * redirect is never followed (`REDIRECT_REFUSED`); a fresh socket per call (`agent: false`); an idle timeout AND a hard
+ * total deadline (`TIMEOUT`). Throws `NetGuardError`.
  */
 export async function guardedRequest(target: URL, request: GuardedRequest, guard: AddressGuard): Promise<GuardedResponse> {
   if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new NetGuardError('ADDRESS_REFUSED');
@@ -262,23 +288,47 @@ export async function guardedRequest(target: URL, request: GuardedRequest, guard
   return response;
 }
 
+/** Collects the body of `res`, at most `maxBytes`: `onBody` runs at the end of the response, or as soon as more than `maxBytes` arrived (the rest is never read). */
+function readBody(res: http.IncomingMessage, maxBytes: number, onBody: (body: string) => void): void {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const text = (): string => Buffer.concat(chunks).toString('utf8');
+  res.on('data', (chunk: Buffer) => {
+    if (size < maxBytes) chunks.push(chunk.subarray(0, maxBytes - size));
+    size += chunk.length;
+    if (size > maxBytes) onBody(text());
+  });
+  res.on('end', () => onBody(text()));
+}
+
 function exchange(url: URL, request: GuardedRequest, guard: AddressGuard): Promise<GuardedResponse> {
   const maxBytes = request.maxBodyBytes ?? 4096;
   return new Promise<GuardedResponse>((resolve, reject) => {
+    let settled = false;
+    let deadline: NodeJS.Timeout | undefined;
+    const settle = (finish: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      finish();
+    };
     const headers = { ...(request.headers ?? {}), ...(request.body !== undefined ? { 'content-length': String(Buffer.byteLength(request.body)) } : {}) };
     const transport = url.protocol === 'https:' ? https : http;
     const req = transport.request(url, { method: request.method, headers, lookup: guardedLookup(guard), agent: false, timeout: request.timeoutMs }, (res) => {
-      const chunks: Buffer[] = [];
-      let size = 0;
-      res.on('data', (chunk: Buffer) => {
-        if (size < maxBytes) chunks.push(chunk.subarray(0, maxBytes - size));
-        size += chunk.length;
-      });
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
-      res.on('error', () => reject(new NetGuardError('NETWORK')));
+      readBody(res, maxBytes, (body) => settle(() => {
+        req.destroy();
+        resolve({ status: res.statusCode ?? 0, body });
+      }));
+      res.on('error', () => settle(() => reject(new NetGuardError('NETWORK'))));
     });
-    req.on('timeout', () => req.destroy(new NetGuardError('TIMEOUT')));
-    req.on('error', (err: Error) => reject(err instanceof NetGuardError ? err : new NetGuardError('NETWORK')));
+    const expire = (): void => settle(() => {
+      req.destroy();
+      reject(new NetGuardError('TIMEOUT'));
+    });
+    deadline = setTimeout(expire, guardedDeadlineMs(request));
+    deadline.unref();
+    req.on('timeout', expire);
+    req.on('error', (err: Error) => settle(() => reject(err instanceof NetGuardError ? err : new NetGuardError('NETWORK'))));
     req.end(request.body);
   });
 }

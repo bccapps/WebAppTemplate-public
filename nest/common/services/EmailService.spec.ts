@@ -9,7 +9,7 @@
 
 import { describe, expect, it, jest } from '@jest/globals';
 import * as nodemailer from 'nodemailer';
-import { EmailService, SMTP_TIMEOUTS, maskEmailAddresses, maskRecipients } from './EmailService';
+import { EmailService, MAX_REFERENCES, SMTP_TIMEOUTS, cappedReferences, isValidMessageId, maskEmailAddresses, maskRecipients, threadingOptionsError } from './EmailService';
 
 const serviceWith = (config: Record<string, string>): EmailService =>
   new EmailService({} as never, { getDecryptedValue: (key: string) => config[key] ?? '' } as never);
@@ -118,5 +118,91 @@ describe('EmailService per-message sender name', () => {
 
   it('falls back to the global name when the override is blank', async () => {
     expect(await sentFrom({ fromName: '  ' })).toBe('"Global" <noreply@example.com>');
+  });
+});
+
+describe('EmailService threading headers (messageId, inReplyTo, references)', () => {
+  const smtp = { common_email_provider: 'smtp', common_email_smtpHost: 'relay.example.com', common_email_smtpPort: '465', common_email_smtpSecure: 'true', common_email_fromAddress: 'noreply@example.com' };
+
+  it('accepts <local@domain> and refuses everything else, CR/LF included', () => {
+    for (const ok of ['<a@b.c>', '<thread.1+x@mail.example.org>', '<0123456789abcdef@host>']) expect(isValidMessageId(ok)).toBe(true);
+    const bad = ['', 'a@b.c', '<a@b.c', 'a@b.c>', '<@b.c>', '<a@>', '<a@b@c>', '<a b@c>', '<a@b.c>\r\nBcc: x@y.z', '<a\n@b.c>', '<<a@b.c>>', `<${'a'.repeat(260)}@b.c>`];
+    const unicodeAndPunctuation = ['<a\u0085b@c.d>', '<a@b\u0085c.d>', '<é@b.c>', '<a@bé.c>', '<a\u2028b@c.d>', '<a\u00a0b@c.d>', '<"a"@b.c>', '<a(b)@c.d>', '<a@b(c).d>', '<a,b@c.d>', '<a:b@c.d>', '<a;b@c.d>', '<a[b]@c.d>', '<a\\b@c.d>', '<a\tb@c.d>', '<a\u007fb@c.d>', '<a\u0000b@c.d>'];
+    for (const value of unicodeAndPunctuation) expect(isValidMessageId(value)).toBe(false);
+    for (const value of bad) expect(isValidMessageId(value)).toBe(false);
+    expect(isValidMessageId(undefined)).toBe(false);
+    expect(isValidMessageId(42)).toBe(false);
+  });
+
+  it('caps references at the newest 50 (a 2,000-entry thread is not sent whole) and keeps a short list as it is', () => {
+    const thread = Array.from({ length: 2000 }, (_, index) => `<m${index}@x.test>`);
+    expect(MAX_REFERENCES).toBe(50);
+    expect(threadingOptionsError({ references: thread })).toBeNull();
+    const capped = cappedReferences(thread) as string[];
+    expect(capped).toHaveLength(50);
+    expect(capped[0]).toBe('<m1950@x.test>');
+    expect(capped[49]).toBe('<m1999@x.test>');
+    expect(cappedReferences(['<a@b.c>'])).toEqual(['<a@b.c>']);
+    expect(cappedReferences(undefined)).toBeUndefined();
+  });
+
+  it('sends at most 50 references to the transport, the newest', async () => {
+    const send = jest.fn(async (_message: unknown) => ({ messageId: 'id' }));
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail: send, close: () => undefined } as never);
+    const thread = Array.from({ length: 2000 }, (_, index) => `<m${index}@x.test>`);
+    await serviceWith(smtp).sendEmail('a@b.c', 's', '<p>x</p>', { references: thread });
+    create.mockRestore();
+    const sent = (send.mock.calls[0][0] as { references: string[] }).references;
+    expect(sent).toHaveLength(50);
+    expect(sent.at(-1)).toBe('<m1999@x.test>');
+  });
+
+  it('threadingOptionsError names the first invalid option and is null for none or valid ones', () => {
+    expect(threadingOptionsError()).toBeNull();
+    expect(threadingOptionsError({ text: 'x' })).toBeNull();
+    expect(threadingOptionsError({ messageId: '<a@b.c>', inReplyTo: '<p@b.c>', references: ['<r@b.c>', '<p@b.c>'] })).toBeNull();
+    expect(threadingOptionsError({ messageId: 'nope' })).toBe('Invalid messageId');
+    expect(threadingOptionsError({ inReplyTo: '<a@b.c>\r\nX: y' })).toBe('Invalid inReplyTo');
+    expect(threadingOptionsError({ references: ['<r@b.c>', 'bad'] })).toBe('Invalid references');
+  });
+
+  it('hands the three ids to the transport', async () => {
+    const send = jest.fn(async (_message: unknown) => ({ messageId: '<m@x.test>', response: '250 OK' }));
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail: send, close: () => undefined } as never);
+    const result = await serviceWith(smtp).sendEmail('a@b.c', 's', '<p>x</p>', { messageId: '<m@x.test>', inReplyTo: '<p@x.test>', references: ['<r@x.test>', '<p@x.test>'] });
+    create.mockRestore();
+    expect(result).toMatchObject({ success: true, messageId: '<m@x.test>' });
+    expect(send.mock.calls[0][0]).toMatchObject({ messageId: '<m@x.test>', inReplyTo: '<p@x.test>', references: ['<r@x.test>', '<p@x.test>'] });
+  });
+
+  it('the real nodemailer writes them as headers and keeps the given Message-ID', async () => {
+    const real = nodemailer.createTransport({ streamTransport: true, buffer: true });
+    let raw = '';
+    const capture = { sendMail: async (message: never) => { const info = await real.sendMail(message); raw = String(info.message); return info; }, close: () => undefined };
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue(capture as never);
+    const result = await serviceWith(smtp).sendEmail('a@b.c', 's', '<p>x</p>', { messageId: '<m@x.test>', inReplyTo: '<p@x.test>', references: ['<r@x.test>', '<p@x.test>'] });
+    create.mockRestore();
+    expect(result.messageId).toBe('<m@x.test>');
+    expect(raw).toContain('Message-ID: <m@x.test>');
+    expect(raw).toContain('In-Reply-To: <p@x.test>');
+    expect(raw).toMatch(/References: <r@x\.test>\s+<p@x\.test>/);
+  });
+
+  it('an invalid id fails the send before any transport is touched (success false, nothing sent)', async () => {
+    const send = jest.fn(async (_message: unknown) => ({ messageId: 'id' }));
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail: send, close: () => undefined } as never);
+    const result = await serviceWith(smtp).sendEmail('a@b.c', 's', '<p>x</p>', { messageId: '<a@b.c>\r\nBcc: x@y.z' });
+    expect(result).toEqual({ success: false, error: 'Invalid messageId' });
+    expect(create).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    create.mockRestore();
+  });
+
+  it('leaves the ids undefined when the caller gives none (existing callers are unchanged)', async () => {
+    const send = jest.fn(async (_message: unknown) => ({ messageId: 'id' }));
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail: send, close: () => undefined } as never);
+    await serviceWith(smtp).sendEmail('a@b.c', 's', '<p>x</p>', { text: 'plain' });
+    create.mockRestore();
+    expect(send.mock.calls[0][0]).toMatchObject({ messageId: undefined, inReplyTo: undefined, references: undefined, text: 'plain' });
   });
 });

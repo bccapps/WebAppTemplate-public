@@ -11,7 +11,8 @@
 // Generates the gitleaks configuration of a project (`.gitleaks.toml`) from the single registry of secret formats
 // (`nest/common/validation/secret-formats.json` of vx-public): the default gitleaks rules, one exact rule per VX format
 // (prefix, alphabet, length, entropy), one per family of mcp-access OAuth tokens, an allowlist BY VALUE for deliberately
-// fake secrets (`<prefix>FAKE…`), then the project's own rules and allowlists, copied verbatim from `.gitleaks.local.toml`.
+// fake secrets (`<prefix>FAKE…`), one rule per third-party shape (`thirdPartyShapes`: Discord bot token, Meta access token),
+// then the project's own rules and allowlists, copied verbatim from `.gitleaks.local.toml`.
 // Run by scripts/update_common.sh; a hand-written `.gitleaks.toml` is never overwritten (exit 3 and how to migrate it).
 //
 //   node scripts/gitleaks-config.mjs [<project root>]           write <root>/.gitleaks.toml (default: the current directory)
@@ -21,7 +22,7 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { escapeRegExp, loadSecretFormats } from './lib/secret-formats.mjs';
+import { escapeRegExp, loadSecretFormats, thirdPartyShapes } from './lib/secret-formats.mjs';
 
 export const CONFIG_FILE = '.gitleaks.toml';
 export const LOCAL_FILE = '.gitleaks.local.toml';
@@ -76,8 +77,21 @@ export function oauthRuleOf(format, registry) {
   };
 }
 
+/** Rule of one third-party shape (`thirdPartyShapes`): its own regex (group 1 = the secret), entropy floor and keywords. */
+export function shapeRuleOf(shape) {
+  return { id: `${RULE_ID_PREFIX}${shape.id}`, description: `${shape.description} — ${shape.source}`, regex: shape.regex, entropy: shape.minEntropy, keywords: shape.keywords };
+}
+
 export function rulesOf(registry) {
-  return registry.formats.flatMap((format) => (format.oauth ? [ruleOf(format, registry), oauthRuleOf(format, registry)] : [ruleOf(format, registry)]));
+  const formatRules = registry.formats.flatMap((format) => (format.oauth ? [ruleOf(format, registry), oauthRuleOf(format, registry)] : [ruleOf(format, registry)]));
+  return [...formatRules, ...thirdPartyShapes(registry).map(shapeRuleOf)];
+}
+
+/** `^(?:<every fakeAfter>)(?:FAKE|EXAMPLE)` for the third-party shapes (`EAAFAKE…`), or `null` when there is none. */
+export function fakeShapeRegex(registry) {
+  const shapes = thirdPartyShapes(registry);
+  if (shapes.length === 0) return null;
+  return `^(?:${shapes.map((shape) => shape.fakeAfter).join('|')})(?:${registry.fakeMarkers.map(escapeRegExp).join('|')})`;
 }
 
 /** `^(?:<every prefix>)(?:(?:at_|rt_|cs_))?(?:FAKE|EXAMPLE)`: a fake value is recognised by its marker, by value. */
@@ -87,10 +101,25 @@ export function fakeValueRegex(registry) {
   return `^(?:${prefixes})(?:${markers})?(?:${registry.fakeMarkers.map(escapeRegExp).join('|')})`;
 }
 
+/** The `[[allowlists]]` block of the fake third-party tokens (`EAAFAKE…`), limited to the shape rules (`targetRules`): a fake of another rule is not excused by it. Empty when there is no shape. */
+function fakeShapeAllowlist(registry) {
+  const regex = fakeShapeRegex(registry);
+  if (regex === null) return [];
+  const rules = thirdPartyShapes(registry).map((shape) => tomlString(`${RULE_ID_PREFIX}${shape.id}`)).join(', ');
+  return [
+    '',
+    '[[allowlists]]',
+    `description = ${tomlString(`Deliberately fake third-party tokens: ${registry.fakeMarkers.join(' or ')} right after the first characters (EAAFAKE…), by value, for the third-party shape rules only`)}`,
+    `targetRules = [${rules}]`,
+    'regexTarget = "secret"',
+    `regexes = [${tomlRegex(regex)}]`,
+  ];
+}
+
 function renderRule(rule) {
   const lines = ['[[rules]]', `id = ${tomlString(rule.id)}`, `description = ${tomlString(rule.description)}`, `regex = ${tomlRegex(rule.regex)}`, 'secretGroup = 1'];
   if (rule.entropy > 0) lines.push(`entropy = ${rule.entropy.toFixed(1)}`);
-  lines.push(`keywords = ${tomlArray(rule.keywords)}`);
+  if (rule.keywords.length > 0) lines.push(`keywords = ${tomlArray(rule.keywords)}`);
   return lines.join('\n');
 }
 
@@ -126,6 +155,7 @@ export function renderGitleaksConfig(registry, local = null) {
     `description = ${tomlString(`Deliberately fake VX secrets: ${registry.fakeMarkers.join(' or ')} right after the prefix (and the OAuth marker), by value, never by path`)}`,
     'regexTarget = "secret"',
     `regexes = [${tomlRegex(fakeValueRegex(registry))}]`,
+    ...fakeShapeAllowlist(registry),
   ];
   if (local !== null && local.trim()) parts.push('', `# ---- ${LOCAL_FILE} (project rules, verbatim) ----`, local.replace(/\s+$/, ''));
   return `${parts.join('\n')}\n`;

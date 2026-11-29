@@ -48,7 +48,7 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 | `providers/telegram/` | `TelegramChannelProvider`, `TelegramBotClient`, `TelegramSender` (file par bot), `TelegramLinkService`, `TelegramBotStateStore`, `TelegramUpdateHandler`, `TelegramBotPoller`, `TelegramBotFleet`, `TelegramInboundRegistry`. |
 | `controllers/` | `InteractionMeController`, `InteractionAdminController`, `TelegramWebhookController` ; `interactionRequest.ts` (`RequireHumanSessionInterceptor`). |
 | `pure/` | Fonctions pures : textes, validation, plan de livraison, codes, boutons Telegram, mises à jour Telegram, corps HTTP. |
-| `utils/` | `maskKnownSecrets.ts`, `netGuard.ts` (garde SSRF extraite d'AgentHub). |
+| `utils/` | `maskKnownSecrets.ts` (formes de clés et de jetons connues : OpenAI / Anthropic, Stripe, GitHub, GitLab, Slack, AWS, Google, Telegram, JWT, **jeton de bot Discord, jeton d'accès Meta `EAA…` (80 caractères alphanumériques au moins, ni précédé ni suivi d'un caractère base64 : une donnée base64 comme un fichier audio embarqué n'en est pas un)**, bloc de clé privée, en-tête `Authorization` ; **temps linéaire**, chaque motif testé sur une suite hostile : le bloc de clé privée est trouvé en un seul passage par `maskPrivateKeys`, non par un motif paresseux `[\s\S]*?` quadratique sur un texte à nombreux `-----BEGIN` sans `-----END` ; le JWT commence au début d'une suite de son alphabet, non à un `\b` qui se déclenche après chaque `-` et rendait `eyJ-eyJ-…` quadratique : un JWT collé juste après un `-` n'est donc plus reconnu), `netGuard.ts` (garde SSRF extraite d'AgentHub ; `guardedRequest` : délai d'inactivité `timeoutMs` **et échéance ferme totale `deadlineMs`**, voir « Sécurité »). |
 | `dtos/`, `mappers/` | DTO du §11.4, conversions entité → DTO. |
 | `testing/` | `interactionConformance.testkit.ts` (suite du §17), `interactionHardening.testkit.ts` (durcissement C1), `interactionConcurrency.testkit.ts` (Postgres seulement), `interactionHarness.ts`, `interactionFakes.ts`, `sqliteEngineEnv.ts`. |
 | `locales/interaction.{fr,en}.json` | Libellés de la configuration (`interaction_*`) et textes rendus par le serveur (`interaction.server.*`). |
@@ -424,7 +424,14 @@ bornes reprend le défaut. Libellés : `locales/interaction.<lang>.json` (`inter
   contrôlée à la connexion (rebinding compris, IPv6 mappée / traduite SIIT / NAT64 / 6to4), jamais d'adresse privée, pas
   de redirection suivie, URL normalisée passée à `web-push` (même hôte que celui jugé) ; socket borné (`limitSocket` :
   échéance ferme = délai du fournisseur, 64 Kio reçus au plus), car `web-push` accumule toute la réponse et n'a qu'un délai
-  d'inactivité.
+  d'inactivité. `guardedRequest` (un échange HTTP, sans redirection) a deux horloges : `timeoutMs` (inactivité du socket) et
+  `deadlineMs`, **échéance ferme** sur tout l'échange (connexion, en-têtes, corps) : à son terme la requête est détruite et
+  rejetée `TIMEOUT`, même si le serveur distille un octet à la fois (l'inactivité ne se déclenche alors jamais). Défaut de
+  `deadlineMs` : `max(timeoutMs, DEFAULT_GUARDED_DEADLINE_MS = 30 s)` (`guardedDeadlineMs`), donc les appelants existants
+  (`timeoutMs` seul) sont inchangés ; la valeur est **toujours finie et bornée à [1 ms, `MAX_GUARDED_DEADLINE_MS` = 10 min]**
+  (un `deadlineMs` non fini est ignoré au profit du défaut, un `timeoutMs` infini donne 10 min : `Infinity` serait un minuteur
+  de 1 ms), et son minuteur est `unref()` (il ne retient pas le processus). Le corps est lu jusqu'à `maxBodyBytes` ; **dès qu'il
+  les dépasse**, la réponse est rendue (statut, corps coupé) et la connexion détruite, sans attendre l'échéance.
 - Routes `/me` en session utilisateur humaine seulement (jeton d'API refusé) ; `/admin` administrateurs ; webhook Telegram
   `404` uniforme, secret vérifié avant tout accès base, chaque mise à jour traitée au plus une fois.
 
@@ -491,4 +498,4 @@ côté front). SQLite exige `better-sqlite3` (sinon ignoré) ; Postgres exige `I
   endpoint jamais cité), `controllers/interactionRequest.spec.ts` (`isHumanSessionRequest` : marqueur positif exigé, jeton
   d'API et identifiants machine refusés), `providers/browser/WebPushSender.real.spec.ts` (la vraie bibliothèque `web-push`, si installée :
   rebinding refusé par l'agent gardé), `adapters/ConfigVapidKeySource.spec.ts` (deux instances, caches périmés, verrou
-  non bloquant : une seule paire écrite), `utils/netGuard.spec.ts` (formes d'adresses, identifiants, ports, sockets bornés).
+  non bloquant : une seule paire écrite), `utils/netGuard.spec.ts` (formes d'adresses, identifiants, ports, sockets bornés, échéance ferme de `guardedRequest` contre un serveur qui distille son corps ou ses en-têtes), `utils/maskKnownSecrets.spec.ts` (formes Discord / Meta et texte pointé ordinaire laissé intact, blocs de clé privée identiques au motif paresseux d'origine, temps linéaire en forme de rapport : un quart de l'entrée contre l'entrée entière, jamais une borne absolue).

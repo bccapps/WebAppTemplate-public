@@ -14,10 +14,12 @@ import {
   PREFIXED_IDENTIFIERS,
   SECRET_FORMATS,
   SECRET_FORMAT_PREFIXES,
+  SECRET_SHAPES,
   URL_SECRET_PREFIXES,
   secretFormatOf,
   secretFormatPattern,
   validateSecretFormatRegistry,
+  hasLookaround,
 } from './secretFormats';
 import { leaksSecret, randomSecretBody, secretFormatFixtures } from './secretFixtures.testkit';
 import { sanitizeTraceFields, sanitizeTraceString } from './traceSanitizer';
@@ -87,6 +89,66 @@ describe('secret-formats.json', () => {
     expect(() => validateSecretFormatRegistry({ ...base, formats: [{ ...ok, prefix: 'AB_' }] })).toThrow(/prefix/);
     expect(() => validateSecretFormatRegistry({ ...base, formats: [{ ...ok, charset: 'nope' as 'hex' }] })).toThrow(/unknown charset/);
     expect(() => validateSecretFormatRegistry({ ...base, formats: [{ ...ok, length: undefined }] })).toThrow(/length/);
+  });
+});
+
+describe('thirdPartyShapes (credentials of a third party that a host stores, recognised by shape)', () => {
+  /** A random sample of each shape, built at run time (no secret-shaped literal in the repository). */
+  const samples: Record<string, () => string> = {
+    'discord-bot-token': () => `${'MNO'[Math.floor(Math.random() * 3)]}${randomSecretBody('base64url', 24)}.${randomSecretBody('base64url', 6)}.${randomSecretBody('base64url', 38)}`,
+    'meta-access-token': () => `EAA${randomSecretBody('base62', 80 + Math.floor(Math.random() * 170))}`,
+  };
+
+  it('lists the Discord bot token and the Meta access token, each id once, none shadowing a format id', () => {
+    expect(SECRET_SHAPES.map((shape) => shape.id)).toEqual(['discord-bot-token', 'meta-access-token']);
+    for (const shape of SECRET_SHAPES) expect(SECRET_FORMATS.some((format) => format.id === shape.id)).toBe(false);
+  });
+
+  it.each(SECRET_SHAPES.map((shape) => [shape.id, shape] as const))('%s: its regex finds a random sample as group 1, and the entropy floor sits under 2 000 random draws', (id, shape) => {
+    const regex = new RegExp(shape.regex);
+    for (let i = 0; i < 2000; i++) {
+      const sample = samples[id]();
+      expect(regex.exec(`token ${sample} end`)?.[1]).toBe(sample);
+      expect(shannon(sample)).toBeGreaterThan(shape.minEntropy);
+    }
+  });
+
+  it('does not match ordinary dotted text or near misses, and a placeholder is under the entropy floor', () => {
+    const [discord, meta] = SECRET_SHAPES.map((shape) => new RegExp(shape.regex));
+    const filler = (n: number): string => 'A'.repeat(n);
+    for (const text of ['Version 1.2.3 of the app, see www.example.org/docs.html', 'org.springframework.boot.autoconfigure.SpringBootApplication', 'report.final.v2.pdf and archive.tar.gz', `A${filler(23)}.${'b'.repeat(6)}.${'C'.repeat(30)}`, `M${filler(21)}.${'b'.repeat(6)}.${'C'.repeat(30)}`, `M${filler(23)}.${'b'.repeat(5)}.${'C'.repeat(30)}`, `M${filler(23)}.${'b'.repeat(6)}.${'C'.repeat(26)}`]) {
+      expect(discord.test(text)).toBe(false);
+    }
+    for (const text of [`EAA${filler(19)}`, `EAA${filler(79)}`, 'EAAB is a word, so is EAAAA']) expect(meta.test(text)).toBe(false);
+    // Base64 data (an embedded audio file) holds EAA… runs: a base64 character before, `+` `/` `=` after, is not a token.
+    for (const text of [`x+EAA${filler(100)}`, `a/EAA${filler(100)}`, `Z${filler(5)}EAA${filler(100)}`, `EAA${filler(100)}+x`, `EAA${filler(100)}/x`, `EAA${filler(100)}=`, `${filler(30)}EAA1AFkAhAClANUAAAEuAXABqgH${filler(10)}`]) expect(meta.test(text)).toBe(false);
+    for (const text of [`EAA${filler(80)}`, `token=EAA${filler(80)}&x`, `x_EAA${filler(100)}`, `"EAA${filler(200)}"`, `EAA${filler(80)}\n`]) expect(meta.exec(text)?.[1]).toMatch(/^EAA/);
+    expect(shannon(`EAA${filler(80)}`)).toBeLessThan(SECRET_SHAPES[1].minEntropy);
+    expect(shannon(`M${filler(22)}.${'b'.repeat(6)}.${'C'.repeat(27)}`)).toBeLessThan(SECRET_SHAPES[0].minEntropy);
+  });
+
+  it('a malformed shape fails the load (regex without exactly one group, bad regex, duplicate id, no fakeAfter)', () => {
+    const base = { charsets: { base64url: 'A-Za-z0-9_-', base62: 'A-Za-z0-9', hex: '0-9a-f' }, fakeMarkers: [], oauth: { markers: [], charset: 'base64url', length: 43, minEntropy: 0 }, identifiers: [], formats: [] } as const;
+    const ok = { id: 's', provider: 'p', regex: '\\b(EAA[a-z]{4})', minEntropy: 0, keywords: [], fakeAfter: 'EAA', description: '', source: '' } as const;
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [ok] })).not.toThrow();
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [ok, ok] })).toThrow(/duplicate id/);
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, regex: 'EAA[a-z]{4}' }] })).toThrow(/one group/);
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, regex: '(EAA[a-z' }] })).toThrow(/compile/);
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, fakeAfter: '' }] })).toThrow(/fakeAfter/);
+    expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, minEntropy: -1 }] })).toThrow(/minEntropy/);
+  });
+
+  it('a shape regex that RE2 (gitleaks) cannot compile fails the load: look-behind, look-ahead, negative forms and named groups', () => {
+    const base = { charsets: { base64url: 'A-Za-z0-9_-', base62: 'A-Za-z0-9', hex: '0-9a-f' }, fakeMarkers: [], oauth: { markers: [], charset: 'base64url', length: 43, minEntropy: 0 }, identifiers: [], formats: [] } as const;
+    const ok = { id: 's', provider: 'p', regex: '\\b(EAA[a-z]{4})', minEntropy: 0, keywords: [], fakeAfter: 'EAA', description: '', source: '' } as const;
+    for (const regex of ['(?<![a-z])(EAA[a-z]{4})', '(EAA[a-z]{4})(?![a-z])', '(?<=x)(EAA[a-z]{4})', '(EAA[a-z]{4})(?=x)', '(?<tok>EAA[a-z]{4})']) {
+      expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, regex }] })).toThrow(/look-around/);
+    }
+    // an escaped parenthesis or a class holding the characters is not a look-around
+    for (const regex of ['\\(?<(EAA[a-z]{4})', '(?:^|[(?<!])(EAA[a-z]{4})(?:[^a-z]|$)']) {
+      expect(() => validateSecretFormatRegistry({ ...base, thirdPartyShapes: [{ ...ok, regex }] })).not.toThrow();
+    }
+    expect(hasLookaround('(?:^|[^A-Za-z0-9+/])(EAA[A-Za-z0-9]{80,})(?:[^A-Za-z0-9+/=]|$)')).toBe(false);
   });
 });
 

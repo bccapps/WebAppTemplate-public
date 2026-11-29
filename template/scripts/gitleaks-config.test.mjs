@@ -21,9 +21,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  EXIT_KEPT, GENERATED_MARKER, checkLocalFragment, fakeValueRegex, renderGitleaksConfig, rulesOf, writeGitleaksConfig,
+  EXIT_KEPT, GENERATED_MARKER, checkLocalFragment, fakeShapeRegex, fakeValueRegex, renderGitleaksConfig, rulesOf, writeGitleaksConfig,
 } from './gitleaks-config.mjs';
-import { loadSecretFormats } from './lib/secret-formats.mjs';
+import { hasLookaround, loadSecretFormats, thirdPartyShapes } from './lib/secret-formats.mjs';
 import { fakeSample, formatSamples, gitleaks, gitleaksAvailable, randomBody } from './lib/secret-scan-testkit.mjs';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gitleaks-config.mjs');
@@ -37,7 +37,7 @@ function tempDir() {
 
 test('one exact rule per format, one per family of OAuth tokens, unique ids, deterministic output', () => {
   const rules = rulesOf(registry);
-  const expected = registry.formats.length + registry.formats.filter((f) => f.oauth).length;
+  const expected = registry.formats.length + registry.formats.filter((f) => f.oauth).length + thirdPartyShapes(registry).length;
   assert.equal(rules.length, expected);
   assert.equal(new Set(rules.map((r) => r.id)).size, expected);
   for (const rule of rules) assert.match(rule.id, /^vx-[a-z0-9-]+$/);
@@ -46,7 +46,7 @@ test('one exact rule per format, one per family of OAuth tokens, unique ids, det
   assert.ok(text.startsWith(GENERATED_MARKER));
   assert.match(text, /\[extend\]\nuseDefault = true\n/);
   assert.equal((text.match(/^\[\[rules\]\]$/gm) ?? []).length, expected);
-  assert.equal((text.match(/^\[\[allowlists\]\]$/gm) ?? []).length, 1);
+  assert.equal((text.match(/^\[\[allowlists\]\]$/gm) ?? []).length, 2, 'the prefix allowlist and the fake-shape allowlist');
 });
 
 test('the fake-value allowlist is anchored on a registered prefix and an explicit marker', () => {
@@ -59,6 +59,58 @@ test('the fake-value allowlist is anchored on a registered prefix and an explici
     assert.ok(!regex.test(`${format.prefix}${randomBody(registry, 'base62', 4).toLowerCase()}fake`));
     assert.ok(!regex.test(`x${format.prefix}FAKE`));
   }
+});
+
+test('third-party shapes: one rule each (own regex, group 1, entropy, keywords), and a fake-value allowlist entry anchored on fakeAfter', () => {
+  const shapes = thirdPartyShapes(registry);
+  assert.deepEqual(shapes.map((s) => s.id), ['discord-bot-token', 'meta-access-token']);
+  const rules = rulesOf(registry);
+  for (const shape of shapes) {
+    const rule = rules.find((r) => r.id === `vx-${shape.id}`);
+    assert.ok(rule, shape.id);
+    assert.equal(rule.regex, shape.regex);
+    assert.equal(rule.entropy, shape.minEntropy);
+    assert.deepEqual(rule.keywords, shape.keywords);
+  }
+  const text = renderGitleaksConfig(registry);
+  assert.match(text, /id = "vx-meta-access-token"[\s\S]*?keywords = \["EAA"\]/);
+  assert.doesNotMatch(text.match(/id = "vx-discord-bot-token"[\s\S]*?(?=\[\[)/)[0], /keywords/);
+  const fake = new RegExp(fakeShapeRegex(registry));
+  for (const marker of registry.fakeMarkers) {
+    assert.ok(fake.test(`EAA${marker}0`) && fake.test(`M${marker}0`) && fake.test(`O${marker}0`), marker);
+  }
+  assert.ok(!fake.test(`EAAx${registry.fakeMarkers[0]}`) && !fake.test(`xEAAFAKE`));
+  assert.equal(fakeShapeRegex({ ...registry, thirdPartyShapes: [] }), null);
+  assert.equal(renderGitleaksConfig({ ...registry, thirdPartyShapes: undefined }).includes('vx-discord-bot-token'), false);
+});
+
+test('the fake-shape allowlist is its OWN block, limited to the shape rules (targetRules): the VX prefix allowlist does not carry it', () => {
+  const text = renderGitleaksConfig(registry);
+  const blocks = text.split('[[allowlists]]').slice(1);
+  assert.equal(blocks.length, 2);
+  const [prefixBlock, shapeBlock] = blocks;
+  assert.doesNotMatch(prefixBlock, /targetRules|\^\(\?:\[MNO\]/);
+  assert.match(shapeBlock, /targetRules = \["vx-discord-bot-token", "vx-meta-access-token"\]/);
+  assert.match(shapeBlock, /regexTarget = "secret"/);
+  assert.ok(shapeBlock.includes(fakeShapeRegex(registry)));
+  assert.ok(!prefixBlock.includes(fakeShapeRegex(registry)));
+  assert.equal(renderGitleaksConfig({ ...registry, thirdPartyShapes: [] }).split('[[allowlists]]').length, 2, 'no shape: no second block');
+});
+
+test('the loader refuses a shape regex that RE2 (gitleaks) cannot compile: look-behind, look-ahead, named group; escapes and classes are not look-arounds', () => {
+  const { dir, cleanup } = tempDir();
+  try {
+    const load = (regex, n) => {
+      const file = path.join(dir, `registry-${n}.json`);
+      writeFileSync(file, JSON.stringify({ ...registry, thirdPartyShapes: [{ ...thirdPartyShapes(registry)[1], regex }] }));
+      return loadSecretFormats(file);
+    };
+    const bad = ['(?<![A-Za-z0-9])(EAA[A-Za-z0-9]{80,})', '(EAA[A-Za-z0-9]{80,})(?![A-Za-z0-9])', '(?<=x)(EAA[a-z]{4})', '(EAA[a-z]{4})(?=x)', '(?<tok>EAA[a-z]{4})'];
+    bad.forEach((regex, n) => assert.throws(() => load(regex, n), /look-around/, regex));
+    assert.doesNotThrow(() => load('\\(?<(EAA[a-z]{4})', 10));
+    assert.doesNotThrow(() => load('(?:^|[(?<!])(EAA[a-z]{4})(?:[^a-z]|$)', 11));
+    assert.equal(hasLookaround(thirdPartyShapes(registry)[1].regex), false);
+  } finally { cleanup(); }
 });
 
 test('the project fragment is appended verbatim; what the generated part owns is refused', () => {
@@ -161,6 +213,69 @@ test('gitleaks: fake-marked values and placeholders pass, by value', { skip: NO_
   }
   const found = scanLines(lines);
   assert.deepEqual([...found.entries()].map(([line, rules]) => `${lines[line - 1].split(' ')[1].slice(0, 12)}: ${rules}`), []);
+});
+
+/** Random third-party tokens, built at run time: a Discord bot token and a Meta access token of several lengths. */
+function shapeSamples() {
+  const b64 = (n) => randomBody(registry, 'base64url', n);
+  return [
+    { rule: 'vx-discord-bot-token', value: `M${b64(23)}.${b64(6)}.${b64(27)}` },
+    { rule: 'vx-discord-bot-token', value: `N${b64(25)}.${b64(6)}.${b64(38)}` },
+    { rule: 'vx-meta-access-token', value: `EAA${randomBody(registry, 'base62', 80)}` },
+    { rule: 'vx-meta-access-token', value: `EAA${randomBody(registry, 'base62', 180)}` },
+  ];
+}
+
+test('gitleaks: a Discord bot token and a Meta access token are caught by their own rule', { skip: NO_GITLEAKS }, () => {
+  const samples = shapeSamples();
+  const found = scanLines(samples.map((s) => `x ${s.value} y`));
+  samples.forEach((sample, i) => assert.ok((found.get(i + 1) ?? []).includes(sample.rule), `${sample.rule}: ${(found.get(i + 1) ?? []).join(',') || 'nothing'}`));
+});
+
+test('gitleaks: ordinary dotted text, near misses, placeholders and fake-marked third-party tokens pass', { skip: NO_GITLEAKS }, () => {
+  const A = (n) => 'A'.repeat(n);
+  const ordinary = [
+    'Version 1.2.3 of the app, see www.example.org/docs.html',
+    'org.springframework.boot.autoconfigure.SpringBootApplication',
+    'Meeting notes. Thursday afternoon. Everyone came along happily and early.',
+    `P${A(23)}.${'b'.repeat(6)}.${'C'.repeat(30)}`,
+    `M${A(22)}.${'b'.repeat(6)}.${'C'.repeat(27)}`,
+    `M${A(23)}.${'b'.repeat(5)}.${'C'.repeat(30)}`,
+    `EAA${A(19)}`,
+    `EAA${A(30)}`,
+    `EAA${randomBody(registry, 'base62', 30)}`,
+    `fake EAAFAKE${randomBody(registry, 'base62', 90)}`,
+    `fake EAAEXAMPLE${randomBody(registry, 'base62', 90)}`,
+    `fake MEXAMPLE${randomBody(registry, 'base64url', 17)}.${randomBody(registry, 'base64url', 6)}.${randomBody(registry, 'base64url', 38)}`,
+  ];
+  const found = scanLines(ordinary);
+  assert.deepEqual([...found.entries()].map(([line, rules]) => `${ordinary[line - 1].slice(0, 14)}: ${rules}`), []);
+});
+
+test('gitleaks: base64 data holding an EAA run is not a Meta token (left and right boundaries, 80 characters at least), a token in clear is', { skip: NO_GITLEAKS }, () => {
+  const body = (n) => randomBody(registry, 'base62', n);
+  const lines = [
+    `data UklGRg/EAA${body(120)} end`,
+    `data x+EAA${body(120)} end`,
+    `data Z${body(8)}EAA${body(120)}`,
+    `data EAA${body(120)}+${body(10)} end`,
+    `data EAA${body(120)}/${body(10)} end`,
+    `data EAA${body(120)}= end`,
+    `data EAA${body(79)} end`,
+  ];
+  const meta = (found, i) => (found.get(i + 1) ?? []).includes('vx-meta-access-token');
+  const found = scanLines(lines);
+  assert.deepEqual(lines.map((_, i) => meta(found, i)), lines.map(() => false));
+  const tokens = [`EAA${body(80)}`, `EAA${body(180)}`, `EAA${body(250)}`];
+  const hits = scanLines([`x ${tokens[0]}`, `x="${tokens[1]}";`, `${tokens[2]}`, `a_${tokens[0]} b`]);
+  assert.deepEqual([1, 2, 3, 4].map((line) => (hits.get(line) ?? []).includes('vx-meta-access-token')), [true, true, true, true]);
+});
+
+test('gitleaks: the fake-shape allowlist excuses only the shape rules, not a project rule that sees a value starting with EAAFAKE', { skip: NO_GITLEAKS }, () => {
+  const fake = `EAAFAKE${randomBody(registry, 'base62', 90)}`;
+  const local = ['[[rules]]', 'id = "app-extra"', "regex = '''(EAAFAKE[A-Za-z0-9]{20,})'''", 'secretGroup = 1', ''].join('\n');
+  const found = scanLines([`token ${fake}`], local);
+  assert.deepEqual(found.get(1), ['app-extra'], 'the project rule flags it; the Meta shape rule (excused) does not');
 });
 
 test('gitleaks: a project fragment loads with the generated part and can target a generated rule', { skip: NO_GITLEAKS }, () => {

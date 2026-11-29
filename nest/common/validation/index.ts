@@ -25,12 +25,13 @@ export {
   SECRET_FORMATS,
   SECRET_FORMAT_PREFIXES,
   SECRET_OAUTH_FAMILY,
+  SECRET_SHAPES,
   URL_SECRET_PREFIXES,
   secretCharsetClass,
   secretFormatOf,
   secretFormatPattern,
 } from './secretFormats';
-export type { PrefixedIdentifier, SecretCharset, SecretFormat, SecretOAuthFamily } from './secretFormats';
+export type { PrefixedIdentifier, SecretCharset, SecretFormat, SecretOAuthFamily, SecretShape } from './secretFormats';
 export { CHECK_NAME_PATTERN, isValidCheckName } from './traceLine';
 export type { TraceLine } from './traceLine';
 export { TRACE_CLASS_SHARE, VALIDATION_FILE_PATTERN, resolveValidationLogDir } from './traceFileSink';

@@ -474,7 +474,8 @@ No secret in a repository: gitleaks runs before each commit and push and in CI, 
   redaction, the log leak scan of `validation-report.mjs` and every project's gitleaks rules read it (`nest/common/README.md`,
   « Registre des formats de secrets »).
 - **`.gitleaks.toml` is generated** (`scripts/gitleaks-config.mjs`, by `update_common.sh`): gitleaks' default rules, one
-  exact rule per format (`vx-<id>`; percent-encoded forms are decoded by gitleaks itself), one per family of OAuth tokens, an
+  exact rule per format (`vx-<id>`; percent-encoded forms are decoded by gitleaks itself), one per family of OAuth tokens, one per
+  third-party shape of the registry (`thirdPartyShapes`: Discord bot token, Meta `EAA…` access token; `vx-<id>`), an
   allowlist by value for fake secrets, then `.gitleaks.local.toml` copied verbatim: the project's own rules and allowlists
   (no `title`, `[extend]`, `[allowlist]` or `vx-*` id). Never edit `.gitleaks.toml`. A hand-written one is kept, with a
   warning, until it is migrated: move the project's own rules and allowlists to `.gitleaks.local.toml` (a key rule of an app

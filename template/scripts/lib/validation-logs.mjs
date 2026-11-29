@@ -20,7 +20,7 @@ import { createReadStream, lstatSync, readdirSync, readFileSync, writeFileSync }
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { ARCHIVE_PATTERN, extractValidationFiles } from './validation-archive.mjs';
-import { escapeRegExp, secretPrefixes } from './secret-formats.mjs';
+import { escapeRegExp, secretPrefixes, thirdPartyShapes } from './secret-formats.mjs';
 
 export const VALIDATION_FILE = /^validation-\d{4}-\d{2}-\d{2}\.jsonl$/;
 const MAX_DEPTH = 3;
@@ -147,6 +147,29 @@ export const TOKEN_PREFIXES = [...new Set([...secretPrefixes(), ...THIRD_PARTY_T
 /** Longest first: an alternation stops at its first match. */
 const TOKEN_PREFIX_ALTERNATION = [...TOKEN_PREFIXES].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|');
 
+/** Shannon entropy (bits per character), the measure of gitleaks and of `minEntropy` in the registry. */
+export function shannonEntropy(value) {
+  const counts = new Map();
+  for (const char of value) counts.set(char, (counts.get(char) ?? 0) + 1);
+  let bits = 0;
+  for (const count of counts.values()) bits -= (count / value.length) * Math.log2(count / value.length);
+  return bits;
+}
+
+/**
+ * One detector per third-party shape of the registry (Discord bot token, Meta access token): its regex, group 1, its
+ * entropy floor (a match is a leak ABOVE it, the comparison of gitleaks). `shape`: the regex may consume a boundary
+ * character around group 1 (RE2 has no look-around), so the scans resume at the end of group 1 (`d` flag).
+ */
+const SHAPE_PATTERNS = thirdPartyShapes().map((shape) => ({
+  type: shape.id,
+  regex: new RegExp(shape.regex, 'gd'),
+  group: 1,
+  shape: true,
+  accept: (match) => shannonEntropy(match[1]) > shape.minEntropy,
+  severity: () => 'high',
+}));
+
 /**
  * Leak detectors. `high` fails the report; the shapes that also occur in harmless application logs (hashes, e-mails)
  * are `high` only in validation files, where the sanitizer must have removed them. Each pattern starts at a run
@@ -162,6 +185,7 @@ export const LEAK_PATTERNS = [
     accept: (match) => /[0-9A-Z]/.test(match[1]),
     severity: () => 'high',
   },
+  ...SHAPE_PATTERNS,
   { type: 'aws-key', regex: /(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])/g, severity: () => 'high' },
   { type: 'private-key', regex: /-----BEGIN [A-Z ]{0,40}PRIVATE KEY-----/g, severity: () => 'high' },
   { type: 'url-credentials', regex: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/"']{1,256}:([^\s@/"']{1,256})@/gi, group: 1, accept: (m) => !NOT_A_VALUE.test(m[1]), severity: () => 'high' },
@@ -194,12 +218,22 @@ function chunksOf(text) {
   return chunks;
 }
 
+/** Every match of `pattern` in `chunk`; a `shape` pattern resumes at the end of group 1, so that two tokens one character apart are both found. */
+function* matchesOf(pattern, chunk) {
+  if (!pattern.shape) return yield* chunk.matchAll(pattern.regex);
+  const regex = new RegExp(pattern.regex.source, pattern.regex.flags);
+  for (let match = regex.exec(chunk); match !== null; match = regex.exec(chunk)) {
+    yield match;
+    regex.lastIndex = match.indices[1][1];
+  }
+}
+
 /** Secret-looking values of one line: type, severity, length, fingerprint (≥ 12 characters only), never the value. */
 export function findLeaks(text, inValidation) {
   const found = new Map();
   for (const chunk of chunksOf(text)) {
     for (const pattern of LEAK_PATTERNS) {
-      for (const match of chunk.matchAll(pattern.regex)) {
+      for (const match of matchesOf(pattern, chunk)) {
         if (pattern.accept && !pattern.accept(match)) continue;
         const value = match[pattern.group ?? 0];
         const fp = value.length >= MIN_FINGERPRINT_LENGTH ? fingerprint(value) : null;
@@ -211,14 +245,35 @@ export function findLeaks(text, inValidation) {
   return [...found.values()];
 }
 
+function placeholderOf(type, value) {
+  return value.length >= MIN_FINGERPRINT_LENGTH ? `[${type} ${fingerprint(value)}]` : `[${type}]`;
+}
+
+/** `text` with the group 1 of every accepted match of a `shape` pattern replaced (its boundary characters stay). */
+function scrubShape(pattern, text) {
+  let out = '';
+  let at = 0;
+  for (const match of matchesOf(pattern, text)) {
+    if (!pattern.accept(match)) continue;
+    const [start, stop] = match.indices[1];
+    out += text.slice(at, start) + placeholderOf(pattern.type, match[1]);
+    at = stop;
+  }
+  return out + text.slice(at);
+}
+
 /** Same line with every secret-looking value replaced by `[<type>]` (or `[<type> hmac:…]` for long values). */
 export function scrubForDisplay(text) {
   let out = text;
   for (const pattern of LEAK_PATTERNS) {
+    if (pattern.shape) {
+      out = scrubShape(pattern, out);
+      continue;
+    }
     out = out.replace(pattern.regex, (...args) => {
       const match = args.slice(0, -2);
       if (pattern.accept && !pattern.accept(match)) return match[0];
-      return match[0].length >= MIN_FINGERPRINT_LENGTH ? `[${pattern.type} ${fingerprint(match[0])}]` : `[${pattern.type}]`;
+      return placeholderOf(pattern.type, match[0]);
     });
   }
   return out;

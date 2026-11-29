@@ -53,11 +53,31 @@ export interface PrefixedIdentifier {
   description: string;
 }
 
+/**
+ * A credential of a third party that a VX host stores but does not mint (a Discord bot token, a Meta access token): no
+ * `<lowercase>_` prefix, recognised by SHAPE. `regex` is the syntax common to RE2 (gitleaks) and JavaScript, group 1 =
+ * the secret.
+ */
+export interface SecretShape {
+  id: string;
+  provider: string;
+  regex: string;
+  /** Shannon entropy (bits per character) under which a match is a placeholder; 0 = no filter. */
+  minEntropy: number;
+  /** gitleaks pre-filter; may be empty. */
+  keywords: readonly string[];
+  /** Regex of what precedes the fake marker of a deliberately fake value (`EAA` for `EAAFAKE…`). */
+  fakeAfter: string;
+  description: string;
+  source: string;
+}
+
 interface SecretFormatRegistry {
   charsets: Record<SecretCharset, string>;
   fakeMarkers: readonly string[];
   oauth: SecretOAuthFamily;
   formats: readonly SecretFormat[];
+  thirdPartyShapes?: readonly SecretShape[];
   identifiers: readonly PrefixedIdentifier[];
 }
 
@@ -76,13 +96,40 @@ export function validateSecretFormatRegistry(raw: SecretFormatRegistry): SecretF
     if (problem) throw new Error(`secret-formats.json: ${format.id}: ${problem}`);
     ids.add(format.id);
   }
+  for (const shape of raw.thirdPartyShapes ?? []) {
+    const problem = shapeProblem(shape, ids);
+    if (problem) throw new Error(`secret-formats.json: ${shape.id}: ${problem}`);
+    ids.add(shape.id);
+  }
   return raw;
+}
+
+/** True when `regex` holds a look-around (`(?<=`, `(?<!`, `(?=`, `(?!`) or a named group `(?<`: RE2 (gitleaks) has none of them. Escapes and character classes are skipped. */
+export function hasLookaround(regex: string): boolean {
+  return /\(\?(?:<|=|!)/.test(regex.replace(/\\./g, '').replace(/\[[^\]]*\]/g, ''));
+}
+
+/** What is wrong with a third-party shape (a regex that does not compile, has no group 1 or is not RE2-compatible, a duplicate id...), or `null`. */
+function shapeProblem(shape: SecretShape, ids: ReadonlySet<string>): string | null {
+  if (ids.has(shape.id)) return 'duplicate id';
+  if (typeof shape.regex === 'string' && hasLookaround(shape.regex)) return 'regex has a look-around (RE2, used by gitleaks, has none)';
+  if (!(shape.minEntropy >= 0)) return 'minEntropy must be >= 0';
+  if (!Array.isArray(shape.keywords)) return 'keywords must be an array';
+  try {
+    if (new RegExp(`${shape.regex}|`).exec('')?.length !== 2) return 'regex must have exactly one group (the secret)';
+    new RegExp(shape.fakeAfter);
+  } catch {
+    return 'regex or fakeAfter does not compile';
+  }
+  return shape.fakeAfter ? null : 'fakeAfter required';
 }
 
 const REGISTRY = validateSecretFormatRegistry(registry as SecretFormatRegistry);
 
 export const SECRET_FORMATS: readonly SecretFormat[] = Object.freeze(REGISTRY.formats.map((format) => Object.freeze({ ...format })));
 export const SECRET_OAUTH_FAMILY: SecretOAuthFamily = Object.freeze({ ...REGISTRY.oauth, markers: Object.freeze([...REGISTRY.oauth.markers]) });
+/** Third-party credential shapes (Discord bot token, Meta access token...), in registry order. */
+export const SECRET_SHAPES: readonly SecretShape[] = Object.freeze((REGISTRY.thirdPartyShapes ?? []).map((shape) => Object.freeze({ ...shape, keywords: Object.freeze([...shape.keywords]) })));
 export const PREFIXED_IDENTIFIERS: readonly PrefixedIdentifier[] = Object.freeze(REGISTRY.identifiers.map((entry) => Object.freeze({ ...entry })));
 /** Marker that a deliberately fake value carries right after its prefix (`tk_FAKE…`); runtime redaction still applies to it. */
 export const FAKE_SECRET_MARKERS: readonly string[] = Object.freeze([...REGISTRY.fakeMarkers]);
