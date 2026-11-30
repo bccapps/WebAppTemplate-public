@@ -1,0 +1,161 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import { useState, type FormEvent } from 'react';
+import { CqLabel, cqLabel } from '../../components/ConversationText';
+import { channelLabelKey, channelStateKey, channelToggleable, formDefaultsOf, notifyErrorLabelKey, prefsPatchOf } from '../pure/notifyView';
+import type { ConversationNotifyPrefsDto, NotifyChannelName, NotifyPrefsPatch } from '../types/notifyTypes';
+import '../../styles/tokens.css';
+import '../../styles/conversation.css';
+import '../styles/tokens.css';
+import '../styles/notify.css';
+
+export interface ConversationNotifyPrefsViewProps {
+  prefs: ConversationNotifyPrefsDto | null;
+  loading: boolean;
+  /** A save is in flight: every field and button is blocked. */
+  busy: boolean;
+  /** The code of the last failure, or null. */
+  error: string | null;
+  /** `web` (default) or `quest`: the same content, the surface's look. */
+  surface?: string;
+  /** Time zone names offered while typing (`Intl.supportedValuesOf('timeZone')`); absent: a free field the server checks. */
+  timeZones?: readonly string[];
+  onSave: (patch: NotifyPrefsPatch) => void;
+  onToggleChannel: (channel: NotifyChannelName, enabled: boolean) => void;
+}
+
+/**
+ * The person's delivery preferences: quiet hours (both bounds or none) in their time zone, whether a critical info notice passes them, and the switch of each channel
+ * the app serves (an administrator's switch-off and « not linked yet » shown under the name). Approvals and security notices are never silenced: the screen says so.
+ * Required fields are marked and checked on submit; while saving the fields are blocked. Pure but for its form state (`ConversationNotifyPrefs` wraps it).
+ */
+export function ConversationNotifyPrefsView({ prefs, loading, busy, error, surface, timeZones, onSave, onToggleChannel }: ConversationNotifyPrefsViewProps) {
+  const [invalid, setInvalid] = useState<'quietHours' | 'timezone' | null>(null);
+  const className = `cq-notify cq-notify--${surface === 'quest' ? 'quest' : 'web'}`;
+  if (loading && !prefs) {
+    return (
+      <div className={className} aria-busy="true">
+        <p className="cq-muted" role="status">
+          <CqLabel id="conversation.notify.prefs.loading" />
+        </p>
+      </div>
+    );
+  }
+  if (!prefs) {
+    return (
+      <div className={className}>
+        <p className="cq-modal-error" role="alert">
+          <CqLabel id={notifyErrorLabelKey(error)} />
+        </p>
+      </div>
+    );
+  }
+  const defaults = formDefaultsOf(prefs);
+  const submit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const result = prefsPatchOf({ start: String(data.get('start') ?? ''), end: String(data.get('end') ?? ''), timezone: String(data.get('timezone') ?? ''), criticalBypass: data.get('criticalBypass') === 'on' });
+    setInvalid(result.ok ? null : result.field);
+    if (result.ok) onSave(result.patch);
+  };
+  return (
+    <form className={className} aria-busy={busy} onSubmit={submit} noValidate>
+      <h3 className="cq-notify-heading">
+        <CqLabel id="conversation.notify.prefs.title" />
+      </h3>
+      <p className="cq-muted">
+        <CqLabel id="conversation.notify.prefs.neverMuted" />
+      </p>
+      <fieldset className="cq-notify-fields" disabled={busy}>
+        <div className="cq-notify-row">
+          <label className="cq-notify-label">
+            <span>
+              <CqLabel id="conversation.notify.prefs.quiet.start" />
+            </span>
+            <input className="cq-notify-input" type="time" name="start" defaultValue={defaults.start} aria-invalid={invalid === 'quietHours'} />
+          </label>
+          <label className="cq-notify-label">
+            <span>
+              <CqLabel id="conversation.notify.prefs.quiet.end" />
+            </span>
+            <input className="cq-notify-input" type="time" name="end" defaultValue={defaults.end} aria-invalid={invalid === 'quietHours'} />
+          </label>
+        </div>
+        <p className="cq-muted">
+          <CqLabel id="conversation.notify.prefs.quiet.help" />
+        </p>
+        {invalid === 'quietHours' ? (
+          <p className="cq-modal-error" role="alert">
+            <CqLabel id="conversation.notify.prefs.invalid.quietHours" />
+          </p>
+        ) : null}
+        <label className="cq-notify-label">
+          <span>
+            <CqLabel id="conversation.notify.prefs.timezone" /> <span className="cq-notify-required" aria-hidden="true">*</span>
+          </span>
+          <input className="cq-notify-input" name="timezone" list="cq-notify-timezones" defaultValue={defaults.timezone} required aria-required="true" aria-invalid={invalid === 'timezone'} />
+        </label>
+        {timeZones ? <datalist id="cq-notify-timezones">{timeZones.map((zone) => <option key={zone} value={zone} />)}</datalist> : null}
+        {invalid === 'timezone' ? (
+          <p className="cq-modal-error" role="alert">
+            <CqLabel id="conversation.notify.prefs.invalid.timezone" />
+          </p>
+        ) : null}
+        <label className="cq-notify-row">
+          <input type="checkbox" name="criticalBypass" defaultChecked={defaults.criticalBypass} />
+          <span>
+            <CqLabel id="conversation.notify.prefs.criticalBypass" />
+          </span>
+        </label>
+        <div className="cq-notify-row">
+          <button type="submit" className="cq-action cq-action--primary" disabled={busy}>
+            <CqLabel id={busy ? 'conversation.notify.prefs.saving' : 'conversation.notify.prefs.save'} />
+          </button>
+        </div>
+      </fieldset>
+      {error ? (
+        <p className="cq-modal-error" role="alert">
+          <CqLabel id={notifyErrorLabelKey(error)} />
+        </p>
+      ) : null}
+      <h4 className="cq-notify-heading">
+        <CqLabel id="conversation.notify.prefs.channels" />
+      </h4>
+      <ul className="cq-list">
+        {prefs.channels.map((channel) => {
+          const state = channelStateKey(channel);
+          return (
+            <li key={channel.channel} className="cq-notify-channel">
+              <span className="cq-notify-channel-name">
+                <span>
+                  <CqLabel id={channelLabelKey(channel.channel)} />
+                </span>
+                {state ? (
+                  <span className="cq-muted">
+                    <CqLabel id={state} />
+                  </span>
+                ) : null}
+              </span>
+              <input
+                className="cq-notify-switch"
+                type="checkbox"
+                role="switch"
+                checked={channel.enabled}
+                disabled={busy || !channelToggleable(channel)}
+                aria-label={cqLabel(channelLabelKey(channel.channel))}
+                onChange={(event) => onToggleChannel(channel.channel, event.target.checked)}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </form>
+  );
+}

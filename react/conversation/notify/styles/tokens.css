@@ -1,0 +1,24 @@
+/* Colors of the notification screens (`--conversation-notify-<component>-<role>`), as tokens a theme may override. Defaults read the shared contract
+   (react/common/theme/tokens.css): no literal here. The base classes (`cq-action`, `cq-list`, `cq-muted`…) and their tokens are the module's own (`../../styles`). */
+:where(:root) {
+  /* Quest skin of the three panels (same content, the game's frame) */
+  --conversation-notify-quest-bg: var(--color-surface);
+  --conversation-notify-quest-fg: var(--color-text);
+  --conversation-notify-quest-border: var(--color-border-strong);
+
+  /* Preferences form */
+  --conversation-notify-field-bg: var(--color-surface);
+  --conversation-notify-field-fg: var(--color-text);
+  --conversation-notify-field-border: var(--color-border);
+  --conversation-notify-switch-on: var(--color-success);
+  --conversation-notify-switch-off: var(--color-border-strong);
+
+  /* In-app box: an unread entry, and the accent of each kind of notice */
+  --conversation-notify-notice-bg: var(--color-surface);
+  --conversation-notify-notice-border: var(--color-border);
+  --conversation-notify-notice-unread-bg: var(--color-primary-muted);
+  --conversation-notify-notice-security-accent: var(--color-danger);
+  --conversation-notify-notice-approval-accent: var(--color-warning);
+  --conversation-notify-notice-info-accent: var(--color-primary);
+  --conversation-notify-notice-critical-accent: var(--color-danger);
+}

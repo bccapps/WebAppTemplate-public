@@ -1,0 +1,33 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import { useCallback, useMemo } from 'react';
+import { useConversationNotifyPrefs } from '../hooks/useConversationNotifyPrefs';
+import type { NotifyChannelName, NotifyPrefsPatch } from '../types/notifyTypes';
+import { ConversationNotifyPrefsView } from './ConversationNotifyPrefsView';
+
+export interface ConversationNotifyPrefsProps {
+  /** `web` (default) or `quest`. */
+  surface?: string;
+}
+
+/** The IANA zones the browser knows (a hint for the field; the server checks the name). */
+function browserTimeZones(): readonly string[] | undefined {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  return typeof intl.supportedValuesOf === 'function' ? intl.supportedValuesOf('timeZone') : undefined;
+}
+
+/** The person's delivery preferences and channel switches on the `prefs` route of the module (see `ConversationNotifyPrefsView`). */
+export function ConversationNotifyPrefs({ surface }: ConversationNotifyPrefsProps) {
+  const { prefs, loading, busy, error, save } = useConversationNotifyPrefs();
+  const timeZones = useMemo(browserTimeZones, []);
+  const onSave = useCallback((patch: NotifyPrefsPatch) => void save(patch), [save]);
+  const onToggle = useCallback((channel: NotifyChannelName, enabled: boolean) => void save({ channels: { [channel]: enabled } }), [save]);
+  return <ConversationNotifyPrefsView prefs={prefs} loading={loading} busy={busy} error={error} surface={surface} timeZones={timeZones} onSave={onSave} onToggleChannel={onToggle} />;
+}

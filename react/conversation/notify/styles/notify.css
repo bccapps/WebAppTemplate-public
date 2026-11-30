@@ -1,0 +1,24 @@
+/* The notification screens of the conversation module (preferences, Web Push, in-app box). Colors: tokens of `tokens.css` only (no literal). */
+.cq-notify { display: grid; gap: 0.75rem; }
+.cq-notify--quest { padding: 0.6rem; border: 2px solid var(--conversation-notify-quest-border); background: var(--conversation-notify-quest-bg); color: var(--conversation-notify-quest-fg); }
+.cq-notify-heading { margin: 0; font-size: 1rem; }
+.cq-notify-fields { display: grid; gap: 0.6rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.cq-notify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.cq-notify-label { display: grid; gap: 0.2rem; }
+.cq-notify-input { padding: 0.35rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--conversation-notify-field-border); background: var(--conversation-notify-field-bg); color: var(--conversation-notify-field-fg); }
+.cq-notify-input[aria-invalid='true'] { border-color: var(--conversation-error-fg); }
+.cq-notify-required { color: var(--conversation-error-fg); }
+.cq-notify-channel { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--conversation-notify-notice-border); background: var(--conversation-notify-notice-bg); }
+.cq-notify-channel-name { flex: 1; display: grid; }
+.cq-notify-switch { width: 2.4rem; height: 1.3rem; accent-color: var(--conversation-notify-switch-on); }
+.cq-notify-switch:not(:checked) { accent-color: var(--conversation-notify-switch-off); }
+.cq-notice { display: grid; gap: 0.25rem; padding: 0.6rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--conversation-notify-notice-border); border-left-width: 4px; background: var(--conversation-notify-notice-bg); }
+.cq-notice--unread { background: var(--conversation-notify-notice-unread-bg); }
+.cq-notice--security { border-left-color: var(--conversation-notify-notice-security-accent); }
+.cq-notice--approval { border-left-color: var(--conversation-notify-notice-approval-accent); }
+.cq-notice--info { border-left-color: var(--conversation-notify-notice-info-accent); }
+.cq-notice--critical { border-left-color: var(--conversation-notify-notice-critical-accent); }
+.cq-notice-title { font-weight: 600; overflow-wrap: anywhere; }
+.cq-notice-body { overflow-wrap: anywhere; }
+.cq-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.cq-notice-link { color: var(--conversation-notify-notice-info-accent); }
