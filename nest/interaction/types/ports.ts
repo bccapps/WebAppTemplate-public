@@ -116,6 +116,8 @@ export const INTERACTION_VAPID_KEYS = Symbol('INTERACTION_VAPID_KEYS');
 export const INTERACTION_EXTRA_PROVIDERS = Symbol('INTERACTION_EXTRA_PROVIDERS');
 /** Resolved options of `forRoot` (`InteractionRuntimeOptions`). */
 export const INTERACTION_OPTIONS = Symbol('INTERACTION_OPTIONS');
+/** The loaded conversation core (`LoadedConversationCore`): provided only when the app passes the `core` option. */
+export const INTERACTION_CORE = Symbol('INTERACTION_CORE');
 
 /** The purpose a step-up proof must carry to answer a ticket. */
 export function stepUpPurposeOf(ticketId: string): string {

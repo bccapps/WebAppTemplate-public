@@ -12,6 +12,16 @@ import { pushHostPatterns } from './pure/pushHosts';
 import type { InteractionChannelProvider } from './types/providerTypes';
 import type { InteractionAuditSink, InteractionDirectory, InteractionRealtimePort, InteractionSecretStore, InteractionStepUpPort, VapidKeySource } from './types/ports';
 
+/**
+ * Opt-in of the shared conversation core (vx-conversation-core: WASM + server kit, vendored in `core/`). Absent, the module
+ * behaves exactly as before: nothing is loaded, no table is added. Present (`core: {}` is enough), the WASM is loaded at start-up
+ * and the module refuses to start when it cannot be (`interaction.core.loaded`).
+ */
+export interface InteractionCoreOptions {
+  /** Folder holding the vendored release (`facade/cjs`, `node`, `kits/nest`…). Default: `core/` beside the compiled sources. */
+  dir?: string;
+}
+
 /** `InteractionModule.forRoot(options)` (04 §4.8). */
 export interface InteractionModuleOptions {
   /** Mandatory: the app's adapter (active, admin, administrators, names, e-mail, language). */
@@ -55,6 +65,8 @@ export interface InteractionModuleOptions {
    * receives the VAPID `sub` contact of the app (a neutral one is used instead).
    */
   allowAnyPublicPushHost?: boolean;
+  /** Opt-in of the conversation core (see `InteractionCoreOptions`); `false` or absent: off. */
+  core?: InteractionCoreOptions | false;
 }
 
 /** The options once defaults are applied (injected as `INTERACTION_OPTIONS`). */
@@ -66,6 +78,8 @@ export interface InteractionRuntimeOptions {
   /** `DEFAULT_PUSH_HOSTS` + `pushHostAllowlist`, lower-cased. */
   pushHosts: string[];
   allowAnyPublicPushHost: boolean;
+  /** The core opt-in once resolved; `null` = off. */
+  core: InteractionCoreOptions | null;
 }
 
 export function resolveInteractionOptions(options: InteractionModuleOptions): InteractionRuntimeOptions {
@@ -76,5 +90,6 @@ export function resolveInteractionOptions(options: InteractionModuleOptions): In
     allowCodeProof: options.allowCodeProof === true,
     pushHosts: pushHostPatterns(options.pushHostAllowlist),
     allowAnyPublicPushHost: options.allowAnyPublicPushHost === true,
+    core: options.core ? { ...options.core } : null,
   };
 }

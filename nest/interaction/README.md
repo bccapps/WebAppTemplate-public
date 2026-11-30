@@ -24,7 +24,7 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 | --- | --- |
 | `InteractionModule.ts` | `InteractionModule.forRoot(options)` : module **global** (un seul appel, à la racine de l'app). `interactionProviders(options)` / `interactionControllers(options)` (partagés avec la suite de conformité). |
 | `plugin.ts` | Fabrique `module: (options) => InteractionModule.forRoot(requirePluginOptions('interaction', options, ['directory']))`, type `InteractionPluginOptions`. |
-| `interactionOptions.ts` | `InteractionModuleOptions` (§4.8) : `directory` (obligatoire), `builtIn { browser, telegram }`, `providers`, `imports`, `ports`, `routes { user, admin, telegramWebhook }`, `background`, `allowCodeProof` (défaut `false`, §22), `pushHostAllowlist` (hôtes Web Push en plus de `DEFAULT_PUSH_HOSTS`), `allowAnyPublicPushHost` (défaut `false`). |
+| `interactionOptions.ts` | `InteractionModuleOptions` (§4.8) : `directory` (obligatoire), `builtIn { browser, telegram }`, `providers`, `imports`, `ports`, `routes { user, admin, telegramWebhook }`, `background`, `allowCodeProof` (défaut `false`, §22), `pushHostAllowlist` (hôtes Web Push en plus de `DEFAULT_PUSH_HOSTS`), `allowAnyPublicPushHost` (défaut `false`), **`core`** (opt-in du cœur de conversation partagé, `InteractionCoreOptions { dir? }`, défaut absent : rien n'est chargé, voir « Cœur de conversation partagé »). |
 | `interactionConfigSchema.ts` | Schéma de configuration (`moduleId: 'interaction'`, clés `interaction_*`). |
 | `interactionEntities.ts` | Les 14 entités (`INTERACTION_ENTITIES`). |
 | `types/` | `interactionTypes.ts` (vocabulaire, notice, question, billet, issue, rapport), `providerTypes.ts` (point d'extension), `ports.ts` (ports et jetons d'injection). |
@@ -53,6 +53,11 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 | `testing/` | `interactionConformance.testkit.ts` (suite du §17), `interactionHardening.testkit.ts` (durcissement C1), `interactionConcurrency.testkit.ts` (Postgres seulement), `interactionHarness.ts`, `interactionFakes.ts`, `sqliteEngineEnv.ts`. |
 | `locales/interaction.{fr,en}.json` | Libellés de la configuration (`interaction_*`) et textes rendus par le serveur (`interaction.server.*`). |
 | `ddl/interaction.{postgres,sqlite}.sql` | DDL de référence des 14 tables (apps en `migrations` / `manual`). |
+| `core/` | **Copie vendue, jamais éditée à la main** de l'archive de release de vx-conversation-core (`facade/cjs`, `node` (WASM), `types`, `kits/nest`, `VERSION`, `MANIFEST.json`, `SHA256SUMS`) : voir « Cœur de conversation partagé ». |
+| `conversation/` | Ce que le module écrit autour du cœur : `loadConversationCore.ts` (chargement, vérification `CORE_API` et plage de schéma), `interactionCoreProviders.ts` (fournisseur `INTERACTION_CORE`, trace `interaction.core.loaded`), `interactionCoreEntities.ts` (`INTERACTION_CORE_ENTITIES`, opt-in). |
+| `scripts/vendor-core.mjs` | Vend l'archive dans `core/` (vérifie, copie, ne transforme rien) ; `--check` pour la CI. |
+| `validation/checks.json` | Situations à valider par l'usage (`interaction.core.loaded`, groupe optionnel `core`). |
+| `ddl/vcc.snapshot.{postgres,sqlite}.sql` | DDL de référence de `vcc_conversation_snapshot` seule (apps en `migrations` / `manual` qui activent `core`). |
 
 ## Dépendances
 
@@ -67,6 +72,9 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 - **Optionnel** : `USER_CONTACT` (`common/types/ExtensionPoints.ts`) pour la langue de l'utilisateur quand l'annuaire n'a pas
   `localeOf`.
 - Il faut des comptes utilisateurs (`AuthPort` en mode `users`) : sans eux, les routes `/me` répondent `401`.
+- **Avec l'option `core`** seulement : Node `^24.22.1 || >=26.12.1` (le kit Nest est compilé pour NestJS 12, ESM seul, chargé par `require(esm)`), et les
+  pairs du kit à la charge de l'app : `@nestjs/common`, `@nestjs/core`, `@nestjs/typeorm`, `@nestjs/schedule`, `typeorm`, `reflect-metadata`, `rxjs`
+  (versions de `core/kits/nest/package.json`). Rien de tout cela n'est chargé sans l'option.
 
 ## Intégration dans une app (C3)
 
@@ -88,6 +96,7 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 4. Schéma : `DB_SCHEMA_MODE=sync` crée les tables ; sinon migration propre depuis `ddl/`.
 5. Configuration (admin) : `interaction_enabledKinds`, `interaction_telegramMode` (+ jeton de l'exploitant si `operator`),
    `interaction_vapidSubject`.
+6. **Cœur de conversation (opt-in, lot H1 de la phase P6)** : voir « Cœur de conversation partagé » ci-dessous ; sans l'option `core`, rien ne change.
 
 ```ts
 constructor(private readonly interaction: UserInteractionService) {
@@ -107,6 +116,39 @@ const ticket = await interaction.ask(ownerId, { kind: 'mcp.approval', source: 'm
   actions: [{ id: 'approve', label: { key: 'mcp.approve' }, style: 'primary' }, { id: 'deny', label: { key: 'mcp.deny' }, style: 'danger' }],
   expiresAt, answerableFrom: ['inapp', 'telegram'] });
 ```
+
+## Cœur de conversation partagé (opt-in, phase P6, lot H1)
+
+Le module est l'hôte Nest du cœur de conversation partagé (vx-conversation-core, MIT : WASM + façade TypeScript + kit serveur Nest). Le lot H1 le **vend et le
+charge** ; les règles, les billets, Telegram et la messagerie ne l'utilisent pas encore (lots H2 et suivants, chacun derrière un réglage). Plan et décisions :
+`docs/conversation/integration-coeur-conversation.md` du projet AgentHub.
+
+**Opt-in.** `forRoot({ …, core: {} })` (option de plugin `core`, `InteractionCoreOptions { dir? }`). Absente (ou `false`) : la liste des fournisseurs, les exports,
+les imports et `INTERACTION_ENTITIES` sont **exactement** ceux d'avant, aucun fichier de `core/` n'est lu, aucune table n'est ajoutée (spécification :
+`conversation/coreOptIn.spec.ts`, qui gèle la liste des fournisseurs et des 14 entités). Présente : un fournisseur asynchrone `INTERACTION_CORE` (`LoadedConversationCore` :
+façade, versions, dossier) est ajouté et exporté ; il charge le WASM une fois au démarrage, vérifie `CORE_API` et la plage de schéma du kit, et **le module refuse de
+démarrer** si le cœur ne se charge pas (`ConversationCoreLoadError.code` : `CORE_NOT_VENDORED`, `WASM_LOAD_FAILED`, `INCOMPATIBLE_CORE_API`, `SCHEMA_REFUSED`). Trace :
+`interaction.core.loaded` (`ok` avec `stamp`, `coreApi`, `schema` ; `violation` avec `code`), entrée `validation/checks.json` du module (groupe optionnel `core`).
+
+**Contenu de `core/`** (3,2 Mo, 253 fichiers, estampille dans `core/VERSION`) : `facade/cjs/` (façade compilée CommonJS, sans `import.meta`), `node/` (glue wasm-bindgen
+`--target nodejs` + `.wasm`), `types/` (contrat en `.d.ts`), `kits/nest/` (kit serveur compilé : `ConversationHost`, `TickScheduler`, `ConversationStore`, `TicketStore`,
+`testing/`, `ddl/`), `MANIFEST.json`, `SHA256SUMS`. Pas de `web/` (le WASM du navigateur est vendu en H6, côté `react/interaction`, DP-6), pas de `connectors/` (H8).
+`node scripts/vendor-core.mjs --from <archive.tgz>` vend (sha256 de l'archive contre son `SHA256SUMS`, chaque fichier contre `MANIFEST.json` (format 2 : tableau `{ sha256, path }`, le format 1 est refusé), `VERSION`, `CORE_API` et
+`SCHEMA_VERSION` ; copie sans rien transformer) ; `node scripts/vendor-core.mjs --check` vérifie la copie (somme, manifeste, aucun fichier étranger).
+Le dossier `core/` porte un `SHA256SUMS` : c'est le marqueur d'une release vendue. Le manifeste est au format 2 pour qu'un scan de secrets (gitleaks `generic-api-key`) ne trouve rien dans `core/` : un `"<chemin>": "<sha256>"` (format 1) levait 12 faux positifs.
+
+**Entités.** `vcc_conversation_snapshot` (une ligne par conversation : instantané du cœur, bail de l'écrivain, prochain réveil) est exportée **à part** :
+`INTERACTION_CORE_ENTITIES` (`conversation/interactionCoreEntities.ts`, **pas** dans `index.ts` : l'importer charge le kit vendu). Les globs d'entités de `database`
+(`modules_shared/*/entities/*.{js,ts}`, `modules_shared/*/!(core)/**/entities/*.{js,ts}`) **ne lisent pas** le dossier `core/` d'un module : la table n'existe que dans
+une app qui exporte la liste depuis un de ses propres dossiers `entities/` (AgentHub : `back/src/modules/agenthub/interaction/entities/InteractionCoreEntities.ts`).
+Table nouvelle, types portables (`varchar`, `text`, `integer`, `bigint` ; instants en millisecondes) : `sync` la crée ; sinon `ddl/vcc.snapshot.{postgres,sqlite}.sql`.
+`INTERACTION_ENTITIES` n'a pas changé (les migrations de ChainTradingDataAPI, TradeKong et fleetforge-gateway la comparent à leurs tables).
+
+**Build de production.** `tsc` n'émet ni le `.wasm` ni les `.js` qui ont un `.d.ts` voisin : l'app copie `core/` dans `dist` après le build (AgentHub : le `postbuild` de
+`back/package.local.json` liste `interaction/core`, ignoré quand le module n'est pas lié, comme dans la variante bureau) ; le chargeur lit `core/` à côté des sources compilées,
+sinon la copie des sources (`process.cwd()/src/modules_shared/interaction/core`). Une app qui active `core` ajoute la même ligne à son build.
+
+**Aucune route nouvelle** : la section « Endpoints exposés » est inchangée.
 
 ## Endpoints exposés (exhaustif)
 
@@ -391,6 +433,8 @@ bornes reprend le défaut. Libellés : `locales/interaction.<lang>.json` (`inter
   (spécification : `services/InteractionAccountErasure.spec.ts`).
 - **Services exportés** : `UserInteractionService`, `TelegramInboundRegistry`, `InteractionHooks`
   (`registerRenderHook((ctx) => RenderedMessage)`), `InteractionTicketCardStore`, `INTERACTION_SECRET_STORE`.
+- **Cœur de conversation** (option `core`) : jeton `INTERACTION_CORE` (`types/ports.ts`, injecté par les lots suivants : hôte, règles, billets), `loadConversationCore()`
+  et `ConversationCoreLoadError` (exportés par `index.ts`), `INTERACTION_CORE_ENTITIES` (import par chemin, voir « Cœur de conversation partagé »).
 - `routes: { user: false, admin: false }` : l'app sert ses propres façades (AgentHub, C2).
 
 ## Sécurité (revue humaine requise)
@@ -488,6 +532,11 @@ côté front). SQLite exige `better-sqlite3` (sinon ignoré) ; Postgres exige `I
 - `ddl/ddl.postgres.spec.ts` (avec `INTERACTION_TEST_PG_URL`) : le DDL de référence est exactement ce que TypeORM prévoit,
   le DDL **exécuté** sur un schéma vide donne le même catalogue (tables, colonnes, index, contraintes) que `synchronize`
   sur les entités, et TypeORM ne voit plus aucune différence ; `ddl/ddl.sqlite.spec.ts` pour SQLite.
+- Cœur de conversation (H1, sans base sauf SQLite en mémoire) : `scripts/vendorCore.spec.ts` (`vendor-core.mjs` sur une archive synthétique : copie octet pour octet, somme de l'archive
+  fausse refusée, fichier modifié / ajouté / estampille discordante refusés, `--check` sur une copie modifiée, y compris avec sa ligne `SHA256SUMS` rafraîchie ; la copie réelle passe `--check`),
+  `conversation/loadConversationCore.spec.ts` (vrai WASM chargé, `CORE_API` et schéma lus ; `CORE_NOT_VENDORED`, `INCOMPATIBLE_CORE_API`, `WASM_LOAD_FAILED`, `SCHEMA_REFUSED` sur des dossiers factices),
+  `conversation/interactionCoreProviders.spec.ts` (trace `ok` / `violation`, échec relancé), `conversation/coreOptIn.spec.ts` (sans `core` : entités, fournisseurs, exports et imports inchangés, `core/` jamais lu),
+  `conversation/interactionCoreEntities.spec.ts` (types portables, DDL de référence égal à celui du kit et au schéma de `synchronize`).
 - Sans base : `pure/pure.spec.ts` (fonctions pures), `module.spec.ts` (plugin, locales, caviardage, garde réseau, client
   Telegram, clés dérivées, VAPID), `portableEntities.spec.ts` (types Postgres),
   `services/InteractionKeyService.spec.ts` (équivalence avec `CryptService` : un chiffré de `CryptService` s'ouvre avec la

@@ -22,6 +22,7 @@ import { INTERACTION_ENTITIES } from './interactionEntities';
 import { resolveInteractionOptions, type InteractionModuleOptions } from './interactionOptions';
 import { BrowserChannelProvider } from './providers/browser/BrowserChannelProvider';
 import { WebPushSender } from './providers/browser/WebPushSender';
+import { interactionCoreProviders } from './conversation/interactionCoreProviders';
 import { TelegramBotClient } from './providers/telegram/TelegramBotClient';
 import { TelegramBotFleet } from './providers/telegram/TelegramBotFleet';
 import { TelegramBotStateStore } from './providers/telegram/TelegramBotStateStore';
@@ -49,6 +50,7 @@ import { InteractionAccountErasure } from './services/InteractionAccountErasure'
 import type { InteractionChannelProvider } from './types/providerTypes';
 import {
   INTERACTION_AUDIT,
+  INTERACTION_CORE,
   INTERACTION_DIRECTORY,
   INTERACTION_EXTRA_PROVIDERS,
   INTERACTION_OPTIONS,
@@ -125,6 +127,8 @@ export function interactionProviders(options: InteractionModuleOptions): Provide
       inject: [BrowserChannelProvider, TelegramChannelProvider],
     },
     ...CORE_SERVICES,
+    // Opt-in (`core` option): the vendored conversation core, loaded at start-up. Nothing is added, nor loaded, without it.
+    ...interactionCoreProviders(runtime.core),
   ];
 }
 
@@ -148,7 +152,7 @@ export class InteractionModule {
       imports: [CommonModule, TypeOrmModule.forFeature(INTERACTION_ENTITIES), ...(options?.imports ?? [])],
       controllers: interactionControllers(options),
       providers: interactionProviders(options),
-      exports: INTERACTION_EXPORTS,
+      exports: options?.core ? [...INTERACTION_EXPORTS, INTERACTION_CORE] : INTERACTION_EXPORTS,
     };
   }
 }
