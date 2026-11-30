@@ -18,6 +18,7 @@ import {
   HealthContributor,
   HealthState,
 } from '../types/ExtensionPoints';
+import { HealthContributorRegistry } from '../services/HealthContributorRegistry';
 
 /** Longest a contributor may take before it counts as `down`. */
 export const HEALTH_CONTRIBUTOR_TIMEOUT_MS = 3000;
@@ -37,17 +38,25 @@ export interface HealthResponse {
 @Controller('/api/v1/health')
 @NoTransportCrypt()
 export class HealthController {
-  private readonly contributors: HealthContributor[];
+  private readonly provided: HealthContributor[];
 
-  constructor(@Optional() @Inject(HEALTH_CONTRIBUTORS) contributors?: HealthContributor | HealthContributor[]) {
-    this.contributors = contributors ? ([] as HealthContributor[]).concat(contributors) : [];
+  constructor(
+    @Optional() @Inject(HEALTH_CONTRIBUTORS) contributors?: HealthContributor | HealthContributor[],
+    @Optional() private readonly registry?: HealthContributorRegistry,
+  ) {
+    this.provided = contributors ? ([] as HealthContributor[]).concat(contributors) : [];
+  }
+
+  /** The `HEALTH_CONTRIBUTORS` provider's, then those modules registered (read per request: a module may register after this controller is built); a key present twice keeps the registered one. */
+  private contributors(): HealthContributor[] {
+    return [...new Map([...this.provided, ...(this.registry?.all() ?? [])].map((c) => [c.key, c] as const)).values()];
   }
 
   @Get()
   @Public()
   @ApiOkResponse({ description: 'Process liveness plus the contribution of every registered health contributor' })
   async check(@Res({ passthrough: true }) res: Response): Promise<HealthResponse> {
-    const entries = await Promise.all(this.contributors.map(async (c) => [c.key, await this.probe(c)] as const));
+    const entries = await Promise.all(this.contributors().map(async (c) => [c.key, await this.probe(c)] as const));
     const checks = Object.fromEntries(entries);
     const status = aggregate(entries.map(([, c]) => c.status));
     if (status === 'down') res.status(503);

@@ -52,7 +52,9 @@ export interface TierPricingProvider {
  * (database, cache, an upstream API) provides one contributor, or an array of them, under this token
  * (`{ provide: HEALTH_CONTRIBUTORS, useExisting: MyContributor }`) and exports it from a global scope.
  * Absent => the endpoint only reports process liveness. Only one provider per project: a module that needs
- * several contributors provides an array.
+ * several contributors provides an array. A SECOND module that wants to contribute does not provide this token: it calls
+ * `HealthContributorRegistry.register(contributor)` (`common/services/HealthContributorRegistry.ts`, exported by `CommonModule`),
+ * which `HealthController` aggregates with the token's contributors.
  */
 export const HEALTH_CONTRIBUTORS = 'HEALTH_CONTRIBUTORS';
 export type HealthState = 'ok' | 'degraded' | 'down';

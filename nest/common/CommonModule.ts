@@ -23,6 +23,7 @@ import { ThemeController } from './controllers/ThemeController';
 import { CookieConsentController } from './controllers/CookieConsentController';
 import { DonationController } from './controllers/DonationController';
 import { HealthController } from './controllers/HealthController';
+import { HealthContributorRegistry } from './services/HealthContributorRegistry';
 import { EventStreamController } from './event-stream/EventStreamController';
 
 // Services
@@ -93,6 +94,7 @@ import { ValidationTraceModule } from './validation/ValidationTraceModule';
     TransportCryptInterceptor,
     CacheControlInterceptor,
     ModuleConfigRegistry,
+    HealthContributorRegistry,
     ModuleConfigService,
     ModuleConfigSeederService,
     EmailService,
@@ -149,6 +151,7 @@ import { ValidationTraceModule } from './validation/ValidationTraceModule';
     RemoteEventFeedPollerService,
     CryptSessionService,
     ModuleConfigRegistry,
+    HealthContributorRegistry,
     ModuleConfigService,
     ModuleConfigSeederService,
     EmailService,

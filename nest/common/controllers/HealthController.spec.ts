@@ -15,12 +15,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { HealthController, HEALTH_CONTRIBUTOR_TIMEOUT_MS } from './HealthController';
 import { HEALTH_CONTRIBUTORS, HealthContributor } from '../types/ExtensionPoints';
+import { HealthContributorRegistry } from '../services/HealthContributorRegistry';
 
-async function createApp(contributors?: HealthContributor | HealthContributor[]) {
+async function createApp(contributors?: HealthContributor | HealthContributor[], registered: HealthContributor[] = []) {
+  const registry = new HealthContributorRegistry();
   const moduleRef = await Test.createTestingModule({
     controllers: [HealthController],
-    providers: contributors ? [{ provide: HEALTH_CONTRIBUTORS, useValue: contributors }] : [],
+    providers: [...(contributors ? [{ provide: HEALTH_CONTRIBUTORS, useValue: contributors }] : []), { provide: HealthContributorRegistry, useValue: registry }],
   }).compile();
+  for (const contributor of registered) registry.register(contributor);
   const app = moduleRef.createNestApplication();
   await app.init();
   return app;
@@ -145,6 +148,46 @@ describe('HealthController', () => {
     expect(body.checks.slow).toEqual({ status: 'down', error: 'timeout' });
     expect(res.status).toHaveBeenCalledWith(503);
     jest.useRealTimers();
+    await app.close();
+  });
+
+  it('aggregates the token provider AND the contributors modules registered, each under its key', async () => {
+    const app = await createApp({ key: 'infra', check: () => ({ status: 'ok', timestamp: 'now' }) }, [
+      { key: 'conversation', check: () => ({ status: 'ok', core: '1' }) },
+      { key: 'other', check: () => ({ status: 'degraded' }) },
+    ]);
+    const res = await getHealth(app);
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('degraded');
+    expect(res.body.checks).toEqual({ infra: { status: 'ok', timestamp: 'now' }, conversation: { status: 'ok', core: '1' }, other: { status: 'degraded' } });
+    await app.close();
+  });
+
+  it('reads the registry per request: a contributor registered after the app started is reported, and a registered one that is down gives 503', async () => {
+    const app = await createApp();
+    const res0 = { status: jest.fn() };
+    expect((await app.get(HealthController).check(res0 as never)).checks).toEqual({});
+    app.get(HealthContributorRegistry).register({ key: 'late', check: () => ({ status: 'down' }) });
+    const res = await getHealth(app);
+    expect(res.status).toBe(503);
+    expect(res.body.checks).toEqual({ late: { status: 'down' } });
+    await app.close();
+  });
+
+  it('keeps the registered contributor when the token provider has the same key', async () => {
+    const app = await createApp({ key: 'same', check: () => ({ status: 'ok', from: 'token' }) }, [{ key: 'same', check: () => ({ status: 'ok', from: 'registry' }) }]);
+    expect((await getHealth(app)).body.checks).toEqual({ same: { status: 'ok', from: 'registry' } });
+    await app.close();
+  });
+
+  it('still works when no registry is provided (a hand-built module with the token only)', async () => {
+    const moduleRef = await Test.createTestingModule({
+      controllers: [HealthController],
+      providers: [{ provide: HEALTH_CONTRIBUTORS, useValue: { key: 'infra', check: () => ({ status: 'ok' }) } }],
+    }).compile();
+    const app = moduleRef.createNestApplication();
+    await app.init();
+    expect((await getHealth(app)).body.checks).toEqual({ infra: { status: 'ok' } });
     await app.close();
   });
 });
