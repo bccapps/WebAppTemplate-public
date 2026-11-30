@@ -1,7 +1,7 @@
 # Module conversation (front)
 
 > Contre-partie front de `nest/conversation` (`back/.libs/vx-public/nest/conversation/README.md`) : lire ce README avant de toucher au module ou de recréer
-> une interface de conversation dans une app. Plan : `docs/conversation/integration-coeur-conversation.md` du projet AgentHub (phase P6, version 2), lots C1 et C3a.
+> une interface de conversation dans une app. Plan : `docs/conversation/integration-coeur-conversation.md` du projet AgentHub (phase P6, version 2), lots C1, C3a et C4b.
 > Licence MIT. **Dernière vérification contre les sources : 2026-11-30.**
 
 ## Rôle
@@ -9,7 +9,7 @@
 Le côté navigateur de l'hôte du cœur de conversation partagé (`vx-conversation-core`). Le squelette (C1) ne livrait aucune interface ; **C3a livre les questions** : la modale `ConversationQuestionModal`, la liste des
 questions ouvertes, le déroulé de la preuve récente (`answerWithStepUp`) et l'appel des routes `tickets` du back. **Aucun cœur WASM n'est chargé** : la question est mise en mots par le serveur (même contrat que
 `InteractionQuestionModal` de `interaction`, dont elle reprend le comportement), donc DP-6 reste tenue sans rien à charger. Le kit React compilé (`core/kits/react`) n'est pas vendu ici : il arrivera avec la messagerie (C8),
-quand une page rendra des plans du cœur ; il sera chargé à la demande par `conversationCoreLoader`. Les composants de réglage (canal, liaison par code, Web Push, préférences) viennent avec les lots qui en ont besoin.
+quand une page rendra des plans du cœur ; il sera chargé à la demande par `conversationCoreLoader`. **C4b livre la liaison Telegram** : `ConversationTelegramLinks` (les robots que la personne peut utiliser, ses comptes liés, le code à usage unique) sur les routes `channels` du back. Les autres composants de réglage (Web Push, préférences) viennent avec les lots qui en ont besoin.
 
 Parité web / Quest : la modale et la liste sont **génériques** et prennent une `surface` (`web` par défaut, `quest`) : même route, même déroulé step-up, mêmes libellés ; l'emplacement dans Quest (`ApprovalDialog`, dialogue d'un poste)
 est celui de l'app (AgentHub : lot C3b, `front/src/modules/agenthub/README.md` « Parité web / Quest »).
@@ -23,11 +23,11 @@ est celui de l'app (AgentHub : lot C3b, `front/src/modules/agenthub/README.md` �
 | `index.ts` | Surface publique. |
 | `styles/tokens.css` | Les 45 jetons `--vcc-*` du kit React (le seul fichier de couleurs du kit) **mappés** sur le contrat commun `react/common/theme/tokens.css` (`--color-*`) : aucune couleur littérale ; la règle `:root` l'emporte sur les défauts `:where(:root)` du kit et suit le thème et le mode sombre de l'app. Le tableau de l'habillage `scene` (Quest) est remappé par l'app sur ses jetons de jeu. |
 | `locales/locales.{en,fr}.json` | Un libellé par code d'erreur du chargeur (`conversation.error.<code>`). |
-| `types/conversationTypes.ts` | `ConversationTicketDto`, `ConversationTicketHandle`, `ConversationText`, les codes d'erreur (`CONVERSATION_ERROR_CODES`) et `ConversationApiError`. |
-| `services/conversationApi.ts` | `conversationApi.{tickets, ticket, answer}` et `toApiError`. |
-| `pure/` | `text.ts` (texte du cœur, compte à rebours), `stepUp.ts` (`answerWithStepUp`, `stepUpRequestOf`), `ticketView.ts` (`viewOf` : ce que la modale montre, décidé du billet et de l'horloge). |
+| `types/conversationTypes.ts` | `ConversationTicketDto`, `ConversationTicketHandle`, `ConversationText`, les codes d'erreur (`CONVERSATION_ERROR_CODES`, et `CONVERSATION_CHANNEL_ERROR_CODES` des routes `channels`) et `ConversationApiError` ; C4b : `ConversationChannelDto`, `ConversationChannelBotDto`, `ConversationChannelLinkDto`, `ConversationLinkCodeDto`. |
+| `services/conversationApi.ts` | `conversationApi.{tickets, ticket, answer, channels, telegramLinkCode, unlinkTelegram}` et `toApiError`. |
+| `pure/` | `text.ts` (texte du cœur, compte à rebours), `stepUp.ts` (`answerWithStepUp`, `stepUpRequestOf`), `ticketView.ts` (`viewOf` : ce que la modale montre, décidé du billet et de l'horloge), `channelsView.ts` (C4b : le canal Telegram de la personne, ses liaisons avec leur robot, le lien `t.me` bâti seulement d'un nom de robot et d'un code de forme attendue, « code encore utile », libellé d'erreur). |
 | `hooks/` | `stepUpRegistry.ts` (`registerConversationStepUp`, `conversationStepUpHandler`, `useHasConversationStepUp`), `useConversationTicket.ts` (`useConversationTicket`, `useConversationOpenTickets`, flux `conversation.tickets` par `useLiveResource` : sondage seulement quand le flux est indisponible). |
-| `components/` | `ConversationQuestionModal` (portail : `{ handle, onClose, surface? }`), `ConversationQuestionView` (la modale sans portail ni hook), `ConversationQuestionList` / `ConversationQuestionListView` (les questions ouvertes, chacune ouvre la modale), `ConversationText` (`CqText`, `CqLabel`). |
+| `components/` | `ConversationQuestionModal` (portail : `{ handle, onClose, surface? }`), `ConversationQuestionView` (la modale sans portail ni hook), `ConversationQuestionList` / `ConversationQuestionListView` (les questions ouvertes, chacune ouvre la modale), `ConversationTelegramLinks` / `ConversationTelegramLinksView` (C4b : liaisons Telegram), `ConversationText` (`CqText`, `CqLabel`). |
 | `styles/conversation.css` | Les classes `cq-*` (couleurs : jetons de `tokens.css` seulement). |
 | `core/` | **Absent.** Le lot qui apporte le kit React vend la partie navigateur de l'archive : `node ../../nest/conversation/scripts/vendor-core.mjs --from <archive.tgz> --dest ../../react/conversation/core --only facade/esm,web,types,kits/react,kits/messages,schema` (même script, mêmes vérifications que le back ; `--check --dest …` en CI), puis remplace l'importeur par `() => import('./core/facade/esm')`. Les règles génériques du gabarit (`theme:check` saute un dossier à `SHA256SUMS`, l'outil d'en-têtes aussi) s'appliquent sans changement. |
 
@@ -40,6 +40,9 @@ Tous les appels passent par `configurationService.getApiUrl('conversation')` + l
 | GET | `/conversation/me/tickets?open=1` (`conversationApi.tickets`) | Les questions ouvertes de la personne. |
 | GET | `/conversation/me/tickets/:handle` (`conversationApi.ticket(handle)`) | Une question par sa **poignée** (`404` si ce n'est pas la sienne, si elle est inconnue ou si l'identifiant n'est pas une poignée). |
 | POST | `/conversation/me/tickets/:handle/answer` (`conversationApi.answer(handle, actionId, stepUpProof?, surface?)`) | Répondre ; `STEP_UP_REQUIRED { methods, purpose }` quand une preuve récente est nécessaire. |
+| GET | `/conversation/me/channels` (`conversationApi.channels`) | Les canaux de la personne : les robots qu'elle peut utiliser (celui de l'opérateur, le sien) et ses comptes liés (libellé, robot, date ; jamais l'identifiant du compte). |
+| POST | `/conversation/me/channels/telegram/link-code` (`conversationApi.telegramLinkCode(instance?)`) | Un code à usage unique pour ce robot (sans `instance` : celui de l'opérateur, sinon le sien), montré une fois, avec son échéance et le `@nom` du robot. `CHANNEL_UNAVAILABLE`, `NOT_FOUND`. |
+| DELETE | `/conversation/me/channels/telegram/links/:linkId` (`conversationApi.unlinkTelegram(linkId)`) | Délie un compte de la personne (celui d'un autre, inconnu : `NOT_FOUND`). |
 
 ## Composants
 
@@ -47,6 +50,8 @@ Tous les appels passent par `configurationService.getApiUrl('conversation')` + l
 | --- | --- |
 | `ConversationQuestionModal` | La question en modale : résumé, champs, actions (une action que ce canal ne peut pas répondre est désactivée avec les canaux qui le peuvent), compte à rebours (urgent sous une minute), indication « preuve récente » ; pendant l'envoi : chargement, fermeture bloquée, fond flouté (`aria-busy`) ; une question close ailleurs montre son issue ; une question `freshProof` sans interface de step-up enregistrée est désactivée. Props : `handle` (la poignée de la question), `onClose`, `surface?`. |
 | `ConversationQuestionList` | Les questions ouvertes de la personne, en direct ; chaque ligne ouvre la modale. |
+| `ConversationTelegramLinks` | Le Telegram de la personne (routes `channels`) : ses robots (de l'opérateur, le sien) avec « Lier un compte », ses comptes liés (libellé, robot, date, « Délier »), et le code à usage unique une fois demandé (lien `t.me` quand le nom du robot est connu, commande `/start <code>`, compte à rebours, « code utilisé » dès qu'un compte de plus est lié : relu toutes les 3 s tant qu'un code est montré). Props : `surface?` (`web` par défaut, `quest`), `linkDisabled?` (l'app a éteint son canal), `onCopy?` (copier la commande), `renderQr?(href)` (le QR de l'app), `onChange?` (une liaison est apparue ou partie : l'app relit son propre état). |
+| `ConversationTelegramLinksView` | Le même sans hook (pur : props `channel`, `loading`, `code`, `now`, `busy`, `error`, callbacks). |
 | `ConversationQuestionView`, `ConversationQuestionListView` | Les mêmes sans portail ni hook (testables, et pour une app qui habille la question dans son propre cadre : dialogue de Quest). |
 
 **Pour un module qui ouvre la modale de façon facultative** (`react/mcp-access` de vx-private, comme il le fait de `InteractionQuestionModal`) : le fichier `components/ConversationQuestionModal.tsx` exporte `ConversationQuestionModal` (props
@@ -64,17 +69,17 @@ dit pour cette question : l'interface de preuve la passe au port sans la reconst
 
 ## Types principaux
 
-`ConversationTicketDto`, `ConversationTicketHandle`, `ConversationText`, `ConversationApiError`, `ConversationErrorCode`, `ConversationStepUpHandler`, `TicketView`, `LazyLoader<T>` (`load()`, `isLoaded()`), `ConversationCoreUnavailableError` (`code`).
+`ConversationTicketDto`, `ConversationTicketHandle`, `ConversationText`, `ConversationApiError`, `ConversationErrorCode`, `ConversationStepUpHandler`, `TicketView`, `LazyLoader<T>` (`load()`, `isLoaded()`), `ConversationCoreUnavailableError` (`code`), `ConversationChannelDto`, `ConversationLinkCodeDto`, `IssuedTelegramCode`, `LinkRow`.
 
 ## Jetons de couleur
 
 `styles/tokens.css` : les `--vcc-*` du kit (ci-dessus) et, pour la modale et la liste, `--conversation-modal-{bg,fg,border}`, `--conversation-action-{primary,danger,neutral}-{bg,fg}`, `--conversation-countdown-fg`,
-`--conversation-countdown-urgent-fg`, `--conversation-muted-fg`, `--conversation-error-fg`, `--conversation-list-item-bg` (défauts sur `common/theme/tokens.css` dans `:where(:root)` ; le fond est `--common-sharedui-backdrop-bg`).
+`--conversation-countdown-urgent-fg`, `--conversation-muted-fg`, `--conversation-error-fg`, `--conversation-list-item-bg`, et pour la liaison Telegram `--conversation-channels-code-{bg,border}`, `--conversation-channels-quest-{bg,fg,border}` (défauts sur `common/theme/tokens.css` dans `:where(:root)` ; le fond est `--common-sharedui-backdrop-bg`).
 Aucune couleur littérale dans un composant ni dans `conversation.css` (`npm run theme:check`).
 
 ## Libellés
 
-`locales/locales.{en,fr}.json` : `conversation.ticket.modal.*`, `conversation.ticket.outcome.<statut>`, `conversation.ticket.list.*`, `conversation.ticket.error.<code>` (un par code de `CONVERSATION_ERROR_CODES` et `UNKNOWN`),
+`locales/locales.{en,fr}.json` : `conversation.ticket.modal.*`, `conversation.ticket.outcome.<statut>`, `conversation.ticket.list.*`, `conversation.ticket.error.<code>` (un par code de `CONVERSATION_ERROR_CODES` et `UNKNOWN`), `conversation.channels.*` et `conversation.channels.error.<code>` (un par code de `CONVERSATION_CHANNEL_ERROR_CODES` et `UNKNOWN`),
 et `conversation.error.<code>` pour le chargeur du cœur.
 
 ## Dépendances
@@ -84,5 +89,5 @@ Module `common` (`AppPlugin`, contrat de jetons `common/theme/tokens.css`, `Http
 ## Tests
 
 `npx vitest run src/modules_shared/conversation` depuis le front d'une app qui lie le module (Vitest du gabarit) : `plugin.spec.ts` (le plugin ne contribue rien ; le chargeur n'importe rien avant `load()`, une fois, nouvel essai après échec, aucune cause dans l'erreur), `locales/locales.spec.ts`,
-`questions.spec.ts` (textes, compte à rebours, déroulé step-up, `viewOf`, appels HTTP, libellés), `components/ConversationQuestionView.spec.tsx` (la vue en balisage statique : états ouvert, urgent, envoi, step-up, action ailleurs, issue, erreur, échappement).
+`questions.spec.ts` (textes, compte à rebours, déroulé step-up, `viewOf`, appels HTTP, libellés), `components/ConversationQuestionView.spec.tsx` (la vue en balisage statique : états ouvert, urgent, envoi, step-up, action ailleurs, issue, erreur, échappement), `channels.spec.ts` (C4b : modèle des liaisons, lien `t.me` refusé pour une forme inattendue, appels des routes `channels`, libellés d'erreur) et `components/ConversationTelegramLinksView.spec.tsx` (indisponible, robots et liaisons sans identifiant de compte, code avec lien / sans lien / urgent / utilisé / échu, boutons désactivés, Quest).
 La partie portail et hooks de la modale n'a pas de test DOM (pas de jsdom dans le gabarit) : sa logique est dans `pure/` et dans la vue.

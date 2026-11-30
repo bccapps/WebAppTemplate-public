@@ -14,7 +14,9 @@ import { pressOriginOf } from '../core/connectors/core/cjs';
 import { DeliveryInFlightError } from '../host/ConversationDeliveryHost';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
-import { buildDeliveryRig, deliverRequest, FakeConnector, openDatabase, type DeliveryRig, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
+import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
+import { ConversationMessageRefs } from '../links/ConversationMessageRefs';
+import { buildDeliveryRig, deliverRequest, FakeConnector, openDatabase, TEST_RULE, type DeliveryRig, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
 
 export function describeDeliveryHost(name: string, database: () => HarnessDatabase): void {
   describe(`ConversationDeliveryHost and ConversationCardResolver on ${name}`, () => {
@@ -43,6 +45,25 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       expect(again.status).toBe('duplicate');
       expect(rig.connector.executed).toHaveLength(1);
       expect(rig.log.of('conversation.delivery').map((trace) => trace.outcome)).toEqual(['ok', 'info']);
+    });
+
+    it('replyRefs: the sent messages become keyed references of the conversation AFTER `sent` only, for an account only (never a raw id)', async () => {
+      const refs = new ConversationMessageRefs(db.dataSource.getRepository(ConvMessageRefEntity), rig.keys);
+      rig.targets.set('test', 'u2', { account: '4243', target: { address: '9002' }, userId: 8, conversationId: 'card:x:1', replyRefs: { subject: 'x1' } });
+      rig.targets.set('test', 'u3', { account: '4244', target: { address: '9003' }, userId: null, replyRefs: {} });
+      expect((await rig.registry.deliver(deliverRequest({ recipient: 'u2', key: 'k:a' }))).status).toBe('sent');
+      const replyRef = rig.keys.refHasher().ref('test', TEST_RULE.sentRawId('bot1', '9002', 'm1'));
+      expect(await refs.lookup('test', 'bot1', replyRef)).toEqual({ conversationId: 'card:x:1', subject: 'x1', userId: 8 });
+      expect(JSON.stringify(await db.dataSource.getRepository(ConvMessageRefEntity).find())).not.toMatch(/9002|bot1\/9002/);
+      expect((await rig.registry.deliver(deliverRequest({ recipient: 'u3', key: 'k:b' }))).status).toBe('sent');
+      // No account: nothing is even attempted (a reference row could never be erased with an account).
+      expect(rig.log.of('conversation.delivery').some((trace) => trace.fields.code === 'REPLY_REFS_FAILED')).toBe(false);
+      rig.targets.set('test', 'u4', { account: '4245', target: { address: '9004' }, userId: 9, replyRefs: {} });
+      jest.spyOn(rig.connector, 'execute').mockResolvedValueOnce({ result: { status: 'failed', failure: 'permanent', code: 'HTTP_400' }, sent: ['m9'] });
+      expect((await rig.registry.deliver(deliverRequest({ recipient: 'u4', key: 'k:c' }))).status).toBe('failed');
+      expect(await db.dataSource.getRepository(ConvMessageRefEntity).count()).toBe(1);
+      expect((await rig.registry.deliver(deliverRequest({ key: 'k:d' }))).status).toBe('sent');
+      expect(await db.dataSource.getRepository(ConvMessageRefEntity).count()).toBe(1);
     });
 
     it('a failed send releases the reservation, so the retry of the core is sent (never taken for a duplicate)', async () => {

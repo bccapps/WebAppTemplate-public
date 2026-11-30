@@ -52,3 +52,11 @@
 .cq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
 .cq-list-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.75rem; border-radius: 0.5rem; background: var(--conversation-list-item-bg); }
 .cq-list-title { flex: 1; overflow-wrap: anywhere; }
+.cq-channels { display: grid; gap: 0.6rem; }
+.cq-channels--quest { padding: 0.6rem; border: 2px solid var(--conversation-channels-quest-border); background: var(--conversation-channels-quest-bg); color: var(--conversation-channels-quest-fg); }
+.cq-channels-heading { margin: 0.25rem 0 0; font-size: 0.95em; }
+.cq-channels-code { display: grid; gap: 0.5rem; padding: 0.75rem; border-radius: 0.5rem; border: 1px solid var(--conversation-channels-code-border); background: var(--conversation-channels-code-bg); }
+.cq-channels-code-body { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
+.cq-channels-code-text { display: grid; gap: 0.4rem; justify-items: start; min-width: 0; }
+.cq-channels-command { font-family: monospace; overflow-wrap: anywhere; }
+.cq-channels-open { text-decoration: none; display: inline-block; }

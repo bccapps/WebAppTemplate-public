@@ -309,7 +309,7 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect((await linkRows()).map((link) => link.userId)).toEqual([8]);
       expect((await codeRows()).map((row) => row.userId)).toEqual([8]);
       expect(await rig.messageRefs.lookup('telegram', OP, rig.keys.refHasher().ref('telegram', 'msg:424242:1001:5'))).toBeUndefined();
-      expect(await rig.links.removeInstance('telegram', OP)).toEqual({ links: 1, codes: 1 });
+      expect(await rig.links.removeInstance('telegram', OP)).toEqual({ links: 1, codes: 1, userIds: [8] });
       expect(await linkRows()).toHaveLength(0);
     });
 
@@ -328,6 +328,22 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await rig.targets.addressOf(7, P1)).toMatchObject({ instance: OP });
       await rig.fleet.remove(OP);
       expect(await rig.targets.addressOf(7)).toBeUndefined();
+    });
+
+    it('the address book never carries a user through ANOTHER owner\'s personal bot (a bot id that changed hands): the operator\'s or her own only', async () => {
+      await rig.fleet.add(seedBot(rig, OP, null));
+      await rig.fleet.add(seedBot(rig, P1, 7));
+      // User 8's link on P1 (left from when that bot id was the operator's, say) is older than her link on the operator's bot.
+      await redeem((await issue(8, P1)).code, 2002, P1);
+      expect(await rig.targets.addressOf(8)).toBeUndefined();
+      expect(await rig.targets.addressOf(8, P1)).toBeUndefined();
+      expect(await rig.targets.addressOfParticipant(participantOfUser(8), P1)).toBeUndefined();
+      await redeem((await issue(8, OP)).code, 2002, OP, rig.clock.now + 5);
+      expect(await rig.targets.addressOf(8, P1)).toMatchObject({ userId: 8, instance: OP });
+      expect((await rig.targets.addressesOf(8)).map((address) => address.instance)).toEqual([OP]);
+      // Her own bot's owner is still reached through it.
+      await redeem((await issue(7, P1)).code, 1001, P1, rig.clock.now + 10);
+      expect(await rig.targets.addressOf(7)).toMatchObject({ instance: P1 });
     });
 
     it('the delivery of an address: sent through its bot, the press account is the chat', async () => {

@@ -61,6 +61,8 @@ export class ConversationMessageRefs {
     if (!Number.isSafeInteger(input.userId) || input.userId <= 0) throw new RangeError('MESSAGE_REF_USER_REQUIRED');
     if (input.subject !== undefined && !isOpaqueSubject(input.subject)) throw new RangeError('MESSAGE_REF_SUBJECT_NOT_OPAQUE');
     const ref = this.keys.refHasher().ref(input.channel, input.rawMessageId);
+    // Already there (a card redrawn in place keeps its message): no insert at all, so no failed statement in the driver's log; a race still ends in the unique index.
+    if ((await this.rows.count({ where: { channel: input.channel, instance: input.instance, ref } })) > 0) return false;
     try {
       await this.rows.insert({ id: randomUUID(), channel: input.channel, instance: input.instance, ref, conversationId: input.conversationId, subject: input.subject ?? '', userId: input.userId, createdAt: input.at });
       return true;

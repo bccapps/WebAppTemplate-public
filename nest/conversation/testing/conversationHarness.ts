@@ -21,6 +21,8 @@ import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConversationCardResolver } from '../host/ConversationCardResolver';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationDeliveryHost } from '../host/ConversationDeliveryHost';
+import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
+import { ConversationMessageRefs } from '../links/ConversationMessageRefs';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { PressBindings, type PressBindingRule } from '../host/pressBindings';
 import type { ConversationLog, ConversationTargetResolver, ConversationTraceOutcome, ResolvedDelivery } from '../ports';
@@ -200,6 +202,7 @@ export function buildDeliveryRig(database: OpenDatabase, options: { leaseMs?: nu
     fixedConfig({ leaseMs: options.leaseMs }),
     log,
     targets,
+    new ConversationMessageRefs(database.dataSource.getRepository(ConvMessageRefEntity), keys),
   );
   const connectors = new ConversationConnectors(host, keys, log);
   const connector = options.connector ?? new FakeConnector();

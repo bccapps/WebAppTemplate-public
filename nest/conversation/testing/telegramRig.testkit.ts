@@ -256,15 +256,15 @@ export async function buildTelegramRig(db: OpenDatabase, rigOptions: RigOptions 
   const lazyTargets: ConversationTargetResolver = { resolve: (request) => (bookHolder.book as RigTargets).resolve(request) };
   const host = new ConversationDeliveryHost(repo(ConvDeliveryEntity), repo(ConvCardHandleEntity), keys, bindings, fixedConfig({ leaseMs: 60_000 }), log, lazyTargets);
   const connectors = new ConversationConnectors(host, keys, log);
-  const targets = new ConversationTelegramTargets(links, connectors, runtime);
-  const book = new RigTargets(targets);
-  bookHolder.book = book;
   const cards = new ConversationCardResolver(repo(ConvCardHandleEntity), keys, bindings);
   const router = new TelegramUpdateRouter(new TelegramLinkStartHandler(links), links, connectors, cards, log);
   const secretReader = new ConversationSecrets(secrets, log);
   const role = { isWorker: () => true } as unknown as InstanceRoleService;
   const fleet = new TelegramFleet(connectors, secretReader, states, router, keys, options, runtime, log, role, api, null, rigOptions.source ?? null);
   fleet.clock = clock.read;
+  const targets = new ConversationTelegramTargets(links, connectors, fleet, runtime);
+  const book = new RigTargets(targets);
+  bookHolder.book = book;
   const migration = new ConversationTelegramMigration(repo(ConvChannelLinkEntity), keys, states, messageRefs, log, options);
   return { db, api, secrets, log, clock, keys, bindings, connectors, cards, states, rules, listeners, links, messageRefs, maintenance, targets, book, router, fleet, migration, options };
 }

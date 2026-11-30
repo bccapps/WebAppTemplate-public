@@ -123,7 +123,7 @@ describe('channel routes over HTTP', () => {
     const mine = await as(ME, 'get', BASE);
     expect(mine.status).toBe(200);
     expect(mine.body).toEqual([
-      { channel: 'telegram', available: true, bots: [{ instance: OP, scope: 'operator', username: 'operator_bot' }, { instance: P7, scope: 'personal', username: null }], links: [expect.objectContaining({ instance: OP, label: '@alice' })] },
+      { channel: 'telegram', available: true, bots: [{ instance: OP, scope: 'operator', username: 'operator_bot' }, { instance: P7, scope: 'personal', username: `bot_${P7}` }], links: [expect.objectContaining({ instance: OP, label: '@alice' })] },
     ]);
     const text = JSON.stringify(mine.body);
     for (const leak of ['1001', '2002', 'r1:', P8, 'userId', 'address', 'senderRef']) expect(text).not.toContain(leak);

@@ -29,3 +29,11 @@ export type { ConversationQuestionModalProps } from './components/ConversationQu
 export { ConversationQuestionView } from './components/ConversationQuestionView';
 export type { ConversationQuestionViewProps } from './components/ConversationQuestionView';
 export { ConversationQuestionList, ConversationQuestionListView } from './components/ConversationQuestionList';
+
+// Channels (channels routes): the person's Telegram bots and links, the one-time link code.
+export { botNameOf, botScopeKey, channelErrorLabelKey, codeUsable, formatSeconds, linkRowsOf, secondsUntil, startCommandOf, telegramChannelOf, telegramDeepLink } from './pure/channelsView';
+export type { LinkRow } from './pure/channelsView';
+export { ConversationTelegramLinksView } from './components/ConversationTelegramLinksView';
+export type { ConversationTelegramLinksViewProps, IssuedTelegramCode } from './components/ConversationTelegramLinksView';
+export { ConversationTelegramLinks } from './components/ConversationTelegramLinks';
+export type { ConversationTelegramLinksProps } from './components/ConversationTelegramLinks';

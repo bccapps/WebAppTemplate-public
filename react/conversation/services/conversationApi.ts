@@ -10,16 +10,31 @@
 import type { HttpResult } from '../../common/core/http/HttpResult';
 import { httpService } from '../../common/core/http/HttpService';
 import { configurationService } from '../../common/services/ConfigurationService';
-import { CONVERSATION_ERROR_CODES, type ConversationApiError, type ConversationErrorCode, type ConversationTicketDto, type ConversationTicketHandle } from '../types/conversationTypes';
+import {
+  CONVERSATION_CHANNEL_ERROR_CODES,
+  CONVERSATION_ERROR_CODES,
+  type ConversationApiError,
+  type ConversationChannelDto,
+  type ConversationErrorCode,
+  type ConversationLinkCodeDto,
+  type ConversationTicketDto,
+  type ConversationTicketHandle,
+} from '../types/conversationTypes';
 
 function me(path: string): string {
   return `${configurationService.getApiUrl('conversation')}/conversation/me/tickets${path}`;
 }
 
+function channels(path: string): string {
+  return `${configurationService.getApiUrl('conversation')}/conversation/me/channels${path}`;
+}
+
+const KNOWN_CODES: readonly string[] = [...CONVERSATION_ERROR_CODES, ...CONVERSATION_CHANNEL_ERROR_CODES];
+
 /** An HTTP failure as `{ code, status, details }` (a code of the module, `UNKNOWN` otherwise). */
 export function toApiError(payload: unknown): ConversationApiError {
   const body = (payload ?? {}) as { code?: unknown; statusCode?: unknown; raw?: { details?: unknown } };
-  const code = (CONVERSATION_ERROR_CODES as readonly string[]).includes(String(body.code)) ? (body.code as ConversationErrorCode) : 'UNKNOWN';
+  const code = KNOWN_CODES.includes(String(body.code)) ? (body.code as ConversationErrorCode) : 'UNKNOWN';
   const details = body.raw && typeof body.raw.details === 'object' && body.raw.details !== null ? (body.raw.details as Record<string, unknown>) : null;
   return { code, status: typeof body.statusCode === 'number' ? body.statusCode : 0, details };
 }
@@ -31,7 +46,7 @@ function promiseOf<T>(result: HttpResult): Promise<T> {
   });
 }
 
-/** Every call of the `tickets` routes of `nest/conversation`. URLs: `getApiUrl('conversation')` + the resource path. */
+/** Every call of the `tickets` and `channels` routes of `nest/conversation`. URLs: `getApiUrl('conversation')` + the resource path. */
 export const conversationApi = {
   /** `GET /conversation/me/tickets?open=1`: the person's open questions, soonest expiry first. */
   tickets: (): Promise<ConversationTicketDto[]> => promiseOf(httpService.get(me('?open=1'))),
@@ -40,4 +55,10 @@ export const conversationApi = {
   /** `POST /conversation/me/tickets/:handle/answer`: first answer wins; `STEP_UP_REQUIRED { methods, purpose }` when a proof is needed. */
   answer: (handle: ConversationTicketHandle, actionId: string, stepUpProof?: string, surface?: string): Promise<ConversationTicketDto> =>
     promiseOf(httpService.post(me(`/${encodeURIComponent(handle)}/answer`), { actionId, ...(stepUpProof ? { stepUpProof } : {}), ...(surface ? { surface } : {}) })),
+  /** `GET /conversation/me/channels`: the person's channels, the bots they may use and their linked accounts. */
+  channels: (): Promise<ConversationChannelDto[]> => promiseOf(httpService.get(channels(''))),
+  /** `POST /conversation/me/channels/telegram/link-code`: a one-time code for `instance` (absent: the operator's bot, else the person's own), shown once. */
+  telegramLinkCode: (instance?: string): Promise<ConversationLinkCodeDto> => promiseOf(httpService.post(channels('/telegram/link-code'), instance ? { instance } : {})),
+  /** `DELETE /conversation/me/channels/telegram/links/:linkId`: unlinks one of the person's accounts (a stranger's or an unknown link: `NOT_FOUND`). */
+  unlinkTelegram: (linkId: string): Promise<ConversationChannelDto> => promiseOf(httpService.delete(channels(`/telegram/links/${encodeURIComponent(linkId)}`))),
 };

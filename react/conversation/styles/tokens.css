@@ -90,4 +90,10 @@
   --conversation-error-fg: var(--color-danger);
   /* Open questions list (ConversationQuestionList) */
   --conversation-list-item-bg: var(--color-surface);
+  /* Telegram links panel (ConversationTelegramLinks): the code box, and the Quest surface's frame */
+  --conversation-channels-code-bg: var(--color-surface-muted);
+  --conversation-channels-code-border: var(--color-border);
+  --conversation-channels-quest-bg: var(--color-surface);
+  --conversation-channels-quest-fg: var(--color-text);
+  --conversation-channels-quest-border: var(--color-border-strong);
 }

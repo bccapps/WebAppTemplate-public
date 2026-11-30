@@ -54,7 +54,8 @@
           "NOT_SENT",
           "KEPT_UNCERTAIN",
           "DUPLICATE_SENT",
-          "NO_PRESS_RULE"
+          "NO_PRESS_RULE",
+        "REPLY_REFS_FAILED"
         ]
       },
       "mustNotHappen": [
@@ -170,8 +171,8 @@
     {
       "id": "conversation.purge.retention",
       "module": "conversation",
-      "title": "La purge quotidienne supprime les conversations closes, inactives ou au bout de leur durée de vie maximale sans billet, les billets orphelins et les livraisons périmées",
-      "description": "ConversationTicketMaintenance.purge (une fois par jour pour toute la flotte) : conversations dont tous les billets sont clos, remise terminée et échéance antérieure à la rétention (suppression conditionnelle de l'instantané, puis de ses lignes d'index, celles-ci seulement tant qu'aucun instantané n'a été rouvert) ; conversations enregistrées sans billet dont la date ferme est passée, qui ont dépassé conversation_maxRetentionDays depuis leur enregistrement (plafond dur, même actives) ou qui sont inactives depuis conversation_idleRetentionDays (idle) ; billets de tout statut sans instantané ni ligne d'index, échus depuis plus d'un bail de livraison (orphanTickets) ; lignes de livraison et poignées de cartes périmées ; par ConversationLinkMaintenance, références de messages envoyés au-delà de leur rétention (messageRefs) et codes de liaison expirés (expiredLinks, compte de `linkCodes` : un nom de champ en « code » est masqué par l'assainisseur). unindexed compte les instantanés qu'aucun enregistrement ne couvre (jamais supprimés) ; unregisteredRecipients les destinataires de billets ouverts qui sont des comptes mais ne sont pas enregistrés pour leur conversation.",
+      "title": "Purge quotidienne : conversations closes, inactives ou trop vieilles sans billet, billets orphelins, livraisons périmées",
+      "description": "ConversationTicketMaintenance.purge (une fois par jour pour la flotte) : conversations aux billets tous clos, remise terminée, échéance passée la rétention (instantané supprimé conditionnellement, puis ses lignes d'index tant qu'aucun instantané n'est rouvert) ; conversations enregistrées sans billet à date ferme passée, au-delà de conversation_maxRetentionDays (plafond dur) ou inactives depuis conversation_idleRetentionDays (idle) ; billets sans instantané ni index, échus depuis plus d'un bail (orphanTickets) ; livraisons et poignées périmées ; références de messages et codes de liaison expirés (messageRefs, expiredLinks : un champ en « code » serait masqué). unindexed compte les instantanés non enregistrés (jamais supprimés) ; unregisteredRecipients les destinataires-comptes non enregistrés pour leur conversation.",
       "scenario": "Le job quotidien passe sur un hub qui accumule des billets clos.",
       "expect": {
         "traces": [

@@ -114,6 +114,12 @@ export interface ResolvedDelivery {
   userId: number | null;
   /** The recipient's own id on the channel (a press must come from it): compared with the press, stored keyed. */
   account: string;
+  /**
+   * Remember the sent messages for the replies (`ConversationMessageRefs`): after `sent` only, one keyed reference per message (the press rule's
+   * `sentRawId`) tied to `conversationId` and `subject` (an OPAQUE id of the app, `isOpaqueSubject`), so that an inbound `replyToRef` finds this
+   * conversation again. Needs `userId` (a reference row is erased with its account): without one nothing is recorded. Absent = nothing recorded.
+   */
+  replyRefs?: { subject?: string };
 }
 
 /**

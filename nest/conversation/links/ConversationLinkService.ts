@@ -198,12 +198,19 @@ export class ConversationLinkService {
     await this.listeners.emit('onUnlinked', { channel: row.channel, instance: row.instance, userId });
   }
 
-  /** A bot is gone (revoked, replaced): its links, codes and cards go with it. Returns the counts. */
-  async removeInstance(channel: string, instance: string): Promise<{ links: number; codes: number }> {
+  /** The users with a link on one instance (each once, by id). */
+  async userIdsOfInstance(channel: string, instance: string): Promise<number[]> {
+    const rows = await this.links.find({ where: { channel, instance }, select: { userId: true }, order: { userId: 'ASC' } });
+    return [...new Set(rows.map((row) => row.userId))];
+  }
+
+  /** A bot is gone (revoked, replaced): its links, codes and cards go with it. Returns the counts and the users whose links went (to tell them). */
+  async removeInstance(channel: string, instance: string): Promise<{ links: number; codes: number; userIds: number[] }> {
+    const userIds = await this.userIdsOfInstance(channel, instance);
     const links = await this.links.delete({ channel, instance });
     const codes = await this.codes.delete({ channel, instance });
     await this.handles.delete({ channel, instance });
-    return { links: links.affected ?? 0, codes: codes.affected ?? 0 };
+    return { links: links.affected ?? 0, codes: codes.affected ?? 0, userIds };
   }
 
   /** Deletes the link codes whose life is over (`expires_at` before `now`): used or not, a code has no use after its expiry. Returns the count. */

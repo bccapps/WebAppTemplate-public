@@ -122,7 +122,10 @@ describe('conversationTelegramProviders', () => {
     await built.get(TelegramFleet).add(seedBot(rig, OP, null));
     await built.get(TelegramFleet).syncFromSource();
     expect(built.get(TelegramFleet).status()).toHaveLength(1);
-    expect(rig.log.of('conversation.telegram.bot').map((trace) => trace.fields.code)).toEqual(['ADDED', 'SOURCE_FAILED']);
+    // The boot-time sync (always run, F10) may already have traced a SOURCE_FAILED before the add, depending on timing.
+    const codes = rig.log.of('conversation.telegram.bot').map((trace) => trace.fields.code);
+    expect(codes.slice(-2)).toEqual(['ADDED', 'SOURCE_FAILED']);
+    expect(codes.filter((code) => code !== 'SOURCE_FAILED')).toEqual(['ADDED']);
   });
 
   it('an API process (not a worker) registers the bots but never polls; shutdown frees the leases', async () => {

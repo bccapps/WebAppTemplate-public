@@ -16,6 +16,7 @@ import type { DeliverRequest } from '../core/kits/nest';
 import { ConversationConfig } from '../ConversationConfig';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConversationMessageRefs } from '../links/ConversationMessageRefs';
 import { CONVERSATION_LOG, CONVERSATION_TARGET_RESOLVER, type ConversationLog, type ConversationTargetResolver, type ResolvedDelivery } from '../ports';
 import { ConversationKeyService } from './ConversationKeyService';
 import { PressBindings } from './pressBindings';
@@ -48,7 +49,7 @@ interface HandleBinding {
   expiresAt: number;
 }
 
-type TraceCode = 'IN_FLIGHT' | 'ALREADY_DELIVERED' | 'NO_TARGET' | 'NOT_SENT' | 'KEPT_UNCERTAIN' | 'DUPLICATE_SENT' | 'NO_PRESS_RULE';
+type TraceCode = 'IN_FLIGHT' | 'ALREADY_DELIVERED' | 'NO_TARGET' | 'NOT_SENT' | 'KEPT_UNCERTAIN' | 'DUPLICATE_SENT' | 'NO_PRESS_RULE' | 'REPLY_REFS_FAILED';
 
 /**
  * Transient codes after which the message MAY have left although the result says failed: the request was made and its answer is unknown
@@ -94,6 +95,7 @@ export class ConversationDeliveryHost implements DeliveryHost {
     private readonly config: ConversationConfig,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     @Optional() @Inject(CONVERSATION_TARGET_RESOLVER) private readonly targets: ConversationTargetResolver | null,
+    @Optional() private readonly messageRefs: ConversationMessageRefs | null = null,
   ) {}
 
   async resolve(request: DeliverRequest): Promise<DeliveryTarget | undefined> {
@@ -127,6 +129,7 @@ export class ConversationDeliveryHost implements DeliveryHost {
     if (call.reservation !== null) await this.settleReservation(request, call.reservation, record, sent);
     else if (sent && request.edit && call.deliveredId !== null) await this.updateRefs(call.deliveredId, record.sent);
     if (sent) await this.storeHandles(request, call, record);
+    if (sent) await this.storeReplyRefs(request, call, record);
   }
 
   private async rowOf(request: DeliverRequest, instance: string): Promise<ConvDeliveryEntity | null> {
@@ -198,6 +201,26 @@ export class ConversationDeliveryHost implements DeliveryHost {
       expiresAt: call.resolved.buttonsExpireAt,
     };
     for (const { handle, card } of record.handles) await this.upsertHandle(handle, card, base);
+  }
+
+  /**
+   * `ResolvedDelivery.replyRefs`: each sent message becomes a keyed reference of the conversation (an inbound reply to it finds the conversation). Only
+   * for an account (`userId`) and a channel with a press rule (its `sentRawId` names a message the way an inbound `replyToRef` does). A failure is traced,
+   * never thrown: the message went out, only the reply routing is lost.
+   */
+  private async storeReplyRefs(request: DeliverRequest, call: Pending, record: DeliveryRecord): Promise<void> {
+    const { replyRefs, userId, conversationId, target } = call.resolved;
+    const rule = this.bindings.ruleOf(request.channel);
+    if (replyRefs === undefined || userId === null || this.messageRefs === null || rule === undefined || record.sent.length === 0) return;
+    const instance = record.instance ?? call.instance;
+    try {
+      const at = Date.now();
+      for (const sent of record.sent) {
+        await this.messageRefs.record({ channel: request.channel, instance, rawMessageId: rule.sentRawId(instance, target.address, sent), conversationId, ...(replyRefs.subject === undefined ? {} : { subject: replyRefs.subject }), userId, at });
+      }
+    } catch {
+      this.trace(request, 'info', 'REPLY_REFS_FAILED');
+    }
   }
 
   private async upsertHandle(handle: string, card: DeliveryRecord['handles'][number]['card'], base: HandleBinding): Promise<void> {

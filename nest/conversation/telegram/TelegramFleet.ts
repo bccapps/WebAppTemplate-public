@@ -39,6 +39,8 @@ interface BotRuntime {
   readonly connector: TelegramConnector;
   readonly instance: string;
   readonly scope: 'operator' | 'user';
+  /** The bot's `@username`: the spec's, else what `getMe` answered when the bot started (the link screen builds `t.me/<username>?start=<code>`). */
+  readonly username: string | null;
   /** This runtime's own lease owner: a bot removed and added again (`restart`) is ANOTHER owner, so the old runtime's cycle and the new one never both hold the lease. */
   readonly owner: string;
   busy: boolean;
@@ -244,8 +246,11 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
     this.startingInstances.add(instance);
     try {
       const connector = await this.buildConnector(token, instance);
-      if (scope === 'user' && !(await this.identityHolds(connector))) return this.refuse(scope, 'IDENTITY_REFUSED');
-      return this.register(spec, scope, connector, instance);
+      const me = await connector.getMe();
+      // A personal bot's token must be accepted by Telegram as the very bot whose id it names (a made-up `<id>:<garbage>` is refused: it cannot hold
+      // another owner's id). The operator's bot starts whatever `getMe` says (a bad token shows in its poll state); its `@username` comes from it.
+      if (scope === 'user' && !me.ok) return this.refuse(scope, 'IDENTITY_REFUSED');
+      return this.register(spec, scope, connector, instance, spec.username ?? (me.ok ? me.username : null));
     } finally {
       this.startingInstances.delete(instance);
     }
@@ -261,18 +266,13 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  /** A personal bot's token must be accepted by Telegram as the very bot whose id it names (a made-up `<id>:<garbage>` is refused: it cannot hold another owner's id). */
-  private async identityHolds(connector: TelegramConnector): Promise<boolean> {
-    return (await connector.getMe()).ok;
-  }
-
-  private register(spec: TelegramBotSpec, scope: 'operator' | 'user', connector: TelegramConnector, instance: string): AddResult {
+  private register(spec: TelegramBotSpec, scope: 'operator' | 'user', connector: TelegramConnector, instance: string, username: string | null): AddResult {
     try {
       this.connectors.register(connector, scope === 'operator' ? { default: true } : undefined);
     } catch {
       return this.refuse(scope, 'REGISTER_FAILED');
     }
-    const bot: BotRuntime = { spec, connector, instance, scope, owner: randomUUID(), busy: false, owned: false, stopped: false, releaseOnIdle: false, inflight: null, timer: null };
+    const bot: BotRuntime = { spec, connector, instance, scope, username, owner: randomUUID(), busy: false, owned: false, stopped: false, releaseOnIdle: false, inflight: null, timer: null };
     this.bots.set(instance, bot);
     this.bySpec.set(keyOf(spec), instance);
     this.log.trace('conversation.telegram.bot', 'ok', { instance, scope, code: 'ADDED' });
@@ -315,7 +315,7 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
   status(): FleetBotStatus[] {
     return [...this.bots.values()].map((bot) => {
       const health: PollHealth = bot.connector.pollHealth();
-      return { instance: bot.instance, scope: bot.scope, owned: bot.owned, running: !bot.stopped && this.polling, failures: health.failures, lastCode: health.lastCode, username: bot.spec.username ?? null };
+      return { instance: bot.instance, scope: bot.scope, owned: bot.owned, running: !bot.stopped && this.polling, failures: health.failures, lastCode: health.lastCode, username: bot.username };
     });
   }
 

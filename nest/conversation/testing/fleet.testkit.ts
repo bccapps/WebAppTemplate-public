@@ -72,7 +72,8 @@ export function describeTelegramFleet(name: string, database: () => HarnessDatab
       expect(app.ids()).toEqual([10, 11]);
       expect(await rig.states.offsetOf('telegram', OP)).toBe(12);
       expect(await stateOf()).toMatchObject({ leaseOwner: rig.fleet.leaseOwnerOf(OP), failures: 0, lastCode: null });
-      expect(rig.fleet.status()).toMatchObject([{ instance: OP, scope: 'operator', owned: true }]);
+      // The spec named no `@username`: the one `getMe` answered when the bot started (the link screen's `t.me/<username>` needs it).
+      expect(rig.fleet.status()).toMatchObject([{ instance: OP, scope: 'operator', owned: true, username: `bot_${OP}` }]);
     });
 
     it('two workers, one bot: never both polling, round after round, including when they start together', async () => {
