@@ -119,6 +119,15 @@ test('validateManifest: optional "databases" field (absent = all engines)', () =
   }
 });
 
+test('validateManifest: optional "requiredEnv" field ({ name, generate, hint? })', () => {
+  const ok = (requiredEnv) => validateManifest(JSON.parse(mf('voice', { requiredEnv })), 'voice', 'public');
+  assert.deepEqual(ok([]), []);
+  assert.deepEqual(ok([{ name: 'MY_SALT', generate: 'openssl rand -hex 32' }, { name: 'OTHER', generate: 'uuidgen', hint: 'why' }]), []);
+  for (const bad of ['MY_SALT', [{ name: 'my_salt', generate: 'x' }], [{ name: 'MY_SALT' }], [{ name: 'MY_SALT', generate: ' ' }], [{ name: 'MY_SALT', generate: 'x', hint: 3 }], ['MY_SALT']]) {
+    assert.match(ok(bad).join(), /"requiredEnv" must be a list/, JSON.stringify(bad));
+  }
+});
+
 test('checkManifests: missing manifest, import not in requires (error), unused requires (warning), external modules', () => {
   const root = makeTree({
     'nest/common/module.json': mf('common'),

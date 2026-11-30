@@ -354,6 +354,16 @@ supports among `postgres` | `sqlite`; absent = all). A module that is not ported
 types or raw SQL) declares `"databases": ["postgres"]`; `create-project.mjs` and `add-module.mjs` then refuse it with a SQLite project
 (`module "user" does not support the sqlite database (it supports: postgres)`), and so refuse the modules that `require` it.
 
+The optional `requiredEnv` lists the variables the app **cannot start without**, `{ "name": "CRYPT_DB_DERIVATION_SALT", "generate": "openssl rand -hex 32", "hint": "why" }`
+each (`name` UPPER_SNAKE_CASE, `generate` a shell command that prints a value, `hint` an optional line). `scripts/check-required-env.mjs back [--root <project>]
+[--no-process-env] <envFile...>` collects those of the modules `shared-modules.json` links and exits 1 (a message per variable on stderr: name, module, `generate`
+command, file to edit, never a value) when one has no non-blank value in the env file(s) or, without `--no-process-env`, in the process environment (a file that
+defines the variable wins, as with env-cmd). It runs in `run.sh dev` right after the library sync (it brings the manifests) and before anything starts (against `back/.env.dev`, not with `--infra-only`) and first in `deploy-full.sh` (against
+`BACK_ENV_FILE`, file only since that is what ships; once, before the `DEPLOY_FROM_MAIN` clone, whose inner run skips it; not for `--rollback` nor `--target=front`,
+which build and start no back), hence for `deploy-back.sh`, `deploy-front.sh` (back check skipped) and `run.sh preprod|prod`. `conversation` declares
+`CRYPT_DB_DERIVATION_SALT`; the generated `back/.env.example` then marks it required (`# @module conversation` block of the template example). Tests:
+`node --test scripts/check-required-env.test.mjs`.
+
 Add or remove a module later (no code file is modified; `shared-modules.json`, `.env.example` blocks, `defaultConfig.ts`,
 `package.json` and the module links are updated):
 

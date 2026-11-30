@@ -185,6 +185,14 @@ set +a
 di_restore_caller_env
 COMPOSE_PROJECT_NAME="${PROJECT_NAME:?PROJECT_NAME is required}"
 
+# ── Variables the linked modules cannot start without (module.json `requiredEnv`) ────────────────────────────────────
+# Checked against the env file that ships (the deploying shell's environment does not reach the host), before the
+# DEPLOY_FROM_MAIN clone, any build or any upload. Once: the deploy run inside the clean tree (DEPLOY_FROM_MAIN_TREE) skips it.
+# Skipped for a rollback (the previous version is restored as it was) and a front-only deploy (no back is built or started).
+if [[ "${ROLLBACK_MODE}" != "1" && "${DEPLOY_TARGET}" != "front" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]]; then
+  node "${SCRIPT_DIR}/check-required-env.mjs" back --root "${PROJECT_ROOT}" --no-process-env "${BACK_ENV_FILE}" || exit 1
+fi
+
 # ── Deploy origin/main, never the working copy (opt-in, per project: back/.env DEPLOY_FROM_MAIN=true) ──
 # For a project working from `dev` (template convention) that wants every deploy to ship the user's own "roughly
 # stable" publish point, never whatever is checked out locally mid-feature. The working copy is shared by several

@@ -204,6 +204,15 @@ cmd_dev() {
 
   info "Syncing shared libraries..."
   "${SCRIPT_DIR}/update_common.sh" || warn "Common library sync had issues — continuing anyway"
+
+  # A variable a linked module cannot start without (module.json `requiredEnv`) is checked right after the library sync (which
+  # brings the module manifests) and before the repo map, the containers and the processes. The back reads back/.env.dev
+  # (env-cmd); the shell environment counts too. --infra-only starts no back: no check.
+  if [[ ${infra_only} -eq 0 ]]; then
+    require_env_file "./back/.env.dev"
+    node "${SCRIPT_DIR}/check-required-env.mjs" back --root "${PROJECT_ROOT}" ./back/.env.dev || exit 1
+  fi
+
   ensure_repo_map
 
   # Ensure dependencies are installed

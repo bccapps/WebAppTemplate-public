@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager};
 
 use crate::config::{DesktopConfig, ProcessConfig, SERVER_NAME};
 use crate::environment::{
-    constant_time_eq, ensure_secrets, link_tokens, process_env, random_key_b64, random_token_hex, server_core_env, shell_proof, substitute, ui_boot_code,
+    constant_time_eq, ensure_secrets, link_tokens, process_env, random_secret, random_token_hex, server_core_env, shell_proof, substitute, ui_boot_code,
     window_url, LaunchTokens, Placeholders, ServerFacts,
 };
 use crate::health::{free_ports, http_get, http_ok};
@@ -167,7 +167,7 @@ fn prepare(app: &AppHandle, cfg: &DesktopConfig) -> Result<Context, BootError> {
         .map_err(|e| BootError::new("noDataDir", vec![param("detail", e)]))?;
     let logs_dir = data_dir.join("logs");
     std::fs::create_dir_all(&logs_dir).map_err(|e| BootError::new("noDataDir", vec![param("detail", e)]))?;
-    let secrets = ensure_secrets(&data_dir.join("secrets.json"), &random_key_b64)
+    let secrets = ensure_secrets(&data_dir.join("secrets.json"), &random_secret)
         .map_err(|e| BootError::new("secrets", vec![param("detail", e)]))?;
     let ports = allocate_ports(cfg).map_err(|e| BootError::new("noPort", vec![param("detail", e)]))?;
     // One token per link (`linkTokens`): the runner never holds the voice engine's token, nor the reverse.

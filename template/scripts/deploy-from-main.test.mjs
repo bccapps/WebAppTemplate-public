@@ -179,7 +179,8 @@ function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '' } = {
   if (fakeChild || oldChild) {
     rmSync(path.join(wc, 'scripts/deploy-full.sh'));
     symlinkSync(path.join(SCRIPTS_DIR, 'deploy-full.sh'), path.join(wc, 'scripts/deploy-full.sh'));
-    if (fakeChild) for (const e of ['lib']) symlinkSync(path.join(SCRIPTS_DIR, e), path.join(wc, 'scripts', e));
+    // a fake child's scripts/ links only what the parent needs: `lib` and the required-env check deploy-full.sh runs before the clone
+    if (fakeChild) for (const e of ['lib', 'check-required-env.mjs']) symlinkSync(path.join(SCRIPTS_DIR, e), path.join(wc, 'scripts', e));
   }
   write(path.join(wc, 'back/src/main.ts'), 'export const where = "dev";\n');
   write(path.join(wc, 'back/src/devonly.ts'), 'dev only\n');

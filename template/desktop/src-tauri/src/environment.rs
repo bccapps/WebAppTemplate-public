@@ -15,7 +15,15 @@ use std::path::{Path, PathBuf};
 use crate::config::ProcessConfig;
 
 /// Secrets generated on first launch, under the same names as the env vars of the project's `back/.env`.
-pub const SECRET_KEYS: [&str; 2] = ["CRYPT_DB_MASTER_KEY", "CRYPT_SESSION_PRIVATE_KEY"];
+pub const SECRET_KEYS: [&str; 3] = ["CRYPT_DB_MASTER_KEY", "CRYPT_SESSION_PRIVATE_KEY", SALT_KEY];
+
+/// Per-deployment salt of the derived keys (`CryptService`; REQUIRED by the `conversation` module, which refuses to start without it).
+/// A fresh install gets 32 random bytes in hex (`random_secret`). A `secrets.json` written before the salt existed (it already holds a master
+/// key) gets `LEGACY_SALT` once instead: its data was encrypted by `CryptService` with that fallback, a new salt would make it unreadable.
+pub const SALT_KEY: &str = "CRYPT_DB_DERIVATION_SALT";
+
+/// `STORAGE_SALT_FALLBACK` of `nest/common/constants/crypt.constants.ts`: the salt `CryptService` used when none was set.
+pub const LEGACY_SALT: &str = "web3c:db";
 
 /// Values available to `{placeholders}` in a process's command, args, cwd and env.
 pub struct Placeholders {
@@ -65,6 +73,15 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 /// 32 random bytes from the OS, as base64 (same shape as `randomKeyB64` in `create-project.mjs`).
 pub fn random_key_b64() -> String {
     base64_encode(&random_bytes())
+}
+
+/// A fresh value for the secret `key`: the salt is 32 random bytes in hex, the keys are 32 random bytes in base64.
+pub fn random_secret(key: &str) -> String {
+    if key == SALT_KEY {
+        random_token_hex()
+    } else {
+        random_key_b64()
+    }
 }
 
 /// A per-launch token (the legacy shared token, each link's token): 32 random bytes in hex.
@@ -135,16 +152,18 @@ fn random_bytes() -> [u8; 32] {
     buf
 }
 
-/// Loads `secrets.json`, generating (and persisting with mode 0600 on Unix) any missing secret.
-pub fn ensure_secrets(path: &Path, generate: &dyn Fn() -> String) -> Result<BTreeMap<String, String>, String> {
+/// Loads `secrets.json`, generating (`generate(key)`) and persisting (mode 0600 on Unix) any missing or empty secret; existing values are never touched.
+pub fn ensure_secrets(path: &Path, generate: &dyn Fn(&str) -> String) -> Result<BTreeMap<String, String>, String> {
     let mut secrets: BTreeMap<String, String> = match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
         Err(_) => BTreeMap::new(),
     };
+    let has_data_key = secrets.get("CRYPT_DB_MASTER_KEY").is_some_and(|v| !v.is_empty());
     let mut changed = false;
     for key in SECRET_KEYS {
         if secrets.get(key).map_or(true, |v| v.is_empty()) {
-            secrets.insert(key.into(), generate());
+            let value = if key == SALT_KEY && has_data_key { LEGACY_SALT.to_string() } else { generate(key) };
+            secrets.insert(key.into(), value);
             changed = true;
         }
     }
@@ -316,9 +335,9 @@ mod tests {
     fn secrets_are_generated_once_and_kept() {
         let dir = tmp("secrets");
         let path = dir.join("secrets.json");
-        let first = ensure_secrets(&path, &|| "gen1".to_string()).unwrap();
+        let first = ensure_secrets(&path, &|_| "gen1".to_string()).unwrap();
         assert_eq!(first["CRYPT_DB_MASTER_KEY"], "gen1");
-        let again = ensure_secrets(&path, &|| "gen2".to_string()).unwrap();
+        let again = ensure_secrets(&path, &|_| "gen2".to_string()).unwrap();
         assert_eq!(first, again);
         #[cfg(unix)]
         {
@@ -333,11 +352,43 @@ mod tests {
         let dir = tmp("partial");
         let path = dir.join("secrets.json");
         fs::write(&path, r#"{"CRYPT_DB_MASTER_KEY":"keep","EXTRA":"x"}"#).unwrap();
-        let s = ensure_secrets(&path, &|| "new".to_string()).unwrap();
+        let s = ensure_secrets(&path, &|_| "new".to_string()).unwrap();
         assert_eq!(s["CRYPT_DB_MASTER_KEY"], "keep");
         assert_eq!(s["CRYPT_SESSION_PRIVATE_KEY"], "new");
         assert_eq!(s["EXTRA"], "x");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_secrets_file_that_predates_the_salt_gets_the_legacy_salt_once_and_never_overwritten() {
+        let dir = tmp("salt");
+        let path = dir.join("secrets.json");
+        fs::write(&path, r#"{"CRYPT_DB_MASTER_KEY":"m","CRYPT_SESSION_PRIVATE_KEY":"s"}"#).unwrap();
+        let first = ensure_secrets(&path, &random_secret).unwrap();
+        assert_eq!((first["CRYPT_DB_MASTER_KEY"].as_str(), first["CRYPT_SESSION_PRIVATE_KEY"].as_str()), ("m", "s"));
+        assert_eq!(first["CRYPT_DB_DERIVATION_SALT"], LEGACY_SALT, "data encrypted without a salt stays readable");
+        let again = ensure_secrets(&path, &random_secret).unwrap();
+        assert_eq!(again["CRYPT_DB_DERIVATION_SALT"], LEGACY_SALT, "kept on the next launch");
+        assert_eq!(fs::read_to_string(&path).unwrap().matches("CRYPT_DB_DERIVATION_SALT").count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_install_gets_a_random_hex_salt() {
+        let dir = tmp("fresh-salt");
+        let path = dir.join("secrets.json");
+        let first = ensure_secrets(&path, &random_secret).unwrap();
+        let salt = &first["CRYPT_DB_DERIVATION_SALT"];
+        assert_eq!(salt.len(), 64, "32 random bytes in hex");
+        assert!(salt.chars().all(|c| c.is_ascii_hexdigit()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn random_secret_is_hex_for_the_salt_and_base64_for_the_keys() {
+        assert_eq!(random_secret("CRYPT_DB_DERIVATION_SALT").len(), 64);
+        assert_eq!(random_secret("CRYPT_DB_MASTER_KEY").len(), 44);
+        assert_ne!(random_secret("CRYPT_DB_DERIVATION_SALT"), random_secret("CRYPT_DB_DERIVATION_SALT"));
     }
 
     fn tokens(shared: &str, links: &[(&str, &str)]) -> LaunchTokens {
