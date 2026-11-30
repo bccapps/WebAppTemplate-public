@@ -37,3 +37,6 @@ export { ConversationTelegramLinksView } from './components/ConversationTelegram
 export type { ConversationTelegramLinksViewProps, IssuedTelegramCode } from './components/ConversationTelegramLinksView';
 export { ConversationTelegramLinks } from './components/ConversationTelegramLinks';
 export type { ConversationTelegramLinksProps } from './components/ConversationTelegramLinks';
+
+// Notifications (notify routes): preferences, Web Push, the in-app box, the service worker's handlers.
+export * from './notify';

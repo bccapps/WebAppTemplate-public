@@ -22,7 +22,8 @@ describe('ConversationSecrets (the secrets port, fail closed)', () => {
     const secrets = new ConversationSecrets(store(async (ref, owner, kind) => { calls.push([ref, owner, kind]); return 'tok'; }), new MemoryLog());
     expect(await secrets.reveal('ref-1', 7, BOT)).toBe('tok');
     expect(await secrets.reveal('ref-1', null, CONVERSATION_SECRET_KINDS.webPushVapid)).toBe('tok');
-    expect(calls).toEqual([['ref-1', 7, 'telegram.botToken'], ['ref-1', null, 'webpush.vapid']]);
+    expect(await secrets.reveal('ref-2', 7, CONVERSATION_SECRET_KINDS.webhookSigningKey)).toBe('tok');
+    expect(calls).toEqual([['ref-1', 7, 'telegram.botToken'], ['ref-1', null, 'webpush.vapid'], ['ref-2', 7, 'webhook.signingKey']]);
   });
 
   it('without a store every read fails closed (SECRET_STORE_MISSING)', async () => {
@@ -95,23 +96,23 @@ describe('secretStoreViolations (the conformance catches a leaky adapter)', () =
 
   it('catches null used as a wildcard owner', async () => {
     const broken = await secretStoreViolations(leakyRig((row, owner, kind) => (owner === null || row.owner === owner) && row.kind === kind));
-    expect(broken).toEqual(['null does NOT reach the secret of a user']);
+    expect(broken).toEqual(['null does NOT reach the secret of a user', 'null does NOT reach the webhook signing key of a user']);
   });
 
   it('catches a number that reaches an operator secret or another user\'s secret (owner ignored)', async () => {
     const broken = await secretStoreViolations(leakyRig((row, _owner, kind) => row.kind === kind));
-    expect(broken).toEqual(expect.arrayContaining(['a user id does NOT reach an operator secret', 'a user id does NOT reach another user\'s secret', 'null does NOT reach the secret of a user']));
+    expect(broken).toEqual(expect.arrayContaining(['a user id does NOT reach an operator secret', 'a user id does NOT reach another user\'s secret', 'a user id does NOT reach another user\'s webhook signing key', 'null does NOT reach the secret of a user']));
   });
 
   it('catches an adapter that ignores the kind', async () => {
     const broken = await secretStoreViolations(leakyRig((row, owner) => row.owner === owner));
-    expect(broken).toEqual(['the wrong kind is refused (a user secret)', 'the wrong kind is refused (an operator secret)']);
+    expect(broken).toEqual(['the wrong kind is refused (a user secret)', 'the wrong kind is refused (an operator secret)', 'a webhook signing key is not handed out for another kind (a bot token read)', 'a bot token is not handed out as a webhook signing key']);
   });
 
   it('catches an adapter that answers an unknown reference, and one that refuses everything', async () => {
     const answering = async (): Promise<SecretStoreRig> => ({ store: { reveal: async () => 'anything' }, seed: async (entry) => entry.ref });
     expect(await secretStoreViolations(answering)).toContain('an unknown reference is refused');
     const refusing = async (): Promise<SecretStoreRig> => ({ store: { reveal: async () => { throw new Error('no'); } }, seed: async (entry) => entry.ref });
-    expect(await secretStoreViolations(refusing)).toEqual(['a user reads his own secret, for its kind', 'the operator (null) reads an operator secret, for its kind']);
+    expect(await secretStoreViolations(refusing)).toEqual(['a user reads his own secret, for its kind', 'the operator (null) reads an operator secret, for its kind', 'a user reads his own webhook signing key, for its kind']);
   });
 });

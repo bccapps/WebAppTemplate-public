@@ -57,3 +57,4 @@ export { PressBindings } from './host/pressBindings';
 export type { PressBindingRule } from './host/pressBindings';
 export { ConversationHost, ConversationStore, TickScheduler } from './core/kits/nest';
 export * from './telegram';
+export * from './notify';

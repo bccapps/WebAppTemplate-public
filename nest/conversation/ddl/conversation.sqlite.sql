@@ -16,7 +16,15 @@ CREATE TABLE "conv_link_code" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" 
 
 CREATE TABLE "conv_message_ref" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL, "ref" varchar(64) NOT NULL, "conversation_id" varchar(256) NOT NULL, "subject" varchar(256) NOT NULL DEFAULT (''), "user_id" integer, "created_at" bigint NOT NULL);
 
+CREATE TABLE "conv_notice" ("id" varchar(36) PRIMARY KEY NOT NULL, "user_id" integer NOT NULL, "notice_type" varchar(128) NOT NULL, "source" varchar(64) NOT NULL, "category" varchar(16) NOT NULL, "priority" varchar(16) NOT NULL, "title" text NOT NULL, "body" text, "url" varchar(512), "data" text, "dedup_key" varchar(128), "external_sent" integer NOT NULL DEFAULT (0), "created_at" bigint NOT NULL, "read_at" bigint);
+
+CREATE TABLE "conv_notify_target" ("user_id" integer NOT NULL, "channel" varchar(32) NOT NULL, "address" varchar(2048) NOT NULL, "secret_ref" varchar(128), "verified" integer NOT NULL DEFAULT (0), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, PRIMARY KEY ("user_id", "channel"));
+
 CREATE TABLE "conv_user_channel" ("user_id" integer NOT NULL, "channel" varchar(32) NOT NULL, "enabled" integer NOT NULL DEFAULT (0), "admin_disabled" integer NOT NULL DEFAULT (0), "position" integer NOT NULL DEFAULT (0), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, PRIMARY KEY ("user_id", "channel"));
+
+CREATE TABLE "conv_user_pref" ("user_id" integer PRIMARY KEY NOT NULL, "quiet_start" varchar(5), "quiet_end" varchar(5), "timezone" varchar(64) NOT NULL DEFAULT ('UTC'), "critical_bypass" integer NOT NULL DEFAULT (1), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL);
+
+CREATE TABLE "conv_webpush_subscription" ("id" varchar(36) PRIMARY KEY NOT NULL, "user_id" integer NOT NULL, "endpoint" varchar(2048) NOT NULL, "p256dh" varchar(128) NOT NULL, "auth" varchar(64) NOT NULL, "user_agent" varchar(256), "created_at" bigint NOT NULL, "last_used_at" bigint);
 
 CREATE TABLE "vcc_conversation_snapshot" ("conversation_id" varchar(256) PRIMARY KEY NOT NULL, "core_api" integer NOT NULL, "core_version" varchar(64) NOT NULL, "snapshot" text NOT NULL, "last_t" bigint NOT NULL, "wake_at" bigint, "lease_owner" varchar(64), "lease_until" bigint, "revision" integer NOT NULL, "updated_at" bigint NOT NULL);
 
@@ -46,6 +54,12 @@ CREATE INDEX "IDX_conv_message_ref_created" ON "conv_message_ref" ("created_at")
 
 CREATE INDEX "IDX_conv_message_ref_user" ON "conv_message_ref" ("user_id") ;
 
+CREATE INDEX "IDX_conv_notice_created" ON "conv_notice" ("created_at") ;
+
+CREATE INDEX "IDX_conv_notice_user_created" ON "conv_notice" ("user_id", "created_at") ;
+
+CREATE INDEX "IDX_conv_webpush_user" ON "conv_webpush_subscription" ("user_id") ;
+
 CREATE INDEX "IDX_vcc_snapshot_wake" ON "vcc_conversation_snapshot" ("wake_at") ;
 
 CREATE UNIQUE INDEX "UQ_conv_card_handle_binding" ON "conv_card_handle" ("handle", "channel", "instance", "account_ref", "chat_ref") ;
@@ -57,5 +71,9 @@ CREATE UNIQUE INDEX "UQ_conv_delivery_key" ON "conv_delivery" ("channel", "insta
 CREATE UNIQUE INDEX "UQ_conv_link_code_hash" ON "conv_link_code" ("code_hash") ;
 
 CREATE UNIQUE INDEX "UQ_conv_message_ref" ON "conv_message_ref" ("channel", "instance", "ref") ;
+
+CREATE UNIQUE INDEX "UQ_conv_notice_user_dedup" ON "conv_notice" ("user_id", "dedup_key") ;
+
+CREATE UNIQUE INDEX "UQ_conv_webpush_endpoint" ON "conv_webpush_subscription" ("endpoint") ;
 
 CREATE UNIQUE INDEX "UQ_vcc_ticket_correlation" ON "vcc_ticket" ("conversation_id", "source", "correlation_id") ;

@@ -33,12 +33,13 @@ import { lazyHandlers } from './host/lazyHandlers';
 import { loadConversationCore, type LoadedCore } from './host/loadConversationCore';
 import { PressBindings } from './host/pressBindings';
 import { ConversationChannelsController } from './channels/ConversationChannelsController';
+import { CONVERSATION_NOTIFY_EXPORTS, conversationNotifyControllers, conversationNotifyProviders } from './notify/notifyProviders';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegram/telegramProviders';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
 import { ConversationTicketService } from './tickets/ConversationTicketService';
 import { ConversationTicketsController } from './tickets/ConversationTicketsController';
 import { withProofHandler } from './tickets/proofHandler';
-import { CONVERSATION_HUMAN_SESSION, StandardHumanSession, type ConversationHumanSession } from './tickets/ticketPorts';
+import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/ticketPorts';
 import {
   CONVERSATION_CORE,
   CONVERSATION_DIRECTORY,
@@ -87,25 +88,23 @@ function ticketProviders(options: ConversationModuleOptions): Provider[] {
 }
 
 /**
- * The ONE human-session rule of the route families that are on (`tickets`, `channels`): the class one of them names (the default `StandardHumanSession`
- * when none does). Two families naming DIFFERENT classes is a configuration error: a route family that admits another kind of caller than its sibling
+ * The ONE human-session rule of the route families that are on (`tickets`, `channels`, `notify`): the class one of them names (the default `StandardHumanSession`
+ * when none does). Families naming DIFFERENT classes is a configuration error: a route family that admits another kind of caller than its sibling
  * is never what an app means, and silently picking one would widen or narrow one of them.
  */
 function humanSessionProviders(options: ConversationModuleOptions): Provider[] {
-  const { tickets, channels } = options.routes ?? {};
-  if (!tickets && !channels) return [];
-  const ofTickets = typeof tickets === 'object' ? tickets.humanSession : undefined;
-  const ofChannels = typeof channels === 'object' ? channels.humanSession : undefined;
-  if (ofTickets !== undefined && ofChannels !== undefined && ofTickets !== ofChannels) {
-    throw new Error('[conversation] routes.tickets.humanSession and routes.channels.humanSession name different classes: the route families share one human-session rule (name the same class, or only one)');
+  const { tickets, channels, notify } = options.routes ?? {};
+  if (!tickets && !channels && !notify) return [];
+  const named = [tickets, channels, notify].flatMap((family) => (typeof family === 'object' && family.humanSession !== undefined ? [family.humanSession] : []));
+  if (new Set(named).size > 1) {
+    throw new Error('[conversation] the route families name different human-session classes (routes.tickets / routes.channels / routes.notify): they share one human-session rule (name the same class, or only one)');
   }
-  const custom: Type<ConversationHumanSession> | undefined = ofTickets ?? ofChannels;
-  return port(CONVERSATION_HUMAN_SESSION, custom, StandardHumanSession);
+  return port(CONVERSATION_HUMAN_SESSION, named[0], StandardHumanSession);
 }
 
 /** The controllers of the route families that are on. */
 function routeControllers(options: ConversationModuleOptions): Type<unknown>[] {
-  return [...(options.routes?.tickets ? [ConversationTicketsController] : []), ...(options.routes?.channels ? [ConversationChannelsController] : [])];
+  return [...(options.routes?.tickets ? [ConversationTicketsController] : []), ...(options.routes?.channels ? [ConversationChannelsController] : []), ...conversationNotifyControllers(options)];
 }
 
 /** Every provider of `forRoot(options)`: options, the five ports, the loaded core, the services. */
@@ -129,6 +128,8 @@ export function conversationProviders(options: ConversationModuleOptions): Provi
     ...humanSessionProviders(options),
     // The Telegram connector, the link tables' services and the channel registry: always registered (their routes are the opt-in `routes.channels`).
     ...conversationTelegramProviders(options.telegram),
+    // The notifier, the in-app box, the preferences, the Web Push subscriptions and the connectors of its own registry: always registered (their routes are the opt-in `routes.notify`).
+    ...conversationNotifyProviders(options.notify),
   ];
 }
 
@@ -191,6 +192,7 @@ export class ConversationModule {
         ConversationErasure,
         ConversationAlarms,
         ...CONVERSATION_TELEGRAM_EXPORTS,
+        ...CONVERSATION_NOTIFY_EXPORTS,
         ...(options.routes?.tickets ? [ConversationAnswerProofs] : []),
         ...(options.ticketStore ? [options.ticketStore] : []),
       ],

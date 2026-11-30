@@ -8,7 +8,7 @@
  */
 
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
-import { epochMillis } from '../../core/kits/nest/entities/columns';
+import { epochMillis } from '../core/kits/nest/entities/columns';
 
 /**
  * One notice in a person's in-app box (`inapp`, the browser channel of an app): written by `ConversationNotifier` for every active recipient,

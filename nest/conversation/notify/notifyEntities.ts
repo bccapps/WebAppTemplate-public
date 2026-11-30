@@ -7,10 +7,10 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { ConvNoticeEntity } from './entities/ConvNoticeEntity';
-import { ConvNotifyTargetEntity } from './entities/ConvNotifyTargetEntity';
-import { ConvUserPrefEntity } from './entities/ConvUserPrefEntity';
-import { ConvWebPushSubscriptionEntity } from './entities/ConvWebPushSubscriptionEntity';
+import { ConvNoticeEntity } from '../entities/ConvNoticeEntity';
+import { ConvNotifyTargetEntity } from '../entities/ConvNotifyTargetEntity';
+import { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
+import { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
 
-/** The tables of the notification lot (all new): the in-app box, the delivery preferences, the Web Push subscriptions, the e-mail / webhook targets. Add to `CONVERSATION_HOST_ENTITIES`. */
+/** The tables of the notification lot (all new): the in-app box, the delivery preferences, the Web Push subscriptions, the e-mail / webhook targets. Part of `CONVERSATION_HOST_ENTITIES`. */
 export const CONVERSATION_NOTIFY_ENTITIES = [ConvNoticeEntity, ConvUserPrefEntity, ConvWebPushSubscriptionEntity, ConvNotifyTargetEntity];

@@ -8,8 +8,8 @@
  */
 
 import { Column, Entity, PrimaryColumn } from 'typeorm';
-import { epochMillis } from '../../core/kits/nest/entities/columns';
-import { integerFlag } from '../../entities/ConvUserChannelEntity';
+import { epochMillis } from '../core/kits/nest/entities/columns';
+import { integerFlag } from './ConvUserChannelEntity';
 
 /**
  * Where a person receives a channel that has an address of their own (`conv_notify_target`, key `(user_id, channel)`): a VERIFIED e-mail address, or a

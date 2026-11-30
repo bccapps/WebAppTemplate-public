@@ -8,8 +8,8 @@
  */
 
 import { Column, Entity, PrimaryColumn } from 'typeorm';
-import { epochMillis } from '../../core/kits/nest/entities/columns';
-import { integerFlag } from '../../entities/ConvUserChannelEntity';
+import { epochMillis } from '../core/kits/nest/entities/columns';
+import { integerFlag } from './ConvUserChannelEntity';
 
 /**
  * A person's delivery preferences (`conv_user_pref`, one row per user): quiet hours (`HH:MM` to `HH:MM` in their time zone), the IANA time zone, and

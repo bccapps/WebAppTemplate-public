@@ -291,16 +291,16 @@ export function describeNotifyServices(name: string, database: () => HarnessData
       });
 
       it('never prunes an entry created in the last hour: the caps count it (a burst cannot erase its own count)', async () => {
-        const small = buildNotifyRig(db, { notify: { maxNoticesPerUser: 3 } });
-        for (let i = 0; i < 8; i += 1) {
+        const small = buildNotifyRig(db, { notify: { maxNoticesPerUser: 10 } });
+        for (let i = 0; i < 14; i += 1) {
           const { id } = await small.inbox.store(7, notice({ dedupKey: `b${i}` }), NOON + i);
           await small.inbox.recordExternalSent(id);
         }
-        expect((await small.inbox.list(7)).notices).toHaveLength(8);
-        expect(await small.inbox.externalCounts(7, ['info', 'security'], NOON - 1)).toEqual({ group: 8, all: 8, app: 8 });
+        expect((await small.inbox.list(7)).notices).toHaveLength(14);
+        expect(await small.inbox.externalCounts(7, ['info', 'security'], NOON - 1)).toEqual({ group: 14, all: 14, app: 14 });
         // An hour later the next store shrinks the box to its bound, the newest first.
         await small.inbox.store(7, notice({ dedupKey: 'later' }), NOON + 2 * 3_600_000);
-        expect((await small.inbox.list(7)).notices).toHaveLength(3);
+        expect((await small.inbox.list(7)).notices).toHaveLength(10);
         expect((await small.inbox.list(7)).notices[0].createdAt).toBe(NOON + 2 * 3_600_000);
       });
 

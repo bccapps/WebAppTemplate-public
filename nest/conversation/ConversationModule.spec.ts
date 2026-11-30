@@ -41,11 +41,18 @@ import { plugin } from './plugin';
 import { CONVERSATION_CORE, CONVERSATION_DIRECTORY, CONVERSATION_STEP_UP, type ConversationLog } from './ports';
 import { FakeConnector, MemoryLog, useTestKeyEnv } from './testing/conversationHarness';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
+import { ConversationNoticeInbox } from './notify/ConversationNoticeInbox';
+import { ConversationNotifier } from './notify/ConversationNotifier';
+import { ConversationNotifyController } from './notify/ConversationNotifyController';
+import { ConversationNotifyMaintenance } from './notify/ConversationNotifyMaintenance';
+import { ConversationNotifyPrefs } from './notify/ConversationNotifyPrefs';
+import { ConversationWebPush } from './notify/ConversationWebPush';
+import { NotifyConnectors } from './notify/NotifyConnectors';
 import { ConversationTicketService } from './tickets/ConversationTicketService';
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/ticketPorts';
 
-/** The host's own tables: the four of the delivery lot and the four of Telegram. */
-const HOST_TABLES = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref', 'conv_user_channel'];
+/** The host's own tables: the delivery lot's, Telegram's four and the notifications' four. */
+const HOST_TABLES = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref', 'conv_notice', 'conv_notify_target', 'conv_user_channel', 'conv_user_pref', 'conv_webpush_subscription'];
 
 /** The kit's resolved options, as far as these specs read them (the handlers the kit was given). */
 interface KitOptionsLike {
@@ -232,7 +239,39 @@ describe('ConversationModule booted on SQLite with the real core', () => {
     expect(sessionProviders(both)).toHaveLength(1);
     expect(sessionProviders(ConversationModule.forRoot({ directory: Directory, routes: { tickets: true, channels: { humanSession: Rule } } }))).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: Rule }]);
     expect(sessionProviders(ConversationModule.forRoot({ directory: Directory }))).toEqual([]);
-    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, channels: { humanSession: Other } } })).toThrow(/different classes/);
+    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, channels: { humanSession: Other } } })).toThrow(/different human-session classes/);
+  });
+
+  it('routes.notify with notify options boots on its own: the notifier, the box, its controller and the human-session rule are wired (no tickets, no channels)', async () => {
+    current = await boot({ directory: Directory, ports: { log: AppLog }, routes: { notify: true }, notify: { appName: 'Test app', noticeRetentionDays: 30 } }, CONVERSATION_ENTITIES);
+    const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
+    for (const service of [ConversationNotifier, ConversationNoticeInbox, ConversationNotifyPrefs, ConversationWebPush, NotifyConnectors, ConversationNotifyMaintenance, ConversationNotifyController]) expect(get(service)).toBeInstanceOf(service);
+    expect(get(CONVERSATION_HUMAN_SESSION)).toBeInstanceOf(StandardHumanSession);
+    expect(() => get(ConversationTicketService)).toThrow();
+    // A notice reaches the box of an active recipient through the module's own database and tables.
+    const [result] = await get<ConversationNotifier>(ConversationNotifier).notify({ noticeType: 'test.notice', source: 'spec', category: 'info', title: { raw: 'Hello' } }, [7]);
+    expect(result).toMatchObject({ userId: 7, inbox: 'stored' });
+    expect((await get<ConversationNoticeInbox>(ConversationNoticeInbox).list(7)).notices).toHaveLength(1);
+    // No channel is configured: no external connector exists, the box alone works.
+    expect(get<NotifyConnectors>(NotifyConnectors).kinds).toEqual([]);
+  });
+
+  it('routes.notify: its controller, and ONE human-session rule shared with the other families (tickets, channels, notify): different classes are a configuration error, one named class serves all', () => {
+    @Injectable()
+    class Rule { userIdOf(): number | null { return 1; } }
+    @Injectable()
+    class Other { userIdOf(): number | null { return 2; } }
+    const sessionProviders = (dynamic: ReturnType<typeof ConversationModule.forRoot>) => ((dynamic.providers ?? []) as Array<{ provide?: unknown; useExisting?: unknown }>).filter((provider) => provider.provide === CONVERSATION_HUMAN_SESSION);
+    const alone = ConversationModule.forRoot({ directory: Directory, routes: { notify: true } });
+    expect(alone.controllers).toEqual([ConversationNotifyController]);
+    expect(sessionProviders(alone)).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: StandardHumanSession }]);
+    expect(sessionProviders(ConversationModule.forRoot({ directory: Directory, routes: { notify: { humanSession: Rule } } }))).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: Rule }]);
+    const all = ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, channels: true, notify: { humanSession: Rule } } });
+    expect(all.controllers).toHaveLength(3);
+    expect(sessionProviders(all)).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: Rule }]);
+    expect(ConversationModule.forRoot({ directory: Directory, notify: { appName: 'x' } }).controllers).toEqual([]);
+    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { channels: { humanSession: Rule }, notify: { humanSession: Other } } })).toThrow(/different human-session classes/);
+    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, notify: { humanSession: Other } } })).toThrow(/different human-session classes/);
   });
 
   it('a DataSource without the module\'s tables fails loudly at the first use (the tables come with the link: nothing creates them behind its back)', async () => {

@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-// Public surface of the notification screens (merged into `react/conversation/index.ts` by the lot that lands it).
+// Public surface of the notification screens (re-exported by `react/conversation/index.ts`).
 
 export * from './types/notifyTypes';
 export { conversationNotifyApi, toNotifyError } from './services/notifyApi';

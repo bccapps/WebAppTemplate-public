@@ -17,19 +17,29 @@ import type { DeliverRequest } from '../core/kits/nest';
 import type { RenderPlan } from '../core/types';
 import type { ConversationDeliveryHost } from '../host/ConversationDeliveryHost';
 import { ConversationSecrets } from '../host/ConversationSecrets';
-import { ConversationSecretError, type ResolvedDelivery } from '../ports';
+import { CONVERSATION_SECRET_KINDS, ConversationSecretError, type ConversationSecretKind, type ConversationSecretStore, type ResolvedDelivery } from '../ports';
 import { FakeSecretStore } from '../testing/telegramRig.testkit';
 import { MemoryLog, useTestKeyEnv } from '../testing/conversationHarness';
 import { NotifyConnectors } from './NotifyConnectors';
 import { NotifyEmailSender } from './NotifyEmailSender';
 import { NotifyKeys } from './NotifyKeys';
 import { ContextWebhookSecrets, NotifySecretReader } from './NotifySecretReader';
-import { NOTIFY_WEBHOOK_SECRET_KIND } from './notifyConstants';
 import { withNotifyDelivery } from './notifyContext';
 import { resolveNotifyOptions, type ConversationNotifyOptions } from './notifyOptions';
 import { renderNotice } from './notifyPlanner';
 import { browserSubscription, loadCoreOnce, notice, vapidPair } from './testing/notifyRig.testkit';
 import { webPushAddress } from '../core/connectors/webpush/cjs';
+
+/** An adapter that follows the port's contract for an unknown reference or owner: a `ConversationSecretError('NOT_FOUND')` (a RAW failure is `SECRET_UNREADABLE`, transient). */
+class AdapterStore implements ConversationSecretStore {
+  private readonly rows = new Map<string, { owner: number | null; kind: ConversationSecretKind; value: string }>();
+  put(ref: string, owner: number | null, value: string, kind: ConversationSecretKind): void { this.rows.set(ref, { owner, kind, value }); }
+  async reveal(ref: string, ownerUserId: number | null, kind: ConversationSecretKind): Promise<string> {
+    const row = this.rows.get(ref);
+    if (row === undefined || row.owner !== ownerUserId || row.kind !== kind) throw new ConversationSecretError('NOT_FOUND');
+    return row.value;
+  }
+}
 
 const PLAN: RenderPlan = { markup: 'plain', chunks: ['hello'], buttons: [], fallbackReplies: [], attachments: [] };
 const vapid = vapidPair();
@@ -44,11 +54,11 @@ function stubHost(address: string, instance: string): ConversationDeliveryHost {
   return host as unknown as ConversationDeliveryHost;
 }
 
-function wire(notify: ConversationNotifyOptions, address = 'x', instance = '', store: FakeSecretStore = new FakeSecretStore(), sender: EmailSender | null = null) {
+function wire(notify: ConversationNotifyOptions, address = 'x', instance = '', store: ConversationSecretStore = new FakeSecretStore(), sender: EmailSender | null = null) {
   useTestKeyEnv();
   const log = new MemoryLog();
   const options = resolveNotifyOptions(notify);
-  const reader = new NotifySecretReader(new ConversationSecrets(store, log), store, log, options);
+  const reader = new NotifySecretReader(new ConversationSecrets(store, log), options);
   const connectors = new NotifyConnectors(stubHost(address, instance), options, log, sender, new NotifyKeys(), reader);
   return { connectors, log, store, reader, options };
 }
@@ -166,7 +176,7 @@ describe('NotifyConnectors', () => {
       const secrets = new ContextWebhookSecrets(reader);
       expect(await secrets.secretsFor('https://hooks.example.org/in')).toEqual([]);
       expect(await withNotifyDelivery(context('https://hooks.example.org/in', { ref: 'whk-ref', ownerUserId: 7 }), () => secrets.secretsFor('https://hooks.example.org/in'))).toEqual([KEY]);
-      expect(asked).toEqual([['whk-ref', 7, NOTIFY_WEBHOOK_SECRET_KIND]]);
+      expect(asked).toEqual([['whk-ref', 7, CONVERSATION_SECRET_KINDS.webhookSigningKey]]);
       expect(await withNotifyDelivery(context('https://hooks.example.org/in', { ref: 'whk-ref', ownerUserId: 7 }), () => secrets.secretsFor('https://other.example.org/in'))).toEqual([]);
       expect(await withNotifyDelivery(context('https://hooks.example.org/in'), () => secrets.secretsFor('https://hooks.example.org/in'))).toEqual([]);
       expect(await withNotifyDelivery(context('https://hooks.example.org/in', { ref: 'whk-ref', ownerUserId: null }), () => secrets.secretsFor('https://hooks.example.org/in'))).toEqual([]);
@@ -185,15 +195,36 @@ describe('NotifyConnectors', () => {
       expect([a, b]).toEqual([[`${KEY}-ref-a`], [`${KEY}-ref-b`]]);
     });
 
-    it('fails closed when the store refuses, is missing or answers nothing: a code only, never the reference nor the cause', async () => {
-      const refusing = new FakeSecretStore();
+    it('fails closed when the store refuses, is missing or answers nothing: a code only, never the reference nor the cause, traced as conversation.secret.refused', async () => {
+      const refusing = new AdapterStore();
       const { reader, log } = wire({ webhook: { enabled: true } }, 'x', '', refusing);
       await expect(reader.webhookKey('whk-ref', 7)).rejects.toEqual(new ConversationSecretError('NOT_FOUND'));
+      const wrongKind = new AdapterStore();
+      wrongKind.put('whk-ref', 7, KEY, CONVERSATION_SECRET_KINDS.telegramBotToken);
+      await expect(wire({}, 'x', '', wrongKind).reader.webhookKey('whk-ref', 7)).rejects.toEqual(new ConversationSecretError('NOT_FOUND'));
+      const otherOwner = new AdapterStore();
+      otherOwner.put('whk-ref', 8, KEY, CONVERSATION_SECRET_KINDS.webhookSigningKey);
+      await expect(wire({}, 'x', '', otherOwner).reader.webhookKey('whk-ref', 7)).rejects.toEqual(new ConversationSecretError('NOT_FOUND'));
       const empty = new FakeSecretStore();
       empty.reveal = async () => '';
       await expect(wire({}, 'x', '', empty).reader.webhookKey('r', 7)).rejects.toEqual(new ConversationSecretError('SECRET_UNREADABLE'));
       expect(JSON.stringify(log.records)).not.toContain('whk-ref');
-      expect(log.of('conversation.notify.secret')[0]).toMatchObject({ outcome: 'info', fields: { code: 'NOT_FOUND', scope: 'user', kind: 'webhook.signingKey' } });
+      expect(log.of('conversation.notify.secret')).toEqual([]);
+      expect(log.of('conversation.secret.refused')[0]).toMatchObject({ outcome: 'info', fields: { code: 'NOT_FOUND', scope: 'user', kind: 'webhook.signingKey' } });
+    });
+
+    it('a reference the store does not know for that person is NO_SECRET (an empty answer: a permanent refusal, not a store failure); a RAW store failure, an empty value or no store still throw (transient)', async () => {
+      const url = 'https://hooks.example.org/in';
+      const inContext = (secrets: ContextWebhookSecrets) => withNotifyDelivery(context(url, { ref: 'whk-ref', ownerUserId: 7 }), () => secrets.secretsFor(url));
+      expect(await inContext(new ContextWebhookSecrets(wire({ webhook: { enabled: true } }, 'x', '', new AdapterStore()).reader))).toEqual([]);
+      const raw = new FakeSecretStore();
+      raw.reveal = async () => { throw new Error('connection reset'); };
+      await expect(inContext(new ContextWebhookSecrets(wire({ webhook: { enabled: true } }, 'x', '', raw).reader))).rejects.toEqual(new ConversationSecretError('SECRET_UNREADABLE'));
+      const empty = new FakeSecretStore();
+      empty.reveal = async () => '';
+      await expect(inContext(new ContextWebhookSecrets(wire({ webhook: { enabled: true } }, 'x', '', empty).reader))).rejects.toEqual(new ConversationSecretError('SECRET_UNREADABLE'));
+      const missing = new ContextWebhookSecrets(new NotifySecretReader(new ConversationSecrets(null, new MemoryLog()), resolveNotifyOptions({})));
+      await expect(inContext(missing)).rejects.toEqual(new ConversationSecretError('SECRET_STORE_MISSING'));
     });
 
     it('a user\'s target must be https and public (the user instance refuses http and private addresses before any request); the admin instance is the one that may reach a private target', async () => {

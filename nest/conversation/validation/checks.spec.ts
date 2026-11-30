@@ -114,4 +114,45 @@ describe('validation registry (checks.json)', () => {
     expect(fields[6]).toMatchObject({ messageRefs: 9, expiredLinks: 10, idle: 5, orphanTickets: 6, unindexed: 7, unregisteredRecipients: 8 });
     expect(fields[7]).toEqual({ count: 3 });
   });
+
+  it('keeps the fields of the notification traces: ids fingerprinted, codes and enumerations verbatim, no address, endpoint or key, an undeclared field dropped', () => {
+    const lines: Array<Record<string, unknown>> = [];
+    configureValidationTrace({ env: { APP_ENV: 'dev', VALIDATION_TRACE: 'on' }, sink: { write: (line: string) => { lines.push(JSON.parse(line)); return true; } }, log: () => undefined, checkRoots: [dirname(root)] });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { vtrace } = require('../../common/validation') as typeof import('../../common/validation');
+    vtrace('conversation.notify.plan', 'ok', { noticeId: 'abc-123', category: 'security', priority: 'critical', inbox: 'stored', sent: 2, skipped: 1, address: 'a@b.c' });
+    vtrace('conversation.notify.plan', 'violation', { reason: 'NOTIFY_FAILED', category: 'info' });
+    vtrace('conversation.notify.delivery', 'info', { noticeId: 'abc-123', kind: 'webpush', category: 'approval', priority: 'normal', status: 'skipped', reason: 'QUIET_HOURS' });
+    vtrace('conversation.notify.refused', 'info', { reason: 'INACTIVE_RECIPIENT' });
+    vtrace('conversation.notify.muted', 'violation', { kind: 'email', category: 'security' });
+    vtrace('conversation.notify.webpush', 'ok', { action: 'unsubscribed', removed: 1, endpoint: 'https://fcm.googleapis.com/x' });
+    vtrace('conversation.secret.refused', 'info', { code: 'NOT_FOUND', scope: 'user', kind: 'webhook.signingKey', ref: 'must-be-dropped' });
+    vtrace('conversation.notify.prefs', 'ok', { quiet: true, timezone: false, bypass: false });
+    vtrace('conversation.notify.inbox', 'ok', { action: 'read', category: 'info' });
+    vtrace('conversation.notify.migration', 'violation', { what: 'webpush', source: 4, copied: 1, present: 1, skipped: 1, conflicts: 0 });
+    vtrace('conversation.notify.purge', 'ok', { notices: 3 });
+    vtrace('conversation.notify.cap-overridden', 'info', { kind: 'email', category: 'security', address: 'a@b.c' });
+    vtrace('conversation.notify.webpush', 'info', { action: 'move-refused', endpoint: 'https://fcm.googleapis.com/x' });
+    expect(lines).toHaveLength(13);
+    const fields = lines.map((line) => line.fields as Record<string, unknown>);
+    expect(fields[0]).toMatchObject({ category: 'security', priority: 'critical', inbox: 'stored', sent: 2, skipped: 1 });
+    expect(fields[0].noticeId).not.toBe('abc-123');
+    expect(fields[0]).not.toHaveProperty('address');
+    expect(fields[1]).toEqual({ reason: 'NOTIFY_FAILED', category: 'info' });
+    expect(fields[2]).toMatchObject({ kind: 'webpush', category: 'approval', status: 'skipped', reason: 'QUIET_HOURS' });
+    expect(fields[3]).toEqual({ reason: 'INACTIVE_RECIPIENT' });
+    expect(fields[4]).toEqual({ kind: 'email', category: 'security' });
+    expect(fields[5]).toMatchObject({ action: 'unsubscribed', removed: 1 });
+    expect(fields[5]).not.toHaveProperty('endpoint');
+    expect(fields[6]).toMatchObject({ code: 'NOT_FOUND', scope: 'user', kind: 'webhook.signingKey' });
+    expect(fields[6]).not.toHaveProperty('ref');
+    expect(fields[7]).toEqual({ quiet: true, timezone: false, bypass: false });
+    expect(fields[8]).toEqual({ action: 'read', category: 'info' });
+    expect(fields[9]).toEqual({ what: 'webpush', source: 4, copied: 1, present: 1, skipped: 1, conflicts: 0 });
+    expect(fields[10]).toEqual({ notices: 3 });
+    expect(fields[11]).toMatchObject({ kind: 'email', category: 'security' });
+    expect(fields[11]).not.toHaveProperty('address');
+    expect(fields[12]).toMatchObject({ action: 'move-refused' });
+    expect(fields[12]).not.toHaveProperty('endpoint');
+  });
 });

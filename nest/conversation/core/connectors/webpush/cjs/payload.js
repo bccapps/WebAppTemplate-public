@@ -50,7 +50,7 @@ const PATH_BASE = 'https://app.invalid';
  * A click target the app can open, in its NORMALISED form (what the service worker will see is what was checked): a path of the app
  * (`/…`, not `//`), resolved as a browser would (dot segments, `%2e`) and kept as `pathname + search + hash` (a result that starts
  * with `//` is refused: `/..//host` would become a protocol-relative link); or an absolute `https` URL of the app's own origin when
- * it is declared (`url.href`: `HTTPS://APP:443/x` and `https:app/x` come back as `https://app/x`; a URL whose scheme is not http(s)
+ * it is declared (its path never starts with `//` either: `https://app//host` is refused; `url.href`: `HTTPS://APP:443/x` and `https:app/x` come back as `https://app/x`; a URL whose scheme is not http(s)
  * has the origin `null`, which no declared origin equals). Anything else is dropped.
  */
 function safeClickUrl(candidate, appOrigin) {
@@ -77,7 +77,8 @@ function normalisedPath(candidate, appOrigin) {
 }
 function normalisedAbsolute(candidate, appOrigin) {
     const url = new URL(candidate);
-    return url.origin === appOrigin && url.username === '' && url.password === '' ? url.href : undefined;
+    // `https://app//evil.com` is same-origin but its path is protocol-relative once the worker keeps `pathname + search + hash`: refused, as in the path branch.
+    return url.origin === appOrigin && url.username === '' && url.password === '' && !url.pathname.startsWith('//') ? url.href : undefined;
 }
 /** The notification for a plan, or undefined when it has no words to show (buttons or files only). */
 function notificationOf(plan, context) {

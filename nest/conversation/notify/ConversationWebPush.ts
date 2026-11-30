@@ -15,7 +15,7 @@ import { isUniqueViolation } from '../../common/utils/dbErrors';
 import { allowedPushEndpoint, parseWebPushAddress, pushHostPatterns, webPushAddress } from '../core/connectors/webpush/cjs';
 import { ConversationUserChannels } from '../host/ConversationUserChannels';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
-import { ConvWebPushSubscriptionEntity } from './entities/ConvWebPushSubscriptionEntity';
+import { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
 import { ConversationNotifyError } from './notifyErrors';
 import { CONVERSATION_NOTIFY_OPTIONS, type ResolvedNotifyOptions } from './notifyOptions';
 

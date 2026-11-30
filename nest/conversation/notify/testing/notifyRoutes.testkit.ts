@@ -31,7 +31,7 @@ import { PressBindings } from '../../host/pressBindings';
 import { CONVERSATION_CORE, CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, CONVERSATION_SECRET_STORE } from '../../ports';
 import { CONVERSATION_HUMAN_SESSION, DEFAULT_PARTICIPANT_RULE, StandardHumanSession } from '../../tickets/ticketPorts';
 import { MemoryLog, openDatabase, useTestKeyEnv, type HarnessDatabase, type OpenDatabase } from '../../testing/conversationHarness';
-import { ConvNoticeEntity } from '../entities/ConvNoticeEntity';
+import { ConvNoticeEntity } from '../../entities/ConvNoticeEntity';
 import { ConversationNoticeInbox } from '../ConversationNoticeInbox';
 import { ConversationNotifier } from '../ConversationNotifier';
 import { NotifyConnectors } from '../NotifyConnectors';
@@ -136,7 +136,7 @@ export function describeNotifyRoutes(name: string, database: () => HarnessDataba
         ['put', `${BASE}/prefs`],
         ['get', `${BASE}/webpush`],
         ['post', `${BASE}/webpush`],
-        ['delete', `${BASE}/webpush`],
+        ['post', `${BASE}/webpush/unsubscribe`],
         ['get', `${BASE}/notices`],
         ['post', `${BASE}/notices/00000000-0000-4000-8000-000000000000/read`],
       ];

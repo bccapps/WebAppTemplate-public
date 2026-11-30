@@ -8,7 +8,7 @@
  */
 
 import { Column, Entity, Index, PrimaryColumn } from 'typeorm';
-import { epochMillis } from '../../core/kits/nest/entities/columns';
+import { epochMillis } from '../core/kits/nest/entities/columns';
 
 /**
  * A browser's Web Push subscription of a person (`conv_webpush_subscription`): the push service's `endpoint` (unique: one row per browser, personal

@@ -44,6 +44,8 @@ export const CONVERSATION_SECRET_KINDS = {
   telegramBotToken: 'telegram.botToken',
   /** The VAPID key pair of Web Push. */
   webPushVapid: 'webpush.vapid',
+  /** The signing key of a person's webhook (the owner is that person, never `null`). */
+  webhookSigningKey: 'webhook.signingKey',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];
@@ -90,7 +92,10 @@ export interface ConversationLog {
   trace(check: string, outcome: ConversationTraceOutcome, fields?: Record<string, string | number | boolean>): void;
 }
 
-/** Optional: the app's delivery preferences of a user (quiet hours, critical bypass, routing), read by the notifier of a later lot. */
+/**
+ * Optional: the app's delivery preferences of a user (quiet hours, critical bypass, routing). Read by the notifier (`ConversationNotifyPrefs.deliveryPrefsOf`): when it answers, its quiet hours,
+ * its bypass and its routing replace those of `conv_user_pref` (the time zone stays the table's).
+ */
 export interface ConversationPrefs {
   deliveryPrefsOf(userId: number): Promise<DeliveryPrefs | null>;
 }

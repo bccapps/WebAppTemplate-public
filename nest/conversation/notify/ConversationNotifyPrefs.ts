@@ -12,7 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import type { DeliveryPrefs } from '../core/types';
-import { ConvUserPrefEntity } from './entities/ConvUserPrefEntity';
+import { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
 import { CONVERSATION_LOG, CONVERSATION_PREFS, type ConversationLog, type ConversationPrefs } from '../ports';
 import { HHMM, isTimeZone } from './notifyConstants';
 import { ConversationNotifyError } from './notifyErrors';

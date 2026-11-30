@@ -10,6 +10,7 @@
 import type { ModuleMetadata, Type } from '@nestjs/common';
 import type { HostHandlers, TicketStore } from './core/kits/nest';
 import type { HandlerName } from './host/lazyHandlers';
+import type { ConversationNotifyOptions, ConversationNotifyRoutesOptions } from './notify/notifyOptions';
 import type { ConversationTelegramOptions } from './telegram/telegramOptions';
 import { resolveParticipantRule, resolveTicketRoutes, type ConversationHumanSession, type ConversationParticipantRule, type ConversationTicketRoutesOptions, type ResolvedTicketRoutes } from './tickets/ticketPorts';
 import type {
@@ -72,7 +73,7 @@ export interface ConversationModuleOptions {
   /**
    * HTTP route families, each OFF by default (a module that exposes nothing unasked). `tickets`: `GET /api/v1/conversation/me/tickets`, `GET …/:id`,
    * `POST …/:id/answer` for the signed-in person (`true`, or its options: human-session rule, surfaces, step-up methods). Needs the
-   * kit's own ticket table: refused together with `ticketStore`. When both families are on they share ONE human-session rule.
+   * kit's own ticket table: refused together with `ticketStore`. When several families are on they share ONE human-session rule.
    */
   routes?: {
     tickets?: boolean | ConversationTicketRoutesOptions;
@@ -81,9 +82,16 @@ export interface ConversationModuleOptions {
      * human-session rule). Needs the Telegram services of the module (always registered).
      */
     channels?: boolean | ConversationChannelRoutesOptions;
+    /**
+     * `GET|PUT /api/v1/conversation/me/prefs`, `GET|POST …/me/webpush`, `POST …/me/webpush/unsubscribe`, `GET …/me/notices`, `POST …/me/notices/:id/read` for the signed-in
+     * person (`true`, or its options: human-session rule). Needs the notification services of the module (always registered).
+     */
+    notify?: boolean | ConversationNotifyRoutesOptions;
   };
   /** The Telegram connector and link services (bot list, files, HTTP client, lease and link limits); every key is optional. */
   telegram?: ConversationTelegramOptions;
+  /** The notification lot (notifier, in-app box, Web Push, e-mail, webhook, caps, retention); every key is optional, a notifier without channels still fills the in-app box. */
+  notify?: ConversationNotifyOptions;
   /** The kit's tick poller and the maintenance loops on worker processes. Default true; tests turn it off and drive the services. */
   background?: boolean;
 }

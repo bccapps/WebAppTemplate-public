@@ -23,7 +23,7 @@ export declare function cutChars(text: string, max: number): string;
  * A click target the app can open, in its NORMALISED form (what the service worker will see is what was checked): a path of the app
  * (`/…`, not `//`), resolved as a browser would (dot segments, `%2e`) and kept as `pathname + search + hash` (a result that starts
  * with `//` is refused: `/..//host` would become a protocol-relative link); or an absolute `https` URL of the app's own origin when
- * it is declared (`url.href`: `HTTPS://APP:443/x` and `https:app/x` come back as `https://app/x`; a URL whose scheme is not http(s)
+ * it is declared (its path never starts with `//` either: `https://app//host` is refused; `url.href`: `HTTPS://APP:443/x` and `https:app/x` come back as `https://app/x`; a URL whose scheme is not http(s)
  * has the origin `null`, which no declared origin equals). Anything else is dropped.
  */
 export declare function safeClickUrl(candidate: string | undefined, appOrigin: string | undefined): string | undefined;

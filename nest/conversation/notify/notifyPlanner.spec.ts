@@ -106,8 +106,9 @@ describe('the core\'s projection and validation of a notice', () => {
     expect(() => validateNotice(notice({ url: 'https://evil.example.org/x' }))).toThrow();
     expect(() => validateNotice(notice({ url: '/p?token=abc' }))).toThrow();
     // a path that only NORMALISES to a protocol-relative link (an open redirect once clicked) is refused too
-    for (const trap of ['/.//evil.example.org', '/%2e//evil.example.org', '/a/..//evil.example.org', '/..//evil.example.org', '/%2E%2e//evil.example.org']) expect(() => validateNotice(notice({ url: trap })), trap).toThrow();
+    for (const trap of ['/.//evil.example.org', '/%2e//evil.example.org', '/a/..//evil.example.org', '/..//evil.example.org', '/%2E%2e//evil.example.org']) expect(() => validateNotice(notice({ url: trap }))).toThrow();
     expect(validateNotice(notice({ url: '/a/../b//c' })).url).toBe('/a/../b//c');
+    expect([isProtocolRelativeAfterNormalising('/.//x'), isProtocolRelativeAfterNormalising('/\\/x'), isProtocolRelativeAfterNormalising('/a/b?x=//y')]).toEqual([true, true, false]);
     expect(() => validateNotice({ ...notice(), category: 'urgent' } as unknown as Notice)).toThrow();
   });
 

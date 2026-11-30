@@ -36,6 +36,7 @@ export type SecretStoreRigFactory = () => SecretStoreRig | Promise<SecretStoreRi
 
 const BOT = CONVERSATION_SECRET_KINDS.telegramBotToken;
 const VAPID = CONVERSATION_SECRET_KINDS.webPushVapid;
+const WEBHOOK = CONVERSATION_SECRET_KINDS.webhookSigningKey;
 const USER_A = 41;
 const USER_B = 42;
 
@@ -68,6 +69,12 @@ const CASES: Case[] = [
   { rule: 'the wrong kind is refused (a user secret)', seed: { ref: 'a', ownerUserId: USER_A, kind: BOT, value: 'value-a' }, read: { ownerUserId: USER_A, kind: VAPID }, allowed: false },
   { rule: 'the wrong kind is refused (an operator secret)', seed: { ref: 'op', ownerUserId: null, kind: BOT, value: 'value-op' }, read: { ownerUserId: null, kind: VAPID }, allowed: false },
   { rule: 'an unknown reference is refused', seed: { ref: 'a', ownerUserId: USER_A, kind: BOT, value: 'value-a' }, read: { ownerUserId: USER_A, kind: BOT, ref: 'no-such-reference' }, allowed: false },
+  // The signing key of a person's webhook (the notification lot): the owner is the person, never `null`.
+  { rule: 'a user reads his own webhook signing key, for its kind', seed: { ref: 'w', ownerUserId: USER_A, kind: WEBHOOK, value: 'value-w' }, read: { ownerUserId: USER_A, kind: WEBHOOK }, allowed: true },
+  { rule: 'null does NOT reach the webhook signing key of a user', seed: { ref: 'w', ownerUserId: USER_A, kind: WEBHOOK, value: 'value-w' }, read: { ownerUserId: null, kind: WEBHOOK }, allowed: false },
+  { rule: 'a user id does NOT reach another user\'s webhook signing key', seed: { ref: 'w', ownerUserId: USER_A, kind: WEBHOOK, value: 'value-w' }, read: { ownerUserId: USER_B, kind: WEBHOOK }, allowed: false },
+  { rule: 'a webhook signing key is not handed out for another kind (a bot token read)', seed: { ref: 'w', ownerUserId: USER_A, kind: WEBHOOK, value: 'value-w' }, read: { ownerUserId: USER_A, kind: BOT }, allowed: false },
+  { rule: 'a bot token is not handed out as a webhook signing key', seed: { ref: 'a', ownerUserId: USER_A, kind: BOT, value: 'value-a' }, read: { ownerUserId: USER_A, kind: WEBHOOK }, allowed: false },
 ];
 
 /** The rules of the contract the adapter breaks (empty = conforms). Runs every case on a fresh rig. */

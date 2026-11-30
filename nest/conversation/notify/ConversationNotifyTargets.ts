@@ -13,7 +13,7 @@ import type { Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import { validateTargetUrl } from '../core/connectors/core/cjs';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
-import { ConvNotifyTargetEntity } from './entities/ConvNotifyTargetEntity';
+import { ConvNotifyTargetEntity } from '../entities/ConvNotifyTargetEntity';
 import { ConversationNotifyError } from './notifyErrors';
 
 /** The target of a person for `email` or `webhook`. `address` is personal data. */

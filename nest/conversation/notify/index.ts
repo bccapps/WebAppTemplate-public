@@ -7,12 +7,12 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-// Public surface of the notification lot (merged into `conversation/index.ts` by `export * from './notify';`).
+// Public surface of the notification lot (re-exported by `conversation/index.ts`).
 
-export { ConvNoticeEntity } from './entities/ConvNoticeEntity';
-export { ConvNotifyTargetEntity } from './entities/ConvNotifyTargetEntity';
-export { ConvUserPrefEntity } from './entities/ConvUserPrefEntity';
-export { ConvWebPushSubscriptionEntity } from './entities/ConvWebPushSubscriptionEntity';
+export { ConvNoticeEntity } from '../entities/ConvNoticeEntity';
+export { ConvNotifyTargetEntity } from '../entities/ConvNotifyTargetEntity';
+export { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
+export { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
 export { CONVERSATION_NOTIFY_ENTITIES } from './notifyEntities';
 export { CONVERSATION_NOTIFY_EXPORTS, conversationNotifyControllers, conversationNotifyProviders } from './notifyProviders';
 export { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, resolveNotifyOptions } from './notifyOptions';
@@ -28,7 +28,7 @@ export type {
 } from './notifyOptions';
 export { ConversationNotifyError, NOTIFY_ERROR_CODES } from './notifyErrors';
 export type { NotifyErrorCode } from './notifyErrors';
-export { NEVER_MUTED_CATEGORIES, NOTIFY_CHANNELS, NOTIFY_DEFAULTS, NOTIFY_WEBHOOK_SECRET_KIND, WEBHOOK_INSTANCES } from './notifyConstants';
+export { NEVER_MUTED_CATEGORIES, NOTIFY_CHANNELS, NOTIFY_DEFAULTS, WEBHOOK_INSTANCES } from './notifyConstants';
 export type { NotifyChannel } from './notifyConstants';
 export { corePlanner, enforceNeverMuted, groupCategories } from './notifyPlanner';
 export type { NoticePlanner, PlanInput } from './notifyPlanner';

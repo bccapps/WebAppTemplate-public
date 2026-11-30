@@ -7,15 +7,16 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-// The notification labels (`locales/`, to be folded into the module's `locales.{en,fr}.json`): same keys in both languages, none empty, one per error code and per channel state, and every key
-// the sources use exists (the dynamic ones are expanded from the sources' own lists).
+// The notification labels (`conversation.notify.*` of the module's `locales.{en,fr}.json`): same placeholders in both languages, none empty, one per error code and per channel state, and every key
+// the notification sources use exists (the dynamic ones are expanded from the sources' own lists). The en / fr key parity of the whole file is `locales.spec.ts`.
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
-import { NOTIFY_ERROR_CODES } from '../types/notifyTypes';
+import { NOTIFY_ERROR_CODES } from '../notify/types/notifyTypes';
 
-const root = join(__dirname, '..');
-const read = (lang: string) => JSON.parse(readFileSync(join(__dirname, `locales.${lang}.json`), 'utf8')) as Record<string, string>;
+const root = join(__dirname, '..', 'notify');
+const read = (lang: string) =>
+  Object.fromEntries(Object.entries(JSON.parse(readFileSync(join(__dirname, `locales.${lang}.json`), 'utf8')) as Record<string, string>).filter(([key]) => key.startsWith('conversation.notify.')));
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -29,10 +30,9 @@ describe('notification front locales', () => {
   const en = read('en');
   const fr = read('fr');
 
-  it('en and fr have the same keys, none empty, all prefixed by the module\'s notify namespace; the same placeholders', () => {
+  it('en and fr have the same notify keys, none empty; the same placeholders', () => {
     expect(Object.keys(fr).sort()).toEqual(Object.keys(en).sort());
     for (const [key, value] of Object.entries(en)) {
-      expect(key.startsWith('conversation.notify.')).toBe(true);
       expect(value.trim()).not.toBe('');
       expect((fr[key].match(/\{[a-z]+\}/g) ?? []).sort()).toEqual((value.match(/\{[a-z]+\}/g) ?? []).sort());
     }

@@ -7,8 +7,6 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import type { ConversationSecretKind } from '../ports';
-
 /** The external channels of the notifier (the in-app box is not one: it is always written). A `conv_user_channel` row is named by the same words. */
 export const NOTIFY_CHANNELS = ['webpush', 'email', 'webhook'] as const;
 export type NotifyChannel = (typeof NOTIFY_CHANNELS)[number];
@@ -28,12 +26,6 @@ export const NOTIFY_EMAIL_INSTANCE = 'mail';
 
 /** Connector instances of the webhook channel: one per trust level (an administrator's targets may be private or `http`, a user's never). */
 export const WEBHOOK_INSTANCES = { user: 'user', admin: 'admin' } as const;
-
-/**
- * The purpose of a webhook signing key in the app's secret store (`ConversationSecretStore.reveal(ref, owner, kind)`). Not yet a member of
- * `CONVERSATION_SECRET_KINDS` (see `NotifySecretReader`): typed as the port's kind so the store port can be called with it.
- */
-export const NOTIFY_WEBHOOK_SECRET_KIND = 'webhook.signingKey' as unknown as ConversationSecretKind;
 
 export const NOTIFY_DEFAULTS = {
   /** Box entries older than this are purged. */

@@ -29,10 +29,10 @@ import type { ConversationDirectory, ConversationPrefs } from '../../ports';
 import { DEFAULT_PARTICIPANT_RULE } from '../../tickets/ticketPorts';
 import { FakeSecretStore } from '../../testing/telegramRig.testkit';
 import { fixedConfig, MemoryLog, openDatabase, useTestKeyEnv, type HarnessDatabase, type OpenDatabase } from '../../testing/conversationHarness';
-import { ConvNoticeEntity } from '../entities/ConvNoticeEntity';
-import { ConvNotifyTargetEntity } from '../entities/ConvNotifyTargetEntity';
-import { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
-import { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
+import { ConvNoticeEntity } from '../../entities/ConvNoticeEntity';
+import { ConvNotifyTargetEntity } from '../../entities/ConvNotifyTargetEntity';
+import { ConvUserPrefEntity } from '../../entities/ConvUserPrefEntity';
+import { ConvWebPushSubscriptionEntity } from '../../entities/ConvWebPushSubscriptionEntity';
 import { ConversationNoticeInbox } from '../ConversationNoticeInbox';
 import { ConversationNotifier } from '../ConversationNotifier';
 import { ConversationNotifyChannels } from '../ConversationNotifyChannels';
@@ -207,7 +207,7 @@ export function buildNotifyRig(db: OpenDatabase, rigOptions: NotifyRigOptions = 
   const stream = new FakeStream();
   const inbox = new ConversationNoticeInbox(repo(ConvNoticeEntity), log, options, stream as never);
   const secrets = new ConversationSecrets(secretStore, log);
-  const reader = new NotifySecretReader(secrets, secretStore, log, options);
+  const reader = new NotifySecretReader(secrets, options);
   const connectors = new NotifyConnectors(host, resolveNotifyOptions({}), log, null, new NotifyKeys(), reader);
   const fakes = {
     webpush: new NotifyFake('webpush', NOTIFY_WEBPUSH_INSTANCE),

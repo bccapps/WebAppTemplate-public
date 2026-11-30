@@ -14,7 +14,7 @@ import { IsNull, LessThan, type Repository } from 'typeorm';
 import type { Notice, Scalar, Text } from '../core/types';
 import { EventStreamService } from '../../common/event-stream/EventStreamService';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
-import { ConvNoticeEntity } from './entities/ConvNoticeEntity';
+import { ConvNoticeEntity } from '../entities/ConvNoticeEntity';
 import { HOUR_MS } from './notifyConstants';
 import { ConversationNotifyError } from './notifyErrors';
 import type { ConversationNoticeDto, ConversationNoticeListDto } from './notifyDtos';

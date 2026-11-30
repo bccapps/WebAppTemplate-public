@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+ecffcf7",
+  "stamp": "0.1.0+4a16668",
   "coreApi": 1,
   "schemaVersion": "1.5.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "8de39f0c8064072d4448aa9bccdde8eb3adcb715ae3c41eb112f11e506c49aa1",
+      "sha256": "4a050908e35d4b3f942d0d88e765239067db57d0ebf7e85cd5c1e692065bc414",
       "path": "VERSION"
     },
     {
@@ -1064,11 +1064,11 @@
       "path": "connectors/webpush/cjs/package.json"
     },
     {
-      "sha256": "3e16df941089e841ef728bafc1e2a84910a64870aa181950b0f4f5ee233cc5cc",
+      "sha256": "23c119832a4b49ae0cabc2ad5cce1e55012ac17e97c1b5af6f5b6762f513d711",
       "path": "connectors/webpush/cjs/payload.d.ts"
     },
     {
-      "sha256": "eff757b2eb300b1c7236c9dd24cd10f76b4878929966435c5c6285d6b84c447a",
+      "sha256": "7b52f22c2883a5a82770eb98cf393c26ed297e088f4fb3ef36838d24f3392267",
       "path": "connectors/webpush/cjs/payload.js"
     },
     {
@@ -1156,11 +1156,11 @@
       "path": "connectors/webpush/esm/package.json"
     },
     {
-      "sha256": "d3a8dac110124ee32153c06b2d558726de9551c11f8bea37391705dbc4758209",
+      "sha256": "8f770cb6d0c5b5bdfe0800c1240de2fbb52647adf2819f8f81a243918a5264b0",
       "path": "connectors/webpush/esm/payload.d.ts"
     },
     {
-      "sha256": "7f3270a4db6c195f9bf5123be259a672d481785dfab6fbd3d34310f267fd651c",
+      "sha256": "ab18254c2e1c4d824084224feeadc6fdc9fcec6ad9de65e9b3b6f4201350ecde",
       "path": "connectors/webpush/esm/payload.js"
     },
     {

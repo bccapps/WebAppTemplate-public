@@ -134,6 +134,51 @@ export function describeNotifier(name: string, database: () => HarnessDatabase):
       expect(statuses(await capped.notifier.notify(notice({ dedupKey: 'later' }), [7], { now: NOON + 2 * HOUR }))['email']).toBe('sent');
     });
 
+    it('a security notice is NOT silenced by the caps of ordinary notices: 31 info notices exhaust the person\'s 30 per hour, the security one still goes out (traced cap-overridden); an approval keeps its group', async () => {
+      await makeReady(rig, 7, ['email']);
+      const outcomes: string[] = [];
+      for (let i = 0; i < 31; i += 1) outcomes.push(statuses(await rig.notifier.notify(notice({ dedupKey: `i${i}` }), [7], { now: NOON + i }), ['email'])['email']);
+      expect(outcomes.slice(29)).toEqual(['sent', 'CAPPED']);
+      const secure = await rig.notifier.notify(notice({ category: 'security', dedupKey: 's1' }), [7], { now: NOON + 40 });
+      expect(secure[0].external.filter((outcome) => outcome.kind === 'email')).toMatchObject([{ kind: 'email', status: 'sent' }]);
+      expect(rig.log.of('conversation.notify.cap-overridden')).toMatchObject([{ outcome: 'info', fields: { kind: 'email', category: 'security' } }]);
+      expect(rig.log.of('conversation.notify.muted')).toEqual([]);
+      // Another ordinary notice is still capped (the override is for security only).
+      expect(statuses(await rig.notifier.notify(notice({ dedupKey: 'i-late' }), [7], { now: NOON + 50 }), ['email'])['email']).toBe('CAPPED');
+    });
+
+    it('a security notice is capped only past the absolute ceiling (criticalPerHour, every category counted); the app cap does not silence it either', async () => {
+      const tight = buildNotifyRig(db, { notify: { quota: { userPerHour: 1, criticalPerHour: 4, appPerHour: 3 } } });
+      await makeReady(tight, 7, ['email']);
+      const run = async (category: 'info' | 'security', key: string) => statuses(await tight.notifier.notify(notice({ category, dedupKey: key }), [7], { now: NOON + tight.log.records.length }), ['email'])['email'];
+      expect(await run('info', 'a')).toBe('sent');
+      // 1 info sent (user group 1/1, app 1/3): security 2 -> over the user and then the app limit, within the ceiling of 4.
+      expect([await run('security', 's1'), await run('security', 's2'), await run('security', 's3')]).toEqual(['sent', 'sent', 'sent']);
+      // 4 sent in the hour: the fifth would be the 5th of a ceiling of 4.
+      expect(await run('security', 's4')).toBe('CAPPED');
+      expect(tight.log.of('conversation.notify.cap-overridden')).toHaveLength(3);
+    });
+
+    it('refuses before writing a notice whose link only normalises to a protocol-relative one (an open redirect from a push click)', async () => {
+      for (const url of ['/.//evil.example.org', '/%2e//evil.example.org', '/a/..//evil.example.org', '/..//evil.example.org']) {
+        await expect(rig.notifier.notify(notice({ url }), [7])).rejects.toMatchObject({ code: 'INVALID_INPUT', field: 'notice' });
+      }
+      expect(await rig.repos.notices.count()).toBe(0);
+      expect(rig.log.of('conversation.notify.refused').map((record) => record.fields.reason)).toEqual(Array(4).fill('INVALID_NOTICE'));
+      await expect(rig.notifier.notify(notice({ url: '/p/1//x' }), [7])).resolves.toHaveLength(1);
+    });
+
+    it('a webhook target nobody verified is never delivered to (not ready); once verified it is', async () => {
+      await makeReady(rig, 7, ['email']);
+      await rig.targets.setWebhook(7, 'https://hooks.example.org/in/7', 'ref-7', { admin: false });
+      await rig.userChannels.setEnabled(7, 'webhook', true);
+      const result = await rig.notifier.notify(notice({ dedupKey: 'wh1' }), [7], { now: NOON });
+      expect(statuses(result, ['webhook'])).toEqual({ webhook: 'NOT_LINKED' });
+      expect(rig.fakes.webhookUser.executed).toHaveLength(0);
+      await rig.targets.setWebhook(7, 'https://hooks.example.org/in/7', 'ref-7', { admin: false, verified: true });
+      expect(statuses(await rig.notifier.notify(notice({ dedupKey: 'wh2' }), [7], { now: NOON }), ['webhook'])).toEqual({ webhook: 'sent' });
+    });
+
     it('the app-wide cap and the absolute per-person ceiling hold', async () => {
       const app = buildNotifyRig(db, { notify: { quota: { appPerHour: 1 } } });
       await makeReady(app, 7, ['email']);
@@ -284,7 +329,7 @@ export function describeNotifier(name: string, database: () => HarnessDatabase):
     });
 
     it('every field of every trace the notifier emits is one its check declares (nothing else can reach a trace)', async () => {
-      const registry = JSON.parse(readFileSync(join(__dirname, '..', 'validation', 'checks.notify.json'), 'utf8')) as { checks: Array<{ expect: { traces: string[] }; fields: Record<string, unknown> }> };
+      const registry = JSON.parse(readFileSync(join(__dirname, '..', '..', 'validation', 'checks.json'), 'utf8')) as { checks: Array<{ expect: { traces: string[] }; fields: Record<string, unknown> }> };
       const declared = new Map(registry.checks.flatMap((check) => check.expect.traces.map((trace) => [trace, new Set(Object.keys(check.fields))] as const)));
       await makeReady(rig, 7, ['webpush', 'email', 'webhook']);
       await rig.prefs.update(7, QUIET);
