@@ -18,7 +18,18 @@ export const STORAGE_PAYLOAD_VERSION = 'v1';
  */
 export const TRANSPORT_PAYLOAD_VERSION = 'v2';
 export const TRANSPORT_PAYLOAD_VERSION_LEGACY = 'v1';
+/**
+ * The salt `CryptService` used when `CRYPT_DB_DERIVATION_SALT` was ABSENT, until the salt became REQUIRED (2026-11-30). No longer a fallback:
+ * an install that ran without the variable sets `CRYPT_DB_DERIVATION_SALT` to this value to keep reading its data. An install whose line was
+ * present but BLANK ran with an EMPTY salt instead: it sets `CRYPT_DB_LEGACY_EMPTY_SALT=true` (`LEGACY_EMPTY_SALT_ENV`) and leaves the salt blank.
+ */
 export const STORAGE_SALT_FALLBACK = 'web3c:db';
+/**
+ * Opt-in of an install that ran with a BLANK `CRYPT_DB_DERIVATION_SALT` (the line `CRYPT_DB_DERIVATION_SALT=` that `.env.example` shipped from
+ * 2026-11-11): `true` keeps the empty storage salt it used (`readStorageDerivationSalt`), and the conversation keys keep `STORAGE_SALT_FALLBACK`
+ * (what they used for a blank value). Only honoured while the salt is blank; never a default.
+ */
+export const LEGACY_EMPTY_SALT_ENV = 'CRYPT_DB_LEGACY_EMPTY_SALT';
 export const TRANSPORT_HKDF_INFO = Buffer.from('web3c:transport', 'utf8');
 export const TRANSPORT_SESSION_SALT = Buffer.from('web3c:transport-salt', 'utf8');
 export const DEFAULT_SESSION_TTL_MS = 10 * 60 * 1000;

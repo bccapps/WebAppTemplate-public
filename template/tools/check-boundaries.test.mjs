@@ -119,11 +119,12 @@ test('validateManifest: optional "databases" field (absent = all engines)', () =
   }
 });
 
-test('validateManifest: optional "requiredEnv" field ({ name, generate, hint? })', () => {
+test('validateManifest: optional "requiredEnv" field ({ name, generate, hint?, allowEmptyWhen? })', () => {
   const ok = (requiredEnv) => validateManifest(JSON.parse(mf('voice', { requiredEnv })), 'voice', 'public');
   assert.deepEqual(ok([]), []);
-  assert.deepEqual(ok([{ name: 'MY_SALT', generate: 'openssl rand -hex 32' }, { name: 'OTHER', generate: 'uuidgen', hint: 'why' }]), []);
-  for (const bad of ['MY_SALT', [{ name: 'my_salt', generate: 'x' }], [{ name: 'MY_SALT' }], [{ name: 'MY_SALT', generate: ' ' }], [{ name: 'MY_SALT', generate: 'x', hint: 3 }], ['MY_SALT']]) {
+  assert.deepEqual(ok([{ name: 'MY_SALT', generate: 'openssl rand -hex 32' }, { name: 'OTHER', generate: 'uuidgen', hint: 'why', allowEmptyWhen: 'MY_LEGACY=true' }]), []);
+  const badAllow = ['MY_LEGACY', 'my_legacy=true', 'MY_LEGACY=', 3].map((allowEmptyWhen) => [{ name: 'MY_SALT', generate: 'x', allowEmptyWhen }]);
+  for (const bad of ['MY_SALT', [{ name: 'my_salt', generate: 'x' }], [{ name: 'MY_SALT' }], [{ name: 'MY_SALT', generate: ' ' }], [{ name: 'MY_SALT', generate: 'x', hint: 3 }], ['MY_SALT'], ...badAllow]) {
     assert.match(ok(bad).join(), /"requiredEnv" must be a list/, JSON.stringify(bad));
   }
 });

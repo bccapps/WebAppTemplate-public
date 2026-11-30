@@ -396,6 +396,8 @@ export function backEnvValues(answers, resolved, fromAnswers) {
     CLIENT_ORIGINS: `http://localhost:${front}`,
     CRYPT_DB_MASTER_KEY: randomKeyB64(),
     CRYPT_SESSION_PRIVATE_KEY: randomKeyB64(),
+    // Required by `common` (requiredEnv): per-deployment salt of every key derived from the master key.
+    CRYPT_DB_DERIVATION_SALT: randomBytes(32).toString('hex'),
     DISABLE_TRANSPORT_CRYPTO: 'true',
   };
   if (answers.database.engine === 'selfhosted') {

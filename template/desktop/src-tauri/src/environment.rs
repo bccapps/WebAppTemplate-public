@@ -17,7 +17,7 @@ use crate::config::ProcessConfig;
 /// Secrets generated on first launch, under the same names as the env vars of the project's `back/.env`.
 pub const SECRET_KEYS: [&str; 3] = ["CRYPT_DB_MASTER_KEY", "CRYPT_SESSION_PRIVATE_KEY", SALT_KEY];
 
-/// Per-deployment salt of the derived keys (`CryptService`; REQUIRED by the `conversation` module, which refuses to start without it).
+/// Per-deployment salt of the derived keys (`CryptService`, conversation keys): REQUIRED, the back refuses to start without it.
 /// A fresh install gets 32 random bytes in hex (`random_secret`). A `secrets.json` written before the salt existed (it already holds a master
 /// key) gets `LEGACY_SALT` once instead: its data was encrypted by `CryptService` with that fallback, a new salt would make it unreadable.
 pub const SALT_KEY: &str = "CRYPT_DB_DERIVATION_SALT";
@@ -154,9 +154,12 @@ fn random_bytes() -> [u8; 32] {
 
 /// Loads `secrets.json`, generating (`generate(key)`) and persisting (mode 0600 on Unix) any missing or empty secret; existing values are never touched.
 pub fn ensure_secrets(path: &Path, generate: &dyn Fn(&str) -> String) -> Result<BTreeMap<String, String>, String> {
+    // Only a missing file is a fresh install: any other read error (permissions, a directory, an I/O error) is reported, never
+    // answered by generating new keys over data encrypted with the existing ones.
     let mut secrets: BTreeMap<String, String> = match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?,
-        Err(_) => BTreeMap::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
     };
     let has_data_key = secrets.get("CRYPT_DB_MASTER_KEY").is_some_and(|v| !v.is_empty());
     let mut changed = false;
@@ -184,10 +187,12 @@ fn write_private(path: &Path, text: &str) -> Result<(), String> {
     }
     let mut file = opts.open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     file.write_all(text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+    // `mode` above only applies to a file this call creates: an existing one (written by an older shell, or by hand) is tightened
+    // to owner-only on every rewrite, and a failure to do so is reported.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(())
 }
@@ -370,6 +375,29 @@ mod tests {
         let again = ensure_secrets(&path, &random_secret).unwrap();
         assert_eq!(again["CRYPT_DB_DERIVATION_SALT"], LEGACY_SALT, "kept on the next launch");
         assert_eq!(fs::read_to_string(&path).unwrap().matches("CRYPT_DB_DERIVATION_SALT").count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_secrets_file_is_an_error_not_a_fresh_install() {
+        let dir = tmp("unreadable");
+        let path = dir.join("secrets.json");
+        fs::create_dir_all(&path).unwrap();
+        assert!(ensure_secrets(&path, &random_secret).is_err(), "a directory in its place is reported");
+        assert!(path.is_dir(), "nothing written over it");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rewriting_an_existing_secrets_file_tightens_it_to_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("loose");
+        let path = dir.join("secrets.json");
+        fs::write(&path, r#"{"CRYPT_DB_MASTER_KEY":"m"}"#).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        ensure_secrets(&path, &random_secret).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = fs::remove_dir_all(&dir);
     }
 

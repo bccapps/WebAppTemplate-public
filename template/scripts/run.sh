@@ -588,9 +588,12 @@ maybe_update_common() {
   record_deploy_timing "update_common.sh (library sync)" "${t0}"
 }
 
-# Runs migrate-db.sh (args: env file, label) and records its duration.
+# Runs migrate-db.sh (args: env file, label) and records its duration. The variables the linked modules require
+# (module.json `requiredEnv`) are checked first against that env file (file only: it is what ships): a migration must not
+# run against a database the app then refuses to start on (deploy-full.sh checks again, after this).
 run_deploy_migrations() {
   local t0
+  node "${SCRIPT_DIR}/check-required-env.mjs" back --root "${PROJECT_ROOT}" --no-process-env "$1" || exit 1
   t0="$(date +%s)"
   info "Running database migrations ($2)..."
   BACK_ENV_FILE="$1" "${SCRIPT_DIR}/migrate-db.sh" \

@@ -93,6 +93,25 @@ describe('ConversationKeyService', () => {
     expect(DERIVATION_SALT_SETUP_ERROR).toMatch(/invalidates every conversation key/);
   });
 
+  it('CRYPT_DB_LEGACY_EMPTY_SALT=true (an install that ran with a blank salt): a blank salt gives web3c:db, what these keys used for it before', () => {
+    for (const blank of [undefined, '', '  ']) {
+      expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: blank, CRYPT_DB_LEGACY_EMPTY_SALT: 'true' })).toEqual(Buffer.from('web3c:db'));
+      expect(() => readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: blank, CRYPT_DB_LEGACY_EMPTY_SALT: 'false' })).toThrow(DERIVATION_SALT_SETUP_ERROR);
+    }
+    expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: SALT_A, CRYPT_DB_LEGACY_EMPTY_SALT: 'true' })).toEqual(Buffer.from(SALT_A));
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain('CRYPT_DB_LEGACY_EMPTY_SALT=true');
+    process.env.CRYPT_DB_MASTER_KEY = MASTER_HEX;
+    process.env.CRYPT_DB_DERIVATION_SALT = '';
+    process.env.CRYPT_DB_LEGACY_EMPTY_SALT = 'true';
+    try {
+      const legacy = new ConversationKeyService();
+      process.env.CRYPT_DB_DERIVATION_SALT = 'web3c:db';
+      expect(hex(legacy.refKey())).toBe(hex(new ConversationKeyService().refKey()));
+    } finally {
+      delete process.env.CRYPT_DB_LEGACY_EMPTY_SALT;
+    }
+  });
+
   it('never puts the master key or the salt in the setup error', () => {
     process.env.CRYPT_DB_MASTER_KEY = MASTER_HEX;
     process.env.CRYPT_DB_DERIVATION_SALT = ' ';

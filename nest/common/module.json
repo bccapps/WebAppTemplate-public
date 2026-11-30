@@ -12,6 +12,7 @@
     "APP_ENV",
     "CLIENT_ORIGINS",
     "CRYPT_DB_DERIVATION_SALT",
+    "CRYPT_DB_LEGACY_EMPTY_SALT",
     "CRYPT_DB_MASTER_KEY",
     "CRYPT_SESSION_PRIVATE_KEY",
     "CRYPT_SESSION_TTL_MS",
@@ -33,6 +34,14 @@
     "VALIDATION_TRACE_PER_MINUTE",
     "VALIDATION_TRACE_RETENTION_DAYS",
     "WEBHOOK_BODY_LIMIT"
+  ],
+  "requiredEnv": [
+    {
+      "name": "CRYPT_DB_DERIVATION_SALT",
+      "generate": "openssl rand -hex 32",
+      "hint": "Per-deployment salt of every key derived from CRYPT_DB_MASTER_KEY (CryptService column encryption, conversation keys). Never change it on an existing install: its encrypted data becomes unreadable. An install that ran before it was required keeps its salt: variable ABSENT before -> set it to web3c:db; line PRESENT BUT BLANK before -> leave it blank and add CRYPT_DB_LEGACY_EMPTY_SALT=true.",
+      "allowEmptyWhen": "CRYPT_DB_LEGACY_EMPTY_SALT=true"
+    }
   ],
   "questions": []
 }

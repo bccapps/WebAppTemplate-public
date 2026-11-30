@@ -24,6 +24,7 @@ import {
   TRANSPORT_PAYLOAD_VERSION,
   TRANSPORT_PAYLOAD_VERSION_LEGACY,
   STORAGE_SALT_FALLBACK,
+  LEGACY_EMPTY_SALT_ENV,
   TRANSPORT_PAYLOAD_SEPARATOR,
   TRANSPORT_PAYLOAD_FLAG_NONE,
   TRANSPORT_PAYLOAD_FLAG_DEFLATE,
@@ -63,6 +64,41 @@ export interface EncryptForTransportOptions {
   thresholdBytes?: number;
 }
 
+/** The setup error of a missing salt: the variable, the command that makes one, the file to add it to, the legacy value and the cost of changing it. Never a value. */
+export const DERIVATION_SALT_REQUIRED_ERROR = [
+  '[CryptService] CRYPT_DB_DERIVATION_SALT is missing or empty: the app cannot start without it (every key derived from CRYPT_DB_MASTER_KEY is salted by it).',
+  '  Generate a value:  openssl rand -hex 32',
+  '  Then add the line  CRYPT_DB_DERIVATION_SALT=<value>  to back/.env (dev: back/.env.dev; the desktop app generates it by itself).',
+  '  An install that already ran before the salt became required keeps the salt it had, or its encrypted data becomes unreadable:',
+  `    - the variable was ABSENT (no line, or a commented one): set CRYPT_DB_DERIVATION_SALT=${STORAGE_SALT_FALLBACK} (the former built-in salt);`,
+  `    - the line was PRESENT BUT BLANK (CRYPT_DB_DERIVATION_SALT=): leave it blank and add ${LEGACY_EMPTY_SALT_ENV}=true (the empty salt it ran with).`,
+  '  Keep it: changing it later makes every value encrypted with the previous one unreadable.',
+].join('\n');
+
+/** True when the install declares it ran with a BLANK `CRYPT_DB_DERIVATION_SALT` (`CRYPT_DB_LEGACY_EMPTY_SALT=true`, case-insensitive). Opt-in, never a default. */
+export function legacyEmptySaltEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env[LEGACY_EMPTY_SALT_ENV]?.trim().toLowerCase() === 'true';
+}
+
+/**
+ * The per-deployment salt of the storage keys, REQUIRED: `CRYPT_DB_DERIVATION_SALT` as it is (UTF-8 bytes, never trimmed, so an existing salt keeps
+ * its keys). Missing, empty or whitespace-only: throws `DERIVATION_SALT_REQUIRED_ERROR`, no fallback — unless `CRYPT_DB_LEGACY_EMPTY_SALT=true`
+ * (an install whose line was present but blank before the salt became required): then the blank value is the salt, as the former code took it
+ * (absent or empty = an empty salt, the per-value random salt alone). The opt-in is ignored when the salt has a value.
+ */
+export function readStorageDerivationSalt(env: Record<string, string | undefined> = process.env): Buffer {
+  const value = env.CRYPT_DB_DERIVATION_SALT;
+  if (value === undefined || value.trim() === '') {
+    if (legacyEmptySaltEnabled(env)) return Buffer.from(value ?? '', 'utf8');
+    throw new Error(DERIVATION_SALT_REQUIRED_ERROR);
+  }
+  return Buffer.from(value, 'utf8');
+}
+
+/**
+ * Column encryption (AES-256-GCM, keys derived by HKDF from `CRYPT_DB_MASTER_KEY` salted by `CRYPT_DB_DERIVATION_SALT`) and transport encryption.
+ * Both variables are required: the constructor throws without them (at boot, or at import for `EncryptedColumnTransformer`, which builds one).
+ */
 @Injectable()
 export class CryptService {
   private readonly storageMasterKey: Buffer;
@@ -84,8 +120,7 @@ export class CryptService {
     }
     this.storageMasterKey = masterKey;
 
-    const saltInput = process.env.CRYPT_DB_DERIVATION_SALT ?? STORAGE_SALT_FALLBACK;
-    this.storageDerivationSalt = Buffer.from(saltInput, 'utf8');
+    this.storageDerivationSalt = readStorageDerivationSalt();
   }
 
   encryptForStorage<T>(value: T, namespace = 'default'): string {

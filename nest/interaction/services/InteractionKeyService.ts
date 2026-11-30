@@ -9,7 +9,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { createHmac, hkdfSync } from 'crypto';
-import { STORAGE_SALT_FALLBACK } from '../../common/constants/crypt.constants';
+import { readStorageDerivationSalt } from '../../common/services/CryptService';
 
 /**
  * The HKDF `info` of each purpose (domain separation). Never of the form `web3c:db:<namespace>`, the `info` of
@@ -22,7 +22,7 @@ export const INTERACTION_KEY_INFO = { callback: 'interaction:telegram-callback',
  * Purpose-bound keys derived from `CRYPT_DB_MASTER_KEY` (04 §8.3, §19), never stored nor logged: the signing key of the
  * Telegram buttons and the per-bot secret of the Telegram webhook route. HKDF-SHA256(master, salt, info, 32) with the
  * master key decoded and the salt chosen EXACTLY as `CryptService` does (hex when the trimmed value is even-length hex,
- * else base64; `CRYPT_DB_DERIVATION_SALT` or `STORAGE_SALT_FALLBACK`) and a distinct `info` per purpose
+ * else base64; the salt read by `readStorageDerivationSalt`: required, or empty under the `CRYPT_DB_LEGACY_EMPTY_SALT` opt-in) and a distinct `info` per purpose
  * (`INTERACTION_KEY_INFO`). 04 §19 asked for a public derivation function of `CryptService`; this lot may not modify
  * `common`, hence this copy of its decoding: `InteractionKeyService.spec.ts` decrypts a `CryptService` ciphertext with
  * the master key and salt decoded here, so the two cannot diverge unnoticed (to move into
@@ -41,7 +41,7 @@ export class InteractionKeyService {
     const master = /^[0-9a-fA-F]+$/.test(input) && input.length % 2 === 0 ? Buffer.from(input, 'hex') : Buffer.from(input, 'base64');
     if (master.length < 32) throw new Error('[interaction] CRYPT_DB_MASTER_KEY is missing or shorter than 32 bytes');
     this.master = master;
-    this.salt = Buffer.from(process.env.CRYPT_DB_DERIVATION_SALT ?? STORAGE_SALT_FALLBACK, 'utf8');
+    this.salt = readStorageDerivationSalt();
   }
 
   private derive(info: string): Buffer {

@@ -142,6 +142,8 @@ test('sqlite: generated back env and package.local.json (pure functions)', () =>
   assert.equal(env.DB_ENGINE, 'sqlite');
   assert.equal(env.DB_PATH, 'data/notes.db');
   assert.equal(sqliteDbPath('notes'), 'data/notes.db');
+  assert.match(env.CRYPT_DB_DERIVATION_SALT, /^[0-9a-f]{64}$/, 'a generated salt (required by common)');
+  assert.notEqual(backEnvValues(answers, { ids: ['common'] }, { back: {}, front: {} }).CRYPT_DB_DERIVATION_SALT, env.CRYPT_DB_DERIVATION_SALT, 'random per project');
   for (const k of ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DB_MIGRATIONS_RUN', 'REDIS_URL']) assert.equal(k in env, false, `${k} must not be written`);
   assert.deepEqual(backPackageLocal(answers), { name: 'notes-back', version: '0.1.0', dependencies: { 'better-sqlite3': '^12.11.1' } });
   const pg = { ...answers, database: { engine: 'selfhosted', redis: true } };

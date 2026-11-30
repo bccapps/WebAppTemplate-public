@@ -11,6 +11,8 @@ import { Injectable } from '@nestjs/common';
 import { hkdfSync } from 'node:crypto';
 import { ChannelRefHasher, HKDF_LABEL_HANDLES, HKDF_LABEL_REFS, deriveKey, hkdfLabelButtonMac } from '../core/connectors/core/cjs';
 import type { MacKey } from '../core/connectors/core/cjs';
+import { LEGACY_EMPTY_SALT_ENV, STORAGE_SALT_FALLBACK } from '../../common/constants/crypt.constants';
+import { legacyEmptySaltEnabled } from '../../common/services/CryptService';
 
 /** Id of the button MAC key that signs (one character `[0-9a-z]`, it travels in every signed payload). Rotation: see the README. */
 export const BUTTON_KEY_ID = 'a';
@@ -35,16 +37,23 @@ export const DERIVATION_SALT_SETUP_ERROR = [
   '  Generate a value:  openssl rand -hex 32',
   `              or:  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
   '  Then add the line  CRYPT_DB_DERIVATION_SALT=<value>  to back/.env (dev: back/.env.dev; the desktop app generates it by itself).',
+  `  An install whose line was PRESENT BUT BLANK before the salt became required: leave it blank and add ${LEGACY_EMPTY_SALT_ENV}=true (its encrypted data and keys stay readable).`,
   '  Keep it: changing it later invalidates every conversation key already issued (signed buttons, card handles, channel references).',
 ].join('\n');
 
 /**
  * The deployment salt, REQUIRED: `CRYPT_DB_DERIVATION_SALT` as it is (UTF-8 bytes, as `CryptService` reads it). A missing, empty or whitespace-only
  * value throws a setup error (`DERIVATION_SALT_SETUP_ERROR`), with no fallback: two apps sharing `CRYPT_DB_MASTER_KEY` must never share these keys.
+ * One exception, the legacy opt-in `CRYPT_DB_LEGACY_EMPTY_SALT=true` (an install that ran with a blank salt): a blank value then gives
+ * `STORAGE_SALT_FALLBACK` (`web3c:db`), the salt these keys used for a blank value before the salt became required, so the buttons already
+ * sent and the references already stored keep matching (`CryptService` takes the EMPTY salt in that case, as it did before).
  */
 export function readDerivationSalt(env: Record<string, string | undefined> = process.env): Buffer {
   const value = env.CRYPT_DB_DERIVATION_SALT;
-  if (value === undefined || value.trim() === '') throw new Error(DERIVATION_SALT_SETUP_ERROR);
+  if (value === undefined || value.trim() === '') {
+    if (legacyEmptySaltEnabled(env)) return Buffer.from(STORAGE_SALT_FALLBACK, 'utf8');
+    throw new Error(DERIVATION_SALT_SETUP_ERROR);
+  }
   return Buffer.from(value, 'utf8');
 }
 

@@ -11,7 +11,7 @@
  * `InteractionKeyService` copies `CryptService`'s decoding of `CRYPT_DB_MASTER_KEY` and its salt fallback (the lot may not
  * modify `common`). These specs fail as soon as the two diverge: a ciphertext of the REAL `CryptService` must decrypt
  * with the master key and salt the key service decoded (re-deriving the storage key exactly as `CryptService` does),
- * for hex and base64 keys, with and without `CRYPT_DB_DERIVATION_SALT`; then the purpose keys are checked against
+ * for hex and base64 keys, with an explicit or the legacy `CRYPT_DB_DERIVATION_SALT` (CryptService no longer runs without one); then the purpose keys are checked against
  * HKDF(master, salt, info) and against each other (domain separation), and across a master key rotation.
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
@@ -51,12 +51,13 @@ function decryptWith(payload: string, namespace: string, master: Buffer, salt: B
 
 const raw = randomBytes(32);
 const cases: Array<{ name: string; key: string; salt: string | undefined }> = [
-  { name: 'hex key, salt fallback', key: raw.toString('hex'), salt: undefined },
+  // CryptService now refuses to run without a salt: the former fallback is given explicitly (the salt of an install that ran without one).
+  { name: 'hex key, legacy salt', key: raw.toString('hex'), salt: STORAGE_SALT_FALLBACK },
   { name: 'hex key (upper case, surrounded by blanks), explicit salt', key: `  ${raw.toString('hex').toUpperCase()}\n`, salt: 'app-specific-salt' },
-  { name: 'base64 key, salt fallback', key: raw.toString('base64'), salt: undefined },
+  { name: 'base64 key, legacy salt', key: raw.toString('base64'), salt: STORAGE_SALT_FALLBACK },
   { name: 'base64 key, explicit salt', key: raw.toString('base64'), salt: 'another-salt' },
-  { name: 'base64url key, salt fallback', key: randomBytes(48).toString('base64url'), salt: undefined },
-  { name: 'odd-length hex (decoded as base64 by both), empty salt', key: `${randomBytes(40).toString('hex')}a`, salt: '' },
+  { name: 'base64url key, legacy salt', key: randomBytes(48).toString('base64url'), salt: STORAGE_SALT_FALLBACK },
+  { name: 'odd-length hex (decoded as base64 by both), explicit salt', key: `${randomBytes(40).toString('hex')}a`, salt: 'odd-salt' },
 ];
 
 describe('InteractionKeyService ≡ CryptService (master key decoding and salt)', () => {
@@ -77,6 +78,29 @@ describe('InteractionKeyService ≡ CryptService (master key decoding and salt)'
     });
   }
 
+  it('CryptService refuses to run without a salt', () => {
+    for (const salt of [undefined, '', '   ']) {
+      setEnv(raw.toString('hex'), salt);
+      expect(() => new CryptService()).toThrow(/CRYPT_DB_DERIVATION_SALT/);
+    }
+  });
+
+  it('with CRYPT_DB_LEGACY_EMPTY_SALT=true and a blank salt, takes the same empty salt as CryptService', () => {
+    for (const salt of [undefined, '']) {
+      setEnv(raw.toString('hex'), salt);
+      process.env.CRYPT_DB_LEGACY_EMPTY_SALT = 'true';
+      try {
+        const payload = new CryptService().encryptForStorage('probe-value', 'ns');
+        const decoded = decodedBy(new InteractionKeyService());
+        expect(decoded.salt.length).toBe(0);
+        expect(decryptWith(payload, 'ns', decoded.master, decoded.salt)).toBe('probe-value');
+      } finally {
+        delete process.env.CRYPT_DB_LEGACY_EMPTY_SALT;
+      }
+      expect(() => new InteractionKeyService()).toThrow(/CRYPT_DB_DERIVATION_SALT/);
+    }
+  });
+
   it('refuses what CryptService refuses (missing, empty, shorter than 32 bytes)', () => {
     for (const key of [undefined, '', '   ', 'ab'.repeat(31), Buffer.alloc(31, 1).toString('base64')]) {
       setEnv(key, undefined);
@@ -86,15 +110,15 @@ describe('InteractionKeyService ≡ CryptService (master key decoding and salt)'
   });
 
   it('a different master key or salt decodes differently: the probe no longer opens (the check is not vacuous)', () => {
-    setEnv(raw.toString('hex'), undefined);
+    setEnv(raw.toString('hex'), STORAGE_SALT_FALLBACK);
     const payload = new CryptService().encryptForStorage('probe-value', 'ns');
-    setEnv(raw.toString('base64'), undefined);
+    setEnv(raw.toString('base64'), STORAGE_SALT_FALLBACK);
     const sameBytes = decodedBy(new InteractionKeyService());
     expect(decryptWith(payload, 'ns', sameBytes.master, sameBytes.salt)).toBe('probe-value');
     setEnv(raw.toString('hex'), 'other-salt');
     const otherSalt = decodedBy(new InteractionKeyService());
     expect(() => decryptWith(payload, 'ns', otherSalt.master, otherSalt.salt)).toThrow();
-    setEnv(randomBytes(32).toString('hex'), undefined);
+    setEnv(randomBytes(32).toString('hex'), STORAGE_SALT_FALLBACK);
     const otherKey = decodedBy(new InteractionKeyService());
     expect(() => decryptWith(payload, 'ns', otherKey.master, otherKey.salt)).toThrow();
   });
@@ -105,7 +129,7 @@ describe('InteractionKeyService: domain separation and rotation', () => {
     const labels = Object.values(INTERACTION_KEY_INFO);
     expect(new Set(labels).size).toBe(labels.length);
     for (const label of labels) expect(label.startsWith('web3c:db:')).toBe(false);
-    setEnv(raw.toString('hex'), undefined);
+    setEnv(raw.toString('hex'), STORAGE_SALT_FALLBACK);
     const keys = new InteractionKeyService();
     const { master, salt } = decodedBy(keys);
     const webhookKey = Buffer.from(hkdfSync('sha256', master, salt, Buffer.from(INTERACTION_KEY_INFO.webhook, 'utf8'), 32));
@@ -117,13 +141,13 @@ describe('InteractionKeyService: domain separation and rotation', () => {
   });
 
   it('a rotated master key changes every purpose key (old buttons and webhook secrets stop verifying)', () => {
-    setEnv(raw.toString('hex'), undefined);
+    setEnv(raw.toString('hex'), STORAGE_SALT_FALLBACK);
     const before = new InteractionKeyService();
-    setEnv(randomBytes(32).toString('hex'), undefined);
+    setEnv(randomBytes(32).toString('hex'), STORAGE_SALT_FALLBACK);
     const after = new InteractionKeyService();
     expect(before.callbackKey().equals(after.callbackKey())).toBe(false);
     expect(before.webhookSecret('u1', '7')).not.toBe(after.webhookSecret('u1', '7'));
-    setEnv(raw.toString('hex'), undefined);
+    setEnv(raw.toString('hex'), STORAGE_SALT_FALLBACK);
     expect(new InteractionKeyService().callbackKey().equals(before.callbackKey())).toBe(true);
   });
 });

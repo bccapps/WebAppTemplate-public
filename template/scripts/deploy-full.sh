@@ -187,9 +187,11 @@ COMPOSE_PROJECT_NAME="${PROJECT_NAME:?PROJECT_NAME is required}"
 
 # ── Variables the linked modules cannot start without (module.json `requiredEnv`) ────────────────────────────────────
 # Checked against the env file that ships (the deploying shell's environment does not reach the host), before the
-# DEPLOY_FROM_MAIN clone, any build or any upload. Once: the deploy run inside the clean tree (DEPLOY_FROM_MAIN_TREE) skips it.
-# Skipped for a rollback (the previous version is restored as it was) and a front-only deploy (no back is built or started).
-if [[ "${ROLLBACK_MODE}" != "1" && "${DEPLOY_TARGET}" != "front" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]]; then
+# DEPLOY_FROM_MAIN clone, any build or any upload. Twice with DEPLOY_FROM_MAIN: here in the working copy (fail early, before the
+# clone), then again in the deploy run inside the clean tree (DEPLOY_FROM_MAIN_TREE), against THAT tree's own manifests and
+# script (what main ships may require other variables than the working copy). Skipped for a rollback (the previous version is
+# restored as it was) and a front-only deploy (no back is built or started).
+if [[ "${ROLLBACK_MODE}" != "1" && "${DEPLOY_TARGET}" != "front" ]]; then
   node "${SCRIPT_DIR}/check-required-env.mjs" back --root "${PROJECT_ROOT}" --no-process-env "${BACK_ENV_FILE}" || exit 1
 fi
 

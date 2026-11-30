@@ -209,6 +209,20 @@ Contrôleur enregistré **seulement** quand les traces sont actives (`APP_ENV=de
 | `POST` | `/api/v1/validation/trace/public` | Public | Même chose avant connexion, pour les seuls checks `"preLogin": true` (sinon 400). Budget `VALIDATION_TRACE_PUBLIC_THROTTLE` (30 / min par IP). |
 
 ## Configuration requise
+- **Chiffrement (obligatoire, le back ne démarre pas sans)** : `CRYPT_DB_MASTER_KEY` (32 octets, base64 ou hex), `CRYPT_SESSION_PRIVATE_KEY` et
+  `CRYPT_DB_DERIVATION_SALT` (décision 2026-11-30 : obligatoire dans **toutes** les apps, `requiredEnv` de `module.json`, donc vérifié aussi par
+  `run.sh` et `deploy-full.sh` avant tout démarrage, build ou envoi). Le sel est propre au déploiement et sale toute clé dérivée de la clé maître
+  (colonnes chiffrées de `CryptService`, clés de `conversation`) ; il est lu tel quel (octets UTF-8, sans `trim`). Absent, vide ou fait d'espaces :
+  `CryptService` lève `DERIVATION_SALT_REQUIRED_ERROR` **à la construction** (au démarrage, ou dès l'import pour `EncryptedColumnTransformer`, qui en
+  construit un au chargement), sans repli : le nom de la variable, `openssl rand -hex 32`, la ligne à ajouter à `back/.env` (dev : `back/.env.dev` ;
+  bureau : généré dans `secrets.json`), et les deux cas d'une install qui a tourné avant l'obligation (sinon ses données chiffrées deviennent
+  illisibles) : variable **absente** avant (aucune ligne, ou commentée) → `CRYPT_DB_DERIVATION_SALT=web3c:db` (`STORAGE_SALT_FALLBACK`, l'ancien
+  repli, plus utilisé comme tel) ; ligne **présente mais vide** avant (`CRYPT_DB_DERIVATION_SALT=`, livrée ainsi par `.env.example` depuis le
+  2026-11-11 : l'ancien code prenait alors un sel **vide**) → laisser la ligne vide et poser l'opt-in `CRYPT_DB_LEGACY_EMPTY_SALT=true`
+  (`LEGACY_EMPTY_SALT_ENV`, jamais par défaut, ignoré dès que le sel a une valeur ; `legacyEmptySaltEnabled(env?)`, `true` sans casse) : le sel de
+  stockage redevient la valeur vide (comportement exact d'avant), et les clés de `conversation` prennent `web3c:db` (ce qu'elles prenaient pour une
+  valeur vide). `check-required-env.mjs` accepte alors le sel vide (`allowEmptyWhen` du `requiredEnv`). Ne jamais changer le sel ensuite. Tests : le
+  `test-setup.ts` du template pose une clé et un sel de test quand ils manquent.
 - Variables d'environnement Prowl : `PROWL_API_KEY`, `PROWL_API_URL` (optionnel), `PROWL_APPLICATION_NAME`.
 - **Email** : Configuré via le Module Config Schema (`emailConfigSchema`, groupe `email`). Clés de configuration :
 
@@ -616,7 +630,7 @@ Une modification du seuil en base après la première requête n'est prise en co
 | `BrandService` | Identité du site : `getIdentity()`, `getSiteUrl()`, `getApiUrl()`, `absoluteUrl(path)`, `apiAbsoluteUrl(path)`, `getLogoUrl()`, `getAccentColor()`, `getSocialLinks()`. |
 | `EmailLayoutService` | Coquille HTML des e-mails sortants : `wrap(bodyHtml, options)` (`options.headerHtml?`/`footerHtml?` remplacent la coquille générique quand non-vides), `renderButton(label, url)`, `renderArticleCard(article, accentColor)`, `renderDefaultHeaderContent()`, `renderDefaultFooterContent(options)`, `buildFooterLinks(lang)`, `reapplyChrome(html, options)`. Helpers exportés : `escapeHtml`, `escapeAttr`, `truncateWords`. |
 | `EmailProviderService` | Façade du prestataire actif : `buildSendHeaders()`, `getQuota()`, `estimateCost(n)`, `fetchEvents(campaignRef, since)`, `parseWebhook(provider, payload)`, `registerWebhook(apiPrefix)`, `getWebhookSecret()`, `buildWebhookUrl(apiPrefix)`. |
-| `CryptService` | Utilitaires de chiffrement AES-256-GCM. |
+| `CryptService` | Utilitaires de chiffrement AES-256-GCM (stockage : clés HKDF de `CRYPT_DB_MASTER_KEY` salées par `CRYPT_DB_DERIVATION_SALT`, obligatoires ; transport). `readStorageDerivationSalt(env?)` lit le sel ou lève `DERIVATION_SALT_REQUIRED_ERROR` (vide sous l'opt-in `CRYPT_DB_LEGACY_EMPTY_SALT=true`, `legacyEmptySaltEnabled(env?)` ; voir « Configuration requise »). |
 | `RedisService` | Client `ioredis` partagé — voir « Redis partagé » ci-dessous. |
 | `CryptSessionService` | Gestion des sessions ECDH. |
 | `ModuleConfigRegistry` | Registre en mémoire des schémas de configuration de modules. |

@@ -7,16 +7,18 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { describe, expect, it, beforeEach } from '@jest/globals';
-import { createDecipheriv, randomBytes } from 'crypto';
+import { afterAll, describe, expect, it, beforeEach } from '@jest/globals';
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'crypto';
 import { inflateSync } from 'zlib';
-import { CryptService } from './CryptService';
+import { CryptService, DERIVATION_SALT_REQUIRED_ERROR, legacyEmptySaltEnabled, readStorageDerivationSalt } from './CryptService';
 import {
   TRANSPORT_PAYLOAD_FLAG_DEFLATE,
   TRANSPORT_PAYLOAD_FLAG_NONE,
   TRANSPORT_PAYLOAD_SEPARATOR,
   TRANSPORT_PAYLOAD_VERSION,
   TRANSPORT_PAYLOAD_VERSION_LEGACY,
+  STORAGE_SALT_FALLBACK,
+  LEGACY_EMPTY_SALT_ENV,
 } from '../constants/crypt.constants';
 
 describe('CryptService — transport (compress-then-encrypt, PERFORMANCE_PLAN.md §2.3)', () => {
@@ -25,7 +27,7 @@ describe('CryptService — transport (compress-then-encrypt, PERFORMANCE_PLAN.md
 
   beforeEach(() => {
     process.env.CRYPT_DB_MASTER_KEY = randomBytes(32).toString('base64');
-    delete process.env.CRYPT_DB_DERIVATION_SALT;
+    process.env.CRYPT_DB_DERIVATION_SALT = 'spec-salt';
     service = new CryptService();
     sessionKey = randomBytes(32);
   });
@@ -113,7 +115,7 @@ describe('CryptService — async transport encryption', () => {
 
   beforeEach(() => {
     process.env.CRYPT_DB_MASTER_KEY = randomBytes(32).toString('base64');
-    delete process.env.CRYPT_DB_DERIVATION_SALT;
+    process.env.CRYPT_DB_DERIVATION_SALT = 'spec-salt';
     service = new CryptService();
     sessionKey = randomBytes(32);
   });
@@ -134,5 +136,98 @@ describe('CryptService — async transport encryption', () => {
     const small = await service.encryptForTransportAsync({ ok: true }, sessionKey, { deflate: true, thresholdBytes: 1024 });
     expect(small.split(TRANSPORT_PAYLOAD_SEPARATOR)[1]).toBe(TRANSPORT_PAYLOAD_FLAG_NONE);
     expect(service.decryptFromTransport(legacy, sessionKey)).toEqual(bigValue);
+  });
+});
+
+describe('CryptService — required derivation salt', () => {
+  const saved = process.env.CRYPT_DB_DERIVATION_SALT;
+  const master = randomBytes(32).toString('base64');
+
+  beforeEach(() => {
+    process.env.CRYPT_DB_MASTER_KEY = master;
+  });
+
+  afterAll(() => {
+    if (saved === undefined) delete process.env.CRYPT_DB_DERIVATION_SALT;
+    else process.env.CRYPT_DB_DERIVATION_SALT = saved;
+  });
+
+  it('refuses to build without a salt (missing, empty or blank), with the setup message and no fallback', () => {
+    for (const absent of [undefined, '', '   ', '\n\t']) {
+      expect(() => readStorageDerivationSalt({ CRYPT_DB_DERIVATION_SALT: absent })).toThrow(DERIVATION_SALT_REQUIRED_ERROR);
+      if (absent === undefined) delete process.env.CRYPT_DB_DERIVATION_SALT;
+      else process.env.CRYPT_DB_DERIVATION_SALT = absent;
+      expect(() => new CryptService()).toThrow(DERIVATION_SALT_REQUIRED_ERROR);
+    }
+  });
+
+  it('names the variable, the command, the files and the legacy salt, never a key', () => {
+    for (const part of ['CRYPT_DB_DERIVATION_SALT=<value>', 'openssl rand -hex 32', 'back/.env', 'back/.env.dev', `CRYPT_DB_DERIVATION_SALT=${STORAGE_SALT_FALLBACK}`]) {
+      expect(DERIVATION_SALT_REQUIRED_ERROR).toContain(part);
+    }
+    expect(DERIVATION_SALT_REQUIRED_ERROR).not.toContain(master);
+  });
+
+  it('names both legacy cases: absent → web3c:db, present but blank → the opt-in', () => {
+    expect(DERIVATION_SALT_REQUIRED_ERROR).toContain(`${LEGACY_EMPTY_SALT_ENV}=true`);
+    expect(DERIVATION_SALT_REQUIRED_ERROR).toMatch(/ABSENT[^\n]*web3c:db/);
+    expect(DERIVATION_SALT_REQUIRED_ERROR).toMatch(/BLANK[^\n]*CRYPT_DB_LEGACY_EMPTY_SALT=true/);
+  });
+
+  describe('CRYPT_DB_LEGACY_EMPTY_SALT (install that ran with a blank salt)', () => {
+    const savedOptIn = process.env[LEGACY_EMPTY_SALT_ENV];
+    afterAll(() => {
+      if (savedOptIn === undefined) delete process.env[LEGACY_EMPTY_SALT_ENV];
+      else process.env[LEGACY_EMPTY_SALT_ENV] = savedOptIn;
+    });
+
+    /** A payload as the former code wrote it with `CRYPT_DB_DERIVATION_SALT=` (blank): the storage key salted by the random per-value salt ALONE. */
+    const formerBlankSaltPayload = (value: unknown, namespace: string): string => {
+      const salt = randomBytes(16);
+      const iv = randomBytes(12);
+      const key = Buffer.from(hkdfSync('sha256', Buffer.from(master, 'base64'), salt, Buffer.from(`web3c:db:${namespace}`, 'utf8'), 32));
+      const cipher = createCipheriv('aes-256-gcm', key, iv);
+      cipher.setAAD(Buffer.from(namespace, 'utf8'));
+      const ciphertext = Buffer.concat([cipher.update(Buffer.from(JSON.stringify({ v: value }), 'utf8')), cipher.final()]);
+      return ['v1', salt, iv, cipher.getAuthTag(), ciphertext].map((part) => (typeof part === 'string' ? part : part.toString('base64'))).join(':');
+    };
+
+    it('with the opt-in, a blank salt is the empty salt the former code used: its payloads decrypt', () => {
+      const payload = formerBlankSaltPayload({ token: 'probe' }, 'module_config');
+      process.env[LEGACY_EMPTY_SALT_ENV] = 'true';
+      for (const blank of [undefined, '']) {
+        if (blank === undefined) delete process.env.CRYPT_DB_DERIVATION_SALT;
+        else process.env.CRYPT_DB_DERIVATION_SALT = blank;
+        expect(new CryptService().decryptFromStorage(payload, 'module_config')).toEqual({ token: 'probe' });
+      }
+      expect(readStorageDerivationSalt({ CRYPT_DB_DERIVATION_SALT: '', [LEGACY_EMPTY_SALT_ENV]: ' TRUE ' })).toEqual(Buffer.alloc(0));
+    });
+
+    it('without the opt-in (or another value) a blank salt still throws, and the former payload never opens with web3c:db', () => {
+      const payload = formerBlankSaltPayload('probe', 'ns');
+      for (const optIn of [undefined, '', 'false', '1', 'yes']) {
+        expect(() => readStorageDerivationSalt({ CRYPT_DB_DERIVATION_SALT: '', [LEGACY_EMPTY_SALT_ENV]: optIn })).toThrow(DERIVATION_SALT_REQUIRED_ERROR);
+      }
+      delete process.env[LEGACY_EMPTY_SALT_ENV];
+      process.env.CRYPT_DB_DERIVATION_SALT = '';
+      expect(() => new CryptService()).toThrow(DERIVATION_SALT_REQUIRED_ERROR);
+      process.env.CRYPT_DB_DERIVATION_SALT = STORAGE_SALT_FALLBACK;
+      expect(() => new CryptService().decryptFromStorage(payload, 'ns')).toThrow();
+    });
+
+    it('is ignored when the salt has a value', () => {
+      expect(readStorageDerivationSalt({ CRYPT_DB_DERIVATION_SALT: 'set', [LEGACY_EMPTY_SALT_ENV]: 'true' })).toEqual(Buffer.from('set'));
+      expect(legacyEmptySaltEnabled({ [LEGACY_EMPTY_SALT_ENV]: 'true' })).toBe(true);
+      expect(legacyEmptySaltEnabled({})).toBe(false);
+    });
+  });
+
+  it('keeps the salt as it is (no trim) and scopes the storage keys by it', () => {
+    expect(readStorageDerivationSalt({ CRYPT_DB_DERIVATION_SALT: ' keep ' })).toEqual(Buffer.from(' keep '));
+    process.env.CRYPT_DB_DERIVATION_SALT = STORAGE_SALT_FALLBACK;
+    const payload = new CryptService().encryptForStorage('probe', 'ns');
+    expect(new CryptService().decryptFromStorage(payload, 'ns')).toBe('probe');
+    process.env.CRYPT_DB_DERIVATION_SALT = 'another-salt';
+    expect(() => new CryptService().decryptFromStorage(payload, 'ns')).toThrow();
   });
 });

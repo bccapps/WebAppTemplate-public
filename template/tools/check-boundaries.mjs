@@ -133,7 +133,8 @@ const QUESTION_TYPES = ['confirm', 'select', 'multiselect', 'text'];
 const MANIFEST_KEYS = ['id', 'title', 'description', 'visibility', 'category', 'requires', 'env', 'questions'];
 /**
  * Optional keys. `databases`: engine families the module supports (absent = all). `requiredEnv`: variables the app cannot start
- * without, `{ name, generate, hint? }` each (checked by `scripts/check-required-env.mjs` in run.sh and deploy-full.sh).
+ * without, `{ name, generate, hint?, allowEmptyWhen? }` each (checked by `scripts/check-required-env.mjs` in run.sh and deploy-full.sh;
+ * `allowEmptyWhen: "OTHER_VAR=value"` accepts a blank value while that other variable has that value).
  */
 const OPTIONAL_MANIFEST_KEYS = ['databases', 'requiredEnv'];
 export const MANIFEST_DATABASES = ['postgres', 'sqlite'];
@@ -174,8 +175,9 @@ export function validateManifest(manifest, dirName, visibility) {
     const valid = Array.isArray(manifest.requiredEnv) && manifest.requiredEnv.every((entry) => entry && typeof entry === 'object'
       && typeof entry.name === 'string' && /^[A-Z][A-Z0-9_]*$/.test(entry.name)
       && typeof entry.generate === 'string' && entry.generate.trim() !== ''
-      && (entry.hint === undefined || typeof entry.hint === 'string'));
-    if (!valid) errors.push('"requiredEnv" must be a list of { name (UPPER_SNAKE_CASE), generate (a command, non-empty), hint? (string) }');
+      && (entry.hint === undefined || typeof entry.hint === 'string')
+      && (entry.allowEmptyWhen === undefined || (typeof entry.allowEmptyWhen === 'string' && /^[A-Z][A-Z0-9_]*=\S/.test(entry.allowEmptyWhen))));
+    if (!valid) errors.push('"requiredEnv" must be a list of { name (UPPER_SNAKE_CASE), generate (a command, non-empty), hint? (string), allowEmptyWhen? ("OTHER_VAR=value") }');
   }
   if (Array.isArray(manifest.env) && !manifest.env.every((v) => typeof v === 'string' && /^[A-Z][A-Z0-9_]*$/.test(v))) {
     errors.push('"env" entries must be UPPER_SNAKE_CASE variable names');

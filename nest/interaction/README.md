@@ -38,7 +38,7 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 | `services/InteractionSendQuotaService.ts` | Plafonds persistés des envois demandés par l'utilisateur (`email_code`, `channel_test`, `link_code`). |
 | `services/InteractionProviderRegistry.ts` | Fournisseurs intégrés puis ceux de l'app ; capacité `proof` déclarée et vérifiée au démarrage (`code` refusé sans `allowCodeProof`) ; `enabledKinds()`, `replyKinds()`, `proofOf()`, `answerChannels()`. |
 | `services/InteractionRenderer.ts` | Langue du destinataire, traduction (`LocaleService`), URL absolues (`BrandService`). |
-| `services/InteractionKeyService.ts` | Clés dérivées de `CRYPT_DB_MASTER_KEY` (HKDF, `info` par usage : `INTERACTION_KEY_INFO`) : signature des boutons Telegram, secret du webhook Telegram. Copie le décodage de la clé maîtresse et du sel de `CryptService` (le lot ne modifie pas `common`) ; `InteractionKeyService.spec.ts` échoue si les deux divergent. |
+| `services/InteractionKeyService.ts` | Clés dérivées de `CRYPT_DB_MASTER_KEY` (HKDF, `info` par usage : `INTERACTION_KEY_INFO`) : signature des boutons Telegram, secret du webhook Telegram. Copie le décodage de la clé maîtresse de `CryptService` et lit le sel par `readStorageDerivationSalt` (obligatoire, vide sous l'opt-in `CRYPT_DB_LEGACY_EMPTY_SALT=true`) ; `InteractionKeyService.spec.ts` échoue si les deux divergent. |
 | `services/InteractionTicketCardStore.ts` | Cartes des canaux `reply` (exporté pour les fournisseurs de l'app). |
 | `services/InteractionMaintenanceService.ts` | Workers seulement : balayage d'expiration + relances (`runExclusive('interaction.expire')`), purge quotidienne (`runIfDue('interaction.purge')`). |
 | `services/InteractionRuntime.ts` | `InteractionBackground` (travail en arrière-plan suivi), `InteractionSignals` (signaux internes), `InteractionHooks` (`registerRenderHook`). |
@@ -491,7 +491,7 @@ côté front). SQLite exige `better-sqlite3` (sinon ignoré) ; Postgres exige `I
 - Sans base : `pure/pure.spec.ts` (fonctions pures), `module.spec.ts` (plugin, locales, caviardage, garde réseau, client
   Telegram, clés dérivées, VAPID), `portableEntities.spec.ts` (types Postgres),
   `services/InteractionKeyService.spec.ts` (équivalence avec `CryptService` : un chiffré de `CryptService` s'ouvre avec la
-  clé et le sel décodés par le module, clés hex / base64, avec et sans `CRYPT_DB_DERIVATION_SALT` ; séparation des
+  clé et le sel décodés par le module, clés hex / base64, sel explicite, `web3c:db` ou vide sous l'opt-in `CRYPT_DB_LEGACY_EMPTY_SALT` ; séparation des
   usages ; rotation), `services/InteractionProviderRegistry.spec.ts` (déclaration `proof`, `code` refusé),
   `providers/telegram/TelegramBotClient.spec.ts` (chaque méthode × chaque mode d'échec, aucun jeton, secret ni texte dans
   un journal ou un résultat), `providers/browser/WebPushSender.spec.ts` (erreurs de `web-push` réduites à des codes,

@@ -96,7 +96,7 @@ Example with a sidecar:
    Logs go to `<data>/logs`: `shell.log`, `<name>.log` per process (the previous run is kept as `<name>.previous.log`).
 3. **Secrets**: `<data>/secrets.json` (mode 0600 on Unix) holds `CRYPT_DB_MASTER_KEY` and `CRYPT_SESSION_PRIVATE_KEY`
    (32 random bytes, base64, same rule as `backEnvValues` in `scripts/create-project.mjs`) and `CRYPT_DB_DERIVATION_SALT` (32 random bytes, hex; required by
-   the `conversation` module), generated on first launch only; a `secrets.json` written before a key existed gets that key added once, existing values are never overwritten. Exception: a `secrets.json` that already holds a master key but no salt gets `web3c:db` (`STORAGE_SALT_FALLBACK`, the salt `CryptService` used until then), so its encrypted data stays readable.
+   `common`), generated on first launch only; a `secrets.json` written before a key existed gets that key added once, existing values are never overwritten. Exception: a `secrets.json` that already holds a master key but no salt gets `web3c:db` (`STORAGE_SALT_FALLBACK`, the salt `CryptService` fell back to before the salt became required), so its encrypted data stays readable. Only a MISSING `secrets.json` is a fresh install: any other read error (permissions, a directory in its place) stops the launch instead of generating new keys, and every rewrite tightens the file back to 0600.
 4. **Environment of the back**: the config `env`, then the secrets, then these variables, which always win:
    `HOST=127.0.0.1`, `NODE_PORT`, `CLIENT_ORIGINS` (`http://127.0.0.1:<port>` only: `localhost` may resolve to `[::1]`, where another process can listen),
    `LOCAL_UI_SHELL_KEY` (the per-launch key the back proves it holds, step 5),
