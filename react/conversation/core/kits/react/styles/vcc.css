@@ -1,0 +1,105 @@
+/*
+ * VXFramework — vx-conversation-core
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/* Layout of the React kit. No colour literal here (R9): every colour is a `--vcc-*` token of `tokens.css`. */
+.vcc { color: var(--vcc-text-fg); font: inherit; }
+.vcc :focus-visible { outline: 2px solid var(--vcc-focus-ring); outline-offset: 2px; }
+.vcc-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.vcc-refused { color: var(--vcc-error-fg); }
+/* Host data (names, labels, file names) may hold bidirectional controls: isolate it so it cannot reorder what is around it. */
+.vcc-bubble__author, .vcc-title, .vcc-file__name, .vcc-fields dt, .vcc-fields dd, .vcc-btn { unicode-bidi: isolate; }
+
+.vcc-thread { display: flex; flex-direction: column; gap: 0.5rem; }
+.vcc-unread { width: 100%; border: 0; border-top: 1px solid var(--vcc-text-muted); }
+.vcc-empty { color: var(--vcc-text-muted); }
+
+.vcc-bubble { max-width: 46rem; padding: 0.5rem 0.75rem; border-radius: 0.75rem; overflow-wrap: anywhere; }
+.vcc-bubble--mine { background: var(--vcc-bubble-mine-bg); color: var(--vcc-bubble-mine-fg); align-self: flex-end; }
+.vcc-bubble--theirs { background: var(--vcc-bubble-theirs-bg); color: var(--vcc-bubble-theirs-fg); align-self: flex-start; }
+.vcc-bubble--agent { background: var(--vcc-bubble-agent-bg); color: var(--vcc-bubble-agent-fg); align-self: flex-start; }
+.vcc-bubble--system { background: var(--vcc-bubble-system-bg); color: var(--vcc-bubble-system-fg); align-self: center; }
+.vcc-bubble[data-vcc-send='failed'] { border: 2px solid var(--vcc-bubble-failed-border); }
+.vcc-bubble__meta { display: flex; gap: 0.5rem; align-items: baseline; color: var(--vcc-text-muted); font-size: 0.8em; }
+.vcc-bubble__actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+.vcc-bubble__state--failed { color: var(--vcc-error-fg); }
+
+.vcc-plain, .vcc-body, .vcc-md p { white-space: pre-wrap; margin: 0.25rem 0; }
+.vcc-md pre { background: var(--vcc-code-bg); color: var(--vcc-code-fg); padding: 0.5rem; overflow-x: auto; }
+.vcc-md code { background: var(--vcc-code-bg); color: var(--vcc-code-fg); padding: 0 0.2em; }
+.vcc-md pre code { padding: 0; }
+.vcc-md a, .vcc-link a { color: var(--vcc-link-fg); }
+.vcc-md blockquote { margin: 0.25rem 0; padding-left: 0.75rem; border-left: 3px solid var(--vcc-text-muted); }
+.vcc-md table { border-collapse: collapse; }
+.vcc-md th, .vcc-md td { border: 1px solid var(--vcc-card-border); padding: 0.2rem 0.5rem; }
+.vcc-md h3, .vcc-md h4, .vcc-md h5, .vcc-md h6 { margin: 0.5rem 0 0.25rem; font-size: 1em; }
+.vcc-md hr { border: 0; border-top: 1px solid var(--vcc-text-muted); }
+
+.vcc-card, .vcc-question, .vcc-notice { background: var(--vcc-card-bg); color: var(--vcc-card-fg); border: 1px solid var(--vcc-card-border); border-radius: 0.5rem; padding: 0.5rem 0.75rem; margin: 0.25rem 0; }
+.vcc-card__head { display: flex; gap: 0.5rem; align-items: baseline; justify-content: space-between; }
+.vcc-state { border: 1px solid var(--vcc-card-border); border-radius: 0.5rem; padding: 0 0.4rem; font-size: 0.8em; }
+.vcc-fields { margin: 0.25rem 0; display: grid; grid-template-columns: max-content 1fr; gap: 0.1rem 0.75rem; }
+.vcc-field { display: contents; }
+.vcc-fields dt { color: var(--vcc-text-muted); }
+.vcc-fields dd { margin: 0; }
+.vcc-title, .vcc-body, .vcc-link, .vcc-progress, .vcc-prompt { margin: 0.25rem 0; }
+.vcc-link { overflow-wrap: anywhere; }
+.vcc-bar { display: block; height: 0.35rem; margin-top: 0.15rem; background: var(--vcc-chip-used-bg); }
+.vcc-bar__fill { display: block; height: 100%; background: var(--vcc-button-primary-bg); }
+
+.vcc-file { display: inline-flex; flex-direction: column; align-items: flex-start; margin: 0.25rem 0.25rem 0 0; padding: 0.3rem 0.6rem; background: var(--vcc-card-bg); color: var(--vcc-card-fg); border: 1px solid var(--vcc-card-border); border-radius: 0.5rem; font: inherit; }
+.vcc-file__meta { color: var(--vcc-text-muted); font-size: 0.8em; }
+
+.vcc-actions { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.4rem; }
+.vcc-row { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.vcc-btn { font: inherit; cursor: pointer; border: 1px solid var(--vcc-chip-border); border-radius: 0.4rem; padding: 0.3rem 0.75rem; background: var(--vcc-button-neutral-bg); color: var(--vcc-button-neutral-fg); }
+.vcc-btn:disabled { cursor: not-allowed; opacity: 0.6; }
+.vcc-btn--primary { background: var(--vcc-button-primary-bg); color: var(--vcc-button-primary-fg); }
+.vcc-btn--danger { background: var(--vcc-button-danger-bg); color: var(--vcc-button-danger-fg); }
+.vcc-btn--chip { background: var(--vcc-chip-bg); color: var(--vcc-chip-fg); border-radius: 1rem; }
+.vcc-btn--used { background: var(--vcc-chip-used-bg); color: var(--vcc-chip-used-fg); font-style: italic; }
+.vcc-btn--plain { background: none; border: 0; color: var(--vcc-link-fg); text-decoration: underline; padding: 0.1rem 0.25rem; }
+.vcc-btn--scene { border-radius: 0; border-width: 2px; }
+.vcc-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.25rem 0; }
+
+.vcc-countdown { color: var(--vcc-countdown-fg); margin: 0.25rem 0; }
+.vcc-countdown[data-vcc-urgent] { color: var(--vcc-countdown-urgent-fg); font-weight: bold; }
+.vcc-answer-on, .vcc-outcome, .vcc-sending { margin: 0.25rem 0; }
+.vcc-error { color: var(--vcc-error-fg); margin: 0.25rem 0; }
+.vcc-freetext { display: flex; gap: 0.5rem; align-items: end; flex-wrap: wrap; margin-top: 0.5rem; }
+.vcc-freetext label { display: flex; flex-direction: column; flex: 1; }
+
+.vcc-notice { background: var(--vcc-notice-bg); border-color: var(--vcc-notice-border); }
+.vcc-notice[data-vcc-category='security'] .vcc-notice__label { color: var(--vcc-notice-security-fg); }
+.vcc-notice[data-vcc-category='approval'] .vcc-notice__label { color: var(--vcc-notice-approval-fg); }
+.vcc-notice[data-vcc-category='info'] .vcc-notice__label { color: var(--vcc-notice-info-fg); }
+.vcc-notice__label { margin: 0 0 0.25rem; font-weight: bold; }
+.vcc-notice-line { margin: 0.25rem 0; font-style: italic; }
+
+.vcc-activity { min-height: 1.5rem; color: var(--vcc-activity-fg); display: flex; gap: 0.5rem; align-items: center; }
+.vcc-dots__glyphs { display: inline-flex; gap: 0.2rem; }
+.vcc-dots__dot { width: 0.4rem; height: 0.4rem; border-radius: 50%; background: var(--vcc-activity-fg); animation: vcc-pulse 1.2s infinite ease-in-out; }
+.vcc-dots__dot:nth-child(2) { animation-delay: 0.2s; }
+.vcc-dots__dot:nth-child(3) { animation-delay: 0.4s; }
+.vcc-typed { cursor: pointer; }
+@keyframes vcc-pulse { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .vcc-dots__dot { animation: none; } }
+
+.vcc-composer { display: flex; flex-direction: column; gap: 0.35rem; }
+.vcc-composer__field { background: var(--vcc-composer-bg); color: var(--vcc-composer-fg); border: 1px solid var(--vcc-composer-border); border-radius: 0.4rem; padding: 0.4rem 0.6rem; font: inherit; resize: vertical; }
+.vcc-composer__bar { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.vcc-composer__hint { margin: 0; color: var(--vcc-text-muted); font-size: 0.9em; }
+.vcc-editor { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end; margin-top: 0.25rem; width: 100%; }
+.vcc-editor textarea { flex: 1; background: var(--vcc-composer-bg); color: var(--vcc-composer-fg); border: 1px solid var(--vcc-composer-border); font: inherit; }
+
+.vcc-frame-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: var(--vcc-frame-backdrop); backdrop-filter: blur(6px); }
+.vcc-frame { background: var(--vcc-frame-bg); color: var(--vcc-frame-fg); border: 1px solid var(--vcc-frame-border); border-radius: 0.75rem; padding: 1rem; width: min(32rem, 92vw); max-height: 90vh; overflow: auto; }
+.vcc-frame__head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.vcc-frame__title { margin: 0; font-size: 1.1em; }
+.vcc-frame__close { font: inherit; background: none; border: 0; color: var(--vcc-frame-fg); cursor: pointer; font-size: 1.4em; }
+.vcc-frame__close:disabled { cursor: not-allowed; opacity: 0.5; }

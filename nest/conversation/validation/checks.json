@@ -200,7 +200,7 @@
       "id": "conversation.erasure.done",
       "module": "conversation",
       "title": "L'effacement d'un compte supprime ses instantanés et corps de billets du noyau et le retire des conversations partagées",
-      "description": "ConversationErasure (participant à l'effacement et à la purge de compte de user) : chaque conversation enregistrée (conv_conversation_account) est traitée dans UNE transaction derrière une seule porte (DELETE de la ligne d'index sous NOT EXISTS d'un autre compte) ; si la porte cède, ses billets vcc_ticket, son instantané et le lien du compte sont supprimés sans autre condition ; une conversation partagée avec un autre compte est gardée pour lui (shared), mais la personne y est retirée des billets ouverts qui la nomment (événement revoke du cœur, revoked), le crochet participantErasure de l'app s'exécute, puis seulement le lien part. L'effacement va jusqu'au dernier lien (aucun plafond de pages). Trace ok avec les comptes ; violation ERASURE_FAILED si l'effacement échoue (le droit à l'effacement n'est pas honoré), violation ERASURE_INCOMPLETE (remaining) s'il reste des liens ; les deux sont aussi un avertissement du journal (sans identifiant) et un état dégradé de /health. Une conversation de question (`q:<source>:…`) supprimée entière remet après coup ce que ses billets devaient à l'app (crochet onQuestionErased de la classe de gestionnaires : voir conversation.erasure.question).",
+      "description": "ConversationErasure (participant à l'effacement et à la purge de compte de user) : chaque conversation enregistrée est traitée dans UNE transaction derrière une seule porte (DELETE de la ligne d'index sous NOT EXISTS d'un autre compte) ; si la porte cède, billets, instantané et lien sont supprimés ; une conversation partagée est gardée (shared), la personne est retirée des billets ouverts (revoke, revoked), le crochet participantErasure s'exécute, puis le lien part. Aucun plafond de pages. ok avec les comptes ; violation ERASURE_FAILED (échec) ou ERASURE_INCOMPLETE (remaining) : aussi avertissement du journal et /health dégradé. Une question q:<source>:… supprimée entière remet ce que ses billets devaient (onQuestionErased : voir conversation.erasure.question).",
       "scenario": "Une personne clôt son compte (ou l'administrateur le purge) alors qu'elle a reçu des questions ou eu des conversations, dont certaines partagées avec d'autres comptes.",
       "expect": {
         "traces": [
@@ -271,7 +271,7 @@
     {
       "id": "conversation.registry.refused",
       "module": "conversation",
-      "title": "Un compte inactif n'est jamais enregistré dans une conversation ; une question d'un kind à porte est toujours posée avec sa porte",
+      "title": "Un compte inactif n'est jamais enregistré ; une question d'un kind à porte est toujours posée avec sa porte",
       "description": "ConversationRegistry.register refuse (rien n'est écrit) un compte que l'annuaire dit inactif (effacé, clos, inconnu) : une conversation n'est pas rouverte pour un compte effacé. Un refus est attendu, tracé en info avec son code. ConversationRegistry.ask : une question d'une conversation `q:<source>:…` dont le kind est lié avec une porte (ConversationApi.onAnswer) reçoit la porte du lien ; un ask qui l'omettait est tracé en info GATE_ADDED (sa réponse passera quand même par check et apply).",
       "scenario": "L'app pose une question à un compte clos entre-temps ; du code de l'app pose une question d'un kind à porte sans la porte.",
       "expect": {
@@ -880,7 +880,7 @@
     {
       "id": "conversation.api.ask",
       "module": "conversation",
-      "title": "Une question de l'app n'est posée que pour un kind lié à sa source avec sa porte, à des comptes actifs, et ses destinataires sont enregistrés",
+      "title": "Une question de l'app n'est posée que pour un kind lié à sa source, avec sa porte, à des comptes actifs enregistrés",
       "description": "ConversationApi.ask (CX0) : kind lié par onAnswer à la source de la question (sinon UNKNOWN_QUESTION_KIND) AVEC une porte pour une question approval, security ou freshProof (sinon GATE_REQUIRED : rien ne rendrait sa réponse effective), port de step-up présent pour une question freshProof (sinon STEP_UP_UNAVAILABLE), destinataires actifs seulement (aucun : NO_RECIPIENT), validation du cœur (validateQuestion ; une question à texte libre allowFreeText est refusée avant), conversation `q:<source>:<correlationId>` enregistrée pour ses comptes PUIS question posée par ConversationRegistry.ask. Redemander une question déjà posée rend son billet sans enregistrer personne (existing). ok avec le statut du billet, info avec le code du refus.",
       "scenario": "Une app (CompanyManager, fleetforge-gateway) pose une question d'approbation à une personne.",
       "expect": {

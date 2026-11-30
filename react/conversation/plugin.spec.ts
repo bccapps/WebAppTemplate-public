@@ -65,8 +65,7 @@ describe('createLazyLoader', () => {
     expect(attempt).toBe(2);
   });
 
-  it('the module\'s own loader says the browser core is not vendored yet (C1 vendors nothing for the front), and loads nothing on its own', async () => {
+  it('the module\'s own loader loads nothing on its own (the WASM is fetched by the first load())', () => {
     expect(conversationCoreLoader.isLoaded()).toBe(false);
-    await expect(conversationCoreLoader.load()).rejects.toMatchObject({ name: 'ConversationCoreUnavailableError', code: 'CORE_NOT_VENDORED' });
   });
 });

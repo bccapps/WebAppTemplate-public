@@ -1,0 +1,156 @@
+/*
+ * VXFramework — vx-conversation-core
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/*
+ * The token file of the React kit: the ONLY place of the kit where a colour literal is written (contract §7, R9).
+ * Components read `var(--vcc-<component>-<role>)`; an app overrides these in its theme (AgentHub maps them on its own
+ * tokens, `--ac-msg-*` for the web and `--ac-game-{bg,text,accent}` for Quest), never in a component.
+ * Defaults live in `:where(...)` (zero specificity) so any theme rule wins.
+ */
+:where(:root) {
+  --vcc-text-fg: #1c1c1e;
+  --vcc-text-muted: #55555c;
+  --vcc-link-fg: #0b57d0;
+  --vcc-code-bg: #ececf0;
+  --vcc-code-fg: #1c1c1e;
+  --vcc-error-fg: #a8071a;
+  --vcc-focus-ring: #0b57d0;
+
+  --vcc-bubble-mine-bg: #dbeafe;
+  --vcc-bubble-mine-fg: #0f172a;
+  --vcc-bubble-theirs-bg: #f0f0f3;
+  --vcc-bubble-theirs-fg: #1c1c1e;
+  --vcc-bubble-agent-bg: #ebe7fd;
+  --vcc-bubble-agent-fg: #1e1b3a;
+  --vcc-bubble-system-bg: #fff4d6;
+  --vcc-bubble-system-fg: #3a2f00;
+  --vcc-bubble-failed-border: #a8071a;
+
+  --vcc-card-bg: #ffffff;
+  --vcc-card-fg: #1c1c1e;
+  --vcc-card-border: #c9c9d0;
+
+  --vcc-chip-bg: #ffffff;
+  --vcc-chip-fg: #1c1c1e;
+  --vcc-chip-border: #8a8a94;
+  --vcc-chip-used-bg: #f0f0f3;
+  --vcc-chip-used-fg: #55555c;
+
+  --vcc-button-primary-bg: #0b57d0;
+  --vcc-button-primary-fg: #ffffff;
+  --vcc-button-danger-bg: #a8071a;
+  --vcc-button-danger-fg: #ffffff;
+  --vcc-button-neutral-bg: #e4e4e9;
+  --vcc-button-neutral-fg: #1c1c1e;
+
+  --vcc-countdown-fg: #55555c;
+  --vcc-countdown-urgent-fg: #a8071a;
+
+  --vcc-notice-bg: #f7f7fa;
+  --vcc-notice-border: #c9c9d0;
+  --vcc-notice-security-fg: #a8071a;
+  --vcc-notice-approval-fg: #7a4b00;
+  --vcc-notice-info-fg: #1c1c1e;
+
+  --vcc-activity-fg: #55555c;
+
+  --vcc-composer-bg: #ffffff;
+  --vcc-composer-fg: #1c1c1e;
+  --vcc-composer-border: #8a8a94;
+
+  --vcc-frame-bg: #ffffff;
+  --vcc-frame-fg: #1c1c1e;
+  --vcc-frame-border: #c9c9d0;
+  --vcc-frame-backdrop: rgba(20, 20, 24, 0.55);
+}
+
+/* Dark mode is `data-color-scheme` on the root (AgentHub's switch), distinct from a theme. */
+:where(:root[data-color-scheme='dark']) {
+  --vcc-text-fg: #ececf1;
+  --vcc-text-muted: #a9a9b3;
+  --vcc-link-fg: #8ab4f8;
+  --vcc-code-bg: #2b2b31;
+  --vcc-code-fg: #ececf1;
+  --vcc-error-fg: #ff8a8f;
+  --vcc-focus-ring: #8ab4f8;
+  --vcc-bubble-mine-bg: #1d3a63;
+  --vcc-bubble-mine-fg: #eaf2ff;
+  --vcc-bubble-theirs-bg: #2b2b31;
+  --vcc-bubble-theirs-fg: #ececf1;
+  --vcc-bubble-agent-bg: #2f2a52;
+  --vcc-bubble-agent-fg: #ecebff;
+  --vcc-bubble-system-bg: #4a3d12;
+  --vcc-bubble-system-fg: #fff1c2;
+  --vcc-bubble-failed-border: #ff8a8f;
+  --vcc-card-bg: #202024;
+  --vcc-card-fg: #ececf1;
+  --vcc-card-border: #4a4a52;
+  --vcc-chip-bg: #202024;
+  --vcc-chip-fg: #ececf1;
+  --vcc-chip-border: #8a8a94;
+  --vcc-chip-used-bg: #2b2b31;
+  --vcc-chip-used-fg: #a9a9b3;
+  --vcc-button-primary-bg: #8ab4f8;
+  --vcc-button-primary-fg: #0b1a33;
+  --vcc-button-danger-bg: #ff8a8f;
+  --vcc-button-danger-fg: #3a0509;
+  --vcc-button-neutral-bg: #3a3a42;
+  --vcc-button-neutral-fg: #ececf1;
+  --vcc-countdown-fg: #a9a9b3;
+  --vcc-countdown-urgent-fg: #ff8a8f;
+  --vcc-notice-bg: #26262b;
+  --vcc-notice-border: #4a4a52;
+  --vcc-notice-security-fg: #ff8a8f;
+  --vcc-notice-approval-fg: #ffc46b;
+  --vcc-notice-info-fg: #ececf1;
+  --vcc-activity-fg: #a9a9b3;
+  --vcc-composer-bg: #202024;
+  --vcc-composer-fg: #ececf1;
+  --vcc-composer-border: #8a8a94;
+  --vcc-frame-bg: #202024;
+  --vcc-frame-fg: #ececf1;
+  --vcc-frame-border: #4a4a52;
+  --vcc-frame-backdrop: rgba(0, 0, 0, 0.7);
+}
+
+/* The token table of the `scene` skin (Quest): a dialogue window, the player's lines as choices. An app remaps these on its own game tokens. */
+:where(.vcc[data-skin='scene']) {
+  --vcc-text-fg: #f4ecd8;
+  --vcc-text-muted: #cdbf9c;
+  --vcc-link-fg: #ffd36b;
+  --vcc-focus-ring: #ffd36b;
+  --vcc-bubble-mine-bg: #3b2d1c;
+  --vcc-bubble-mine-fg: #f4ecd8;
+  --vcc-bubble-theirs-bg: #2a2118;
+  --vcc-bubble-theirs-fg: #f4ecd8;
+  --vcc-bubble-agent-bg: #1f2a3a;
+  --vcc-bubble-agent-fg: #f4ecd8;
+  --vcc-bubble-system-bg: #3a2f12;
+  --vcc-bubble-system-fg: #ffe9a8;
+  --vcc-card-bg: #2a2118;
+  --vcc-card-fg: #f4ecd8;
+  --vcc-card-border: #8a6b3a;
+  --vcc-chip-bg: #2a2118;
+  --vcc-chip-fg: #f4ecd8;
+  --vcc-chip-border: #ffd36b;
+  --vcc-chip-used-bg: #1f1810;
+  --vcc-chip-used-fg: #cdbf9c;
+  --vcc-button-primary-bg: #ffd36b;
+  --vcc-button-primary-fg: #1b1408;
+  --vcc-button-danger-bg: #ff8a8f;
+  --vcc-button-danger-fg: #2a0509;
+  --vcc-button-neutral-bg: #4a3a22;
+  --vcc-button-neutral-fg: #f4ecd8;
+  --vcc-composer-bg: #1f1810;
+  --vcc-composer-fg: #f4ecd8;
+  --vcc-composer-border: #8a6b3a;
+  --vcc-frame-bg: #2a2118;
+  --vcc-frame-fg: #f4ecd8;
+  --vcc-frame-border: #8a6b3a;
+}

@@ -7,6 +7,9 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import { importBrowserCore } from './browserCore';
+import type { BrowserCore } from './browserCore';
+
 /** An error whose `code` is a stable key of `locales` (`conversation.error.<code>`), never a message with a path or a cause. */
 export class ConversationCoreUnavailableError extends Error {
   constructor(readonly code: 'CORE_NOT_VENDORED' | 'CORE_LOAD_FAILED') {
@@ -48,9 +51,8 @@ export function createLazyLoader<T>(importer: () => Promise<T>): LazyLoader<T> {
 }
 
 /**
- * The WASM core of the browser (`facade/esm` + `web/` of the release), loaded on demand: no page that does not show the kit pays for it.
- * C1 vendors nothing for the front (`core/` is absent), so the importer says so; the lot that brings the kit React vendors the browser
- * part (`node ../../nest/conversation/scripts/vendor-core.mjs --from <archive> --dest ../../react/conversation/core --only facade/esm,web,types,kits/react,kits/messages,schema`)
- * and replaces the importer by `() => import('./core/facade/esm')`.
+ * The WASM core of the browser (`core/facade/esm` + `core/web` of the release, vendored by `node ../../nest/conversation/scripts/vendor-core.mjs --from
+ * <archive> --dest ../../react/conversation/core --only facade/esm,web,types,kits/react,kits/messages,schema`), loaded on demand: no page that does
+ * not show the kit pays for it. `load()` resolves to the facade (`util`, `coreVersions`…) once the WASM is initialised and `CORE_API` checked.
  */
-export const conversationCoreLoader: LazyLoader<unknown> = createLazyLoader(() => Promise.reject(new ConversationCoreUnavailableError('CORE_NOT_VENDORED')));
+export const conversationCoreLoader: LazyLoader<BrowserCore> = createLazyLoader(importBrowserCore);
