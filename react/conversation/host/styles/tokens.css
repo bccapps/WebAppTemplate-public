@@ -1,0 +1,29 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/* Colors of the host's prompt, the inbox badge and the administrators' channel panel (`--conversation-host-<component>-<role>`, lot CX0), as tokens a theme
+   may override. Defaults read the shared contract (react/common/theme/tokens.css): no literal here. */
+:where(:root) {
+  /* « Enable browser notifications » */
+  --conversation-host-prompt-bg: var(--color-primary-muted);
+  --conversation-host-prompt-fg: var(--color-text);
+  --conversation-host-prompt-border: var(--color-border);
+  --conversation-host-prompt-action-bg: var(--color-primary);
+  --conversation-host-prompt-action-fg: var(--color-surface);
+
+  /* The inbox badge of the header */
+  --conversation-host-badge-bg: var(--color-danger);
+  --conversation-host-badge-fg: var(--color-surface);
+
+  /* The administrators' channel panel */
+  --conversation-host-admin-row-border: var(--color-border);
+  --conversation-host-admin-off-fg: var(--color-danger);
+  --conversation-host-admin-on-fg: var(--color-success);
+  --conversation-host-admin-muted-fg: var(--color-text-muted);
+}

@@ -42,6 +42,11 @@ export interface NotifyCallOptions {
   excludeKinds?: readonly string[];
   /** The clock of the call (specs). */
   now?: number;
+  /**
+   * Templates of the keys this notice uses, by base language (`en`, `fr`), for its external channels: under the app's own (`notify.translations`, which win).
+   * The module's default question entry passes its words this way (lot CX0).
+   */
+  translations?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 /** What happened on one external channel. `reason` is a code (the planner's or the connector's): never an address, a key or a message. */
@@ -127,7 +132,7 @@ export class ConversationNotifier {
     }
     const now = options.now ?? Date.now();
     const results: NotifyRecipientResult[] = [];
-    for (const userId of people) results.push(await this.notifyOne(userId, checked, now, options.excludeKinds ?? []));
+    for (const userId of people) results.push(await this.notifyOne(userId, checked, now, options));
     return results;
   }
 
@@ -140,14 +145,14 @@ export class ConversationNotifier {
     }
   }
 
-  private async notifyOne(userId: number, notice: Notice, now: number, excludeKinds: readonly string[]): Promise<NotifyRecipientResult> {
+  private async notifyOne(userId: number, notice: Notice, now: number, options: NotifyCallOptions): Promise<NotifyRecipientResult> {
     try {
       if (!(await this.directory.isActive(userId))) {
         this.log.trace('conversation.notify.refused', 'info', { reason: 'INACTIVE_RECIPIENT' });
         return { userId, inbox: 'skipped', noticeId: null, external: [] };
       }
       const stored = await this.inbox.store(userId, notice, now);
-      const external = await this.deliverExternal(userId, notice, stored.id, now, excludeKinds);
+      const external = await this.deliverExternal(userId, notice, stored.id, now, options);
       const sent = external.filter((outcome) => outcome.status === 'sent').length;
       this.log.trace('conversation.notify.plan', 'ok', { noticeId: stored.id, category: notice.category, priority: notice.priority ?? 'normal', inbox: stored.stored ? 'stored' : 'duplicate', sent, skipped: external.length - sent });
       return { userId, inbox: stored.stored ? 'stored' : 'duplicate', noticeId: stored.id, external };
@@ -157,10 +162,10 @@ export class ConversationNotifier {
     }
   }
 
-  private async deliverExternal(userId: number, notice: Notice, noticeId: string, now: number, excludeKinds: readonly string[]): Promise<ExternalOutcome[]> {
+  private async deliverExternal(userId: number, notice: Notice, noticeId: string, now: number, options: NotifyCallOptions): Promise<ExternalOutcome[]> {
     const gathered = await this.gather(userId);
     const quota = await this.quotaOf(userId, notice, now);
-    const planned = this.planFor(notice, gathered, quota, now, excludeKinds);
+    const planned = this.planFor(notice, gathered, quota, now, options.excludeKinds ?? []);
     const outcomes: ExternalOutcome[] = [];
     for (const entry of planned) {
       if (entry.type === 'skip') {
@@ -168,7 +173,7 @@ export class ConversationNotifier {
         this.traceDelivery(noticeId, notice, { kind: entry.kind, status: 'skipped', reason: entry.code });
         continue;
       }
-      outcomes.push(...(await this.deliverKind(entry.kind, notice, noticeId, userId, gathered, now)));
+      outcomes.push(...(await this.deliverKind(entry.kind, notice, { noticeId, userId, now, extra: options.translations?.[gathered.lang.slice(0, 2)] }, gathered)));
     }
     return outcomes;
   }
@@ -204,10 +209,11 @@ export class ConversationNotifier {
     return { ...state, prefs, lang: langOf(locale), admin };
   }
 
-  private async deliverKind(kind: string, notice: Notice, noticeId: string, userId: number, gathered: Gathered, now: number): Promise<ExternalOutcome[]> {
+  private async deliverKind(kind: string, notice: Notice, call: { noticeId: string; userId: number; now: number; extra?: Readonly<Record<string, string>> }, gathered: Gathered): Promise<ExternalOutcome[]> {
+    const { noticeId, userId, now } = call;
     const base = deliveryKeyOf(notice.dedupKey ?? noticeId);
     const recipient = this.runtime.participants.idOf(userId);
-    const plan = this.projected(kind as NotifyChannel, notice, gathered.lang);
+    const plan = this.projected(kind as NotifyChannel, notice, gathered.lang, call.extra);
     if (plan === null) return [this.failed(kind, noticeId, notice, 'RENDER_FAILED')];
     const common = { userId, noticeId, recipient };
     const attempts = this.attemptsOf(kind as NotifyChannel, base, common, gathered);
@@ -226,9 +232,10 @@ export class ConversationNotifier {
     return [];
   }
 
-  private projected(kind: NotifyChannel, notice: Notice, lang: string): RenderPlan | null {
+  private projected(kind: NotifyChannel, notice: Notice, lang: string, extra?: Readonly<Record<string, string>>): RenderPlan | null {
     try {
-      const translations = this.options.translations?.(lang);
+      const app = this.options.translations?.(lang);
+      const translations = extra === undefined ? app : { ...extra, ...app };
       return renderNotice(notice, { profile: kind, lang, channel: kind, ...(this.options.baseUrl === undefined ? {} : { baseUrl: this.options.baseUrl }), ...(translations === undefined ? {} : { translations }) });
     } catch {
       return null;

@@ -22,7 +22,7 @@ CREATE TABLE "conv_notify_target" ("user_id" integer NOT NULL, "channel" charact
 
 CREATE TABLE "conv_user_channel" ("user_id" integer NOT NULL, "channel" character varying(32) NOT NULL, "enabled" integer NOT NULL DEFAULT '0', "admin_disabled" integer NOT NULL DEFAULT '0', "position" integer NOT NULL DEFAULT '0', "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, CONSTRAINT "PK_5b31786db9bfc87e8a48dcb4ed2" PRIMARY KEY ("user_id", "channel"));
 
-CREATE TABLE "conv_user_pref" ("user_id" integer NOT NULL, "quiet_start" character varying(5), "quiet_end" character varying(5), "timezone" character varying(64) NOT NULL DEFAULT 'UTC', "critical_bypass" integer NOT NULL DEFAULT '1', "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, CONSTRAINT "PK_65304d1528fd2ca5af8e36098d0" PRIMARY KEY ("user_id"));
+CREATE TABLE "conv_user_pref" ("user_id" integer NOT NULL, "quiet_start" character varying(5), "quiet_end" character varying(5), "timezone" character varying(64) NOT NULL DEFAULT 'UTC', "critical_bypass" integer NOT NULL DEFAULT '1', "routing" text, "inapp_display" character varying(16), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, CONSTRAINT "PK_65304d1528fd2ca5af8e36098d0" PRIMARY KEY ("user_id"));
 
 CREATE TABLE "conv_webpush_subscription" ("id" character varying(36) NOT NULL, "user_id" integer NOT NULL, "endpoint" character varying(2048) NOT NULL, "p256dh" character varying(128) NOT NULL, "auth" character varying(64) NOT NULL, "user_agent" character varying(256), "created_at" bigint NOT NULL, "last_used_at" bigint, CONSTRAINT "PK_73ad03b57859522997b58f7b6c6" PRIMARY KEY ("id"));
 

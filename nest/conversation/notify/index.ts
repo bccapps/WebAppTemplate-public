@@ -36,7 +36,7 @@ export { corePlanner, enforceNeverMuted, groupCategories } from './notifyPlanner
 export type { NoticePlanner, PlanInput } from './notifyPlanner';
 export { ConversationNotifier, NOTIFY_MAX_RECIPIENTS, deliveryKeyOf } from './ConversationNotifier';
 export type { ExternalOutcome, NotifyCallOptions, NotifyRecipientResult } from './ConversationNotifier';
-export { CONVERSATION_NOTICES_TOPIC, ConversationNoticeInbox } from './ConversationNoticeInbox';
+export { CONVERSATION_NOTICES_TOPIC, ConversationNoticeInbox, READ_MANY_MAX } from './ConversationNoticeInbox';
 export type { ExternalCounts } from './ConversationNoticeInbox';
 export { ConversationNotifyPrefs, DEFAULT_USER_PREFS } from './ConversationNotifyPrefs';
 export type { UserPrefsImport, UserPrefsImportCounts, UserPrefsPatch, UserPrefsState } from './ConversationNotifyPrefs';
@@ -50,4 +50,6 @@ export { ConversationNotifyMigration } from './ConversationNotifyMigration';
 export { ConversationNotifyErasure, CONVERSATION_NOTIFY_PURGE_COLUMN_RULES } from './ConversationNotifyErasure';
 export { ConversationNotifyMaintenance } from './ConversationNotifyMaintenance';
 export { NotifyConnectors } from './NotifyConnectors';
-export type { ConversationNoticeDto, ConversationNoticeListDto, ConversationNotifyChannelDto, ConversationNotifyPrefsDto, ConversationWebPushDto } from './notifyDtos';
+export type { ConversationInboxDto, ConversationNoticeDto, ConversationNoticeListDto, ConversationNotifyChannelDto, ConversationNotifyPrefsDto, ConversationWebPushDto } from './notifyDtos';
+export { DEFAULT_INAPP_DISPLAY, INAPP_DISPLAYS, isInappDisplay, parseRouting } from './prefsFields';
+export type { InappDisplay } from './prefsFields';

@@ -33,8 +33,8 @@ export function describeNotifyServices(name: string, database: () => HarnessData
 
     describe('preferences (conv_user_pref)', () => {
       it('no row = the defaults; a save writes one row; partial updates keep the other fields; quiet hours clear with null', async () => {
-        expect(await rig.prefs.get(7)).toEqual({ quietHours: null, timezone: 'UTC', criticalBypass: true, updatedAt: null });
-        expect(await rig.prefs.update(7, { quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris' }, 1000)).toEqual({ quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris', criticalBypass: true, updatedAt: 1000 });
+        expect(await rig.prefs.get(7)).toEqual({ quietHours: null, timezone: 'UTC', criticalBypass: true, routing: null, inappDisplay: 'toast', updatedAt: null });
+        expect(await rig.prefs.update(7, { quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris' }, 1000)).toEqual({ quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris', criticalBypass: true, routing: null, inappDisplay: 'toast', updatedAt: 1000 });
         expect(await rig.prefs.update(7, { criticalBypass: false }, 2000)).toMatchObject({ quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris', criticalBypass: false, updatedAt: 2000 });
         expect(await rig.prefs.update(7, { quietHours: null }, 3000)).toMatchObject({ quietHours: null, timezone: 'Europe/Paris', criticalBypass: false });
         expect(await db.dataSource.getRepository('ConvUserPrefEntity').count()).toBe(1);
@@ -55,6 +55,19 @@ export function describeNotifyServices(name: string, database: () => HarnessData
         expect(await withPort.prefs.deliveryPrefsOf(7)).toEqual({ prefs: { criticalBypass: false, routing: { info: ['email'] } }, timezone: 'Europe/Paris' });
         const failing = buildNotifyRig(db, { prefsPort: { deliveryPrefsOf: async () => { throw new Error('port down'); } } });
         expect((await failing.prefs.deliveryPrefsOf(7)).prefs).toEqual({ criticalBypass: true, quietHours: { start: '01:00', end: '02:00' } });
+      });
+
+      it('CX0: saves a routing (each category to channel kinds) and the in-app display, plans with the routing, refuses a malformed one before any write', async () => {
+        expect(await rig.prefs.update(7, { routing: { security: ['webpush', 'webpush'], info: [] }, inappDisplay: 'browser' }, 1000)).toMatchObject({ routing: { security: ['webpush'], info: [] }, inappDisplay: 'browser' });
+        expect((await rig.prefs.deliveryPrefsOf(7)).prefs.routing).toEqual({ security: ['webpush'], info: [] });
+        const malformed = [{ routing: { approval: [] } }, { routing: { security: [] } }, { routing: { other: ['webpush'] } }, { routing: { info: ['Web Push'] } }, { routing: [] }, { routing: { info: 'webpush' } }, { inappDisplay: 'popup' }];
+        for (const patch of malformed) await expect(rig.prefs.update(8, patch)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+        expect(await rig.prefs.get(8)).toMatchObject({ routing: null, inappDisplay: 'toast', updatedAt: null });
+        expect((await rig.prefs.update(7, { routing: null }, 2000)).routing).toBeNull();
+        const base = { quietStart: null, quietEnd: null, timezone: 'UTC', criticalBypass: true, updatedAt: 1 };
+        const counts = await rig.migration.importUserPrefs([{ ...base, userId: 8, routing: { approval: ['webpush'] }, inappDisplay: 'browser' }, { ...base, userId: 9, routing: { approval: [] } }, { ...base, userId: 3, inappDisplay: 'popup' as never }]);
+        expect(counts).toMatchObject({ source: 3, copied: 1, skipped: 2, consistent: true });
+        expect(await rig.prefs.get(8)).toMatchObject({ routing: { approval: ['webpush'] }, inappDisplay: 'browser' });
       });
 
       it('imports one row per person: the latest wins, conflicts counted, a person who has a row keeps it, malformed skipped; a re-run copies nothing', async () => {

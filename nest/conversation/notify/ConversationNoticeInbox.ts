@@ -10,7 +10,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { IsNull, LessThan, type Repository } from 'typeorm';
+import { In, IsNull, LessThan, Not, type Repository } from 'typeorm';
 import type { Notice, Scalar, Text } from '../core/types';
 import { EventStreamService } from '../../common/event-stream/EventStreamService';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
@@ -25,6 +25,8 @@ export const CONVERSATION_NOTICES_TOPIC = 'conversation.notices';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 100;
+/** Most ids one bulk read takes (`POST /me/notices/read`). */
+export const READ_MANY_MAX = 100;
 const validUser = (userId: unknown): userId is number => typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0;
 
 /** The hourly counts the notifier feeds the core's caps with (external deliveries `sent`, from `external_sent` of the person's last hour of notices). */
@@ -108,16 +110,51 @@ export class ConversationNoticeInbox {
     return { id: earlier?.id ?? id, stored: false };
   }
 
-  /** The person's box, newest first (at most 100), optionally the unread ones only. */
-  async list(userId: number, options: { unreadOnly?: boolean; limit?: number } = {}): Promise<ConversationNoticeListDto> {
+  /** The person's box, newest first (at most 100), optionally the unread ones only, optionally without the entries of one notice type (`excludeType`). */
+  async list(userId: number, options: { unreadOnly?: boolean; limit?: number; excludeType?: string } = {}): Promise<ConversationNoticeListDto> {
     if (!validUser(userId)) throw new ConversationNotifyError('INVALID_INPUT');
     const limit = Number.isInteger(options.limit) && (options.limit as number) > 0 ? Math.min(options.limit as number, LIST_MAX) : LIST_MAX;
-    const found = await this.rows.find({ where: { userId, ...(options.unreadOnly === true ? { readAt: IsNull() } : {}) }, order: { createdAt: 'DESC', id: 'DESC' }, take: limit });
-    return { notices: found.map(dtoOf), unread: await this.unread(userId) };
+    const type = options.excludeType === undefined ? {} : { noticeType: Not(options.excludeType) };
+    const found = await this.rows.find({ where: { userId, ...type, ...(options.unreadOnly === true ? { readAt: IsNull() } : {}) }, order: { createdAt: 'DESC', id: 'DESC' }, take: limit });
+    return { notices: found.map(dtoOf), unread: await this.unread(userId, options.excludeType) };
   }
 
-  async unread(userId: number): Promise<number> {
-    return this.rows.count({ where: { userId, readAt: IsNull() } });
+  async unread(userId: number, excludeType?: string): Promise<number> {
+    return this.rows.count({ where: { userId, readAt: IsNull(), ...(excludeType === undefined ? {} : { noticeType: Not(excludeType) }) } });
+  }
+
+  /** One entry of the person. An id that is not a UUID, unknown or another person's is the same `NOT_FOUND`. */
+  async get(userId: number, id: unknown): Promise<ConversationNoticeDto> {
+    if (!validUser(userId) || typeof id !== 'string' || !UUID.test(id)) throw new ConversationNotifyError('NOT_FOUND');
+    const row = await this.rows.findOne({ where: { id: id.toLowerCase(), userId } });
+    if (row === null) throw new ConversationNotifyError('NOT_FOUND');
+    return dtoOf(row);
+  }
+
+  /**
+   * The person reads several entries at once: `{ ids: [uuid…] }` (1 to 100; another person's or an unknown id is left alone, silently) or `{ all: true }`. One
+   * conditional statement scoped to the person (`user_id = :me AND read_at IS NULL`). Anything else is `INVALID_INPUT` (`ids`). Returns how many changed and the unread left.
+   */
+  async markManyRead(userId: number, body: unknown, now = Date.now()): Promise<{ read: number; unread: number }> {
+    if (!validUser(userId)) throw new ConversationNotifyError('INVALID_INPUT');
+    const ids = idsToRead(body);
+    const query = this.rows.createQueryBuilder().update(ConvNoticeEntity).set({ readAt: now }).where('user_id = :userId AND read_at IS NULL', { userId });
+    if (ids !== 'all') query.andWhere('id IN (:...ids)', { ids });
+    const read = (await query.execute()).affected ?? 0;
+    this.log.trace('conversation.notify.inbox', 'ok', { action: ids === 'all' ? 'read-all' : 'read-many', count: read });
+    if (read > 0) this.publish(userId, { type: 'notice.read', id: ids === 'all' ? 'all' : 'many' });
+    return { read, unread: await this.unread(userId) };
+  }
+
+  /** Reads the person's unread entries of `noticeType` whose `data[key]` is `value` (a question closed: its box entries are done). Returns how many. */
+  async markReadByData(userId: number, noticeType: string, key: string, value: string, now = Date.now()): Promise<number> {
+    if (!validUser(userId)) return 0;
+    const rows = await this.rows.find({ where: { userId, noticeType, readAt: IsNull() }, select: { id: true, data: true }, take: LIST_MAX });
+    const ids = rows.filter((row) => parseJson<Record<string, Scalar>>(row.data)?.[key] === value).map((row) => row.id);
+    if (ids.length === 0) return 0;
+    const read = (await this.rows.update({ userId, id: In(ids), readAt: IsNull() }, { readAt: now })).affected ?? 0;
+    if (read > 0) this.publish(userId, { type: 'notice.read', id: 'many' });
+    return read;
   }
 
   /** The person reads (acknowledges) one entry. An id that is not a UUID, unknown or another person's is `NOT_FOUND`. Reading again changes nothing. */
@@ -182,4 +219,15 @@ export class ConversationNoticeInbox {
     const prunable = surplus.filter((row) => row.createdAt < now - HOUR_MS);
     if (prunable.length > 0) await this.rows.delete(prunable.map((row) => row.id));
   }
+}
+
+/** The ids of a bulk read: `'all'`, or 1 to `READ_MANY_MAX` UUIDs (lower-cased, distinct). Throws `INVALID_INPUT` (`ids`). */
+function idsToRead(body: unknown): string[] | 'all' {
+  const input = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as { ids?: unknown; all?: unknown }) : null;
+  if (input?.all === true && input.ids === undefined) return 'all';
+  const ids = input?.ids;
+  if (input?.all !== undefined || !Array.isArray(ids) || ids.length === 0 || ids.length > READ_MANY_MAX || !ids.every((id) => typeof id === 'string' && UUID.test(id))) {
+    throw new ConversationNotifyError('INVALID_INPUT', 'ids');
+  }
+  return [...new Set((ids as string[]).map((id) => id.toLowerCase()))];
 }

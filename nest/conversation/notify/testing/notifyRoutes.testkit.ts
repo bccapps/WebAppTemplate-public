@@ -200,7 +200,7 @@ export function describeNotifyRoutes(name: string, database: () => HarnessDataba
       it('answers the defaults and the configured channels with whether each can send, then saves quiet hours, zone, bypass and a channel switch', async () => {
         const first = await http().get(`${BASE}/prefs`).set(as(session));
         expect(first.status).toBe(200);
-        expect(first.body).toEqual({ quietHours: null, timezone: 'UTC', criticalBypass: true, channels: [{ channel: 'webpush', enabled: false, adminDisabled: false, ready: false, notReadyCode: 'NOT_LINKED' }] });
+        expect(first.body).toEqual({ quietHours: null, timezone: 'UTC', criticalBypass: true, routing: null, inappDisplay: 'toast', channels: [{ channel: 'webpush', enabled: false, adminDisabled: false, ready: false, notReadyCode: 'NOT_LINKED' }] });
         const saved = await http().put(`${BASE}/prefs`).set(as(session)).send({ quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris', criticalBypass: false, channels: { webpush: true } });
         expect(saved.status).toBe(200);
         expect(saved.body).toMatchObject({ quietHours: { start: '22:00', end: '07:00' }, timezone: 'Europe/Paris', criticalBypass: false, channels: [{ channel: 'webpush', enabled: true }] });

@@ -10,13 +10,29 @@
 import { describe, expect, it, vi } from 'vitest';
 import { collectPlugins } from '../common/plugins/AppPlugin';
 import { ConversationCoreUnavailableError, conversationCoreLoader, createLazyLoader } from './loadConversationCore';
-import { plugin } from './plugin';
+import { createConversationPlugin, plugin } from './plugin';
+import { conversationPluginState } from './pluginState';
 
 describe('conversation plugin', () => {
-  it('is collected like any plugin and contributes nothing to the shell', () => {
+  it('is collected like any plugin and, without options, contributes nothing to the shell', () => {
     const [collected] = collectPlugins({ './modules_shared/conversation/plugin.tsx': { plugin } });
     expect(collected).toEqual({ id: 'conversation' });
     for (const part of ['Provider', 'HeaderActions', 'routes', 'adminRoutes', 'navMenu', 'adminMenu', 'preload'] as const) expect(collected[part]).toBeUndefined();
+    expect(conversationPluginState.adminChannels).toBe(false);
+  });
+
+  it('CX0: each part behind its option (host, header badge, the person\'s page, the admin tab); a wrong option throws at start-up', () => {
+    const [collected] = collectPlugins({ './modules_shared/conversation/plugin.tsx': { plugin } }, { conversation: { host: true, headerBadge: true, routes: true, path: '/inbox', adminChannels: true } });
+    expect(collected.Provider).toBeDefined();
+    expect(collected.providerPlacement).toBe('inner');
+    expect(collected.HeaderActions).toBeDefined();
+    expect(collected.routes?.map((route) => route.path)).toEqual(['/inbox']);
+    expect(conversationPluginState.adminChannels).toBe(true);
+    expect(() => createConversationPlugin({ host: 'yes' as never })).toThrow(/host must be a boolean/);
+    expect(() => createConversationPlugin({ path: 'https://evil.example.org' })).toThrow(/app path/);
+    expect(createConversationPlugin({ routes: true }).routes?.[0].path).toBe('/conversation');
+    createConversationPlugin(undefined);
+    expect(conversationPluginState.adminChannels).toBe(false);
   });
 });
 

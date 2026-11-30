@@ -30,12 +30,15 @@ describe('notify controller — every route is a person\'s', () => {
     interceptors: [ConversationHumanSessionInterceptor, ConversationNotifyErrorInterceptor],
   }));
 
-  it('lists the seven routes of the family and nothing else', () => {
+  it('lists the ten routes of the family and nothing else (CX0: the box, one notice, the bulk read)', () => {
     expect(routesOf(ConversationNotifyController).map((route) => `${route.method} ${route.path}`).sort()).toEqual([
+      'GET /api/v1/conversation/me/inbox',
       'GET /api/v1/conversation/me/notices',
+      'GET /api/v1/conversation/me/notices/:id',
       'GET /api/v1/conversation/me/prefs',
       'GET /api/v1/conversation/me/webpush',
       'POST /api/v1/conversation/me/notices/:id/read',
+      'POST /api/v1/conversation/me/notices/read',
       'POST /api/v1/conversation/me/webpush',
       'POST /api/v1/conversation/me/webpush/unsubscribe',
       'PUT /api/v1/conversation/me/prefs',
@@ -50,7 +53,7 @@ describe('notify controller — every route is a person\'s', () => {
 
   it('throttles every write route', () => {
     const proto = ConversationNotifyController.prototype as unknown as Record<string, (...args: never[]) => unknown>;
-    for (const handler of ['updatePrefs', 'subscribe', 'unsubscribe', 'read']) {
+    for (const handler of ['updatePrefs', 'subscribe', 'unsubscribe', 'read', 'readMany']) {
       expect([handler, Reflect.getMetadata(`${THROTTLER_LIMIT}default`, proto[handler])]).toEqual([handler, expect.any(Number)]);
       expect(Reflect.getMetadata(`${THROTTLER_TTL}default`, proto[handler])).toBeGreaterThan(0);
     }

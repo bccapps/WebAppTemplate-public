@@ -8,6 +8,7 @@
  */
 
 import type { ModuleMetadata, Type } from '@nestjs/common';
+import type { ConversationAdminRoutesOptions } from './admin/ConversationAdminController';
 import type { HostHandlers, TicketStore } from './core/kits/nest';
 import type { HandlerName } from './host/lazyHandlers';
 import type { ConversationNotifyOptions, ConversationNotifyRoutesOptions } from './notify/notifyOptions';
@@ -47,7 +48,8 @@ export interface ConversationModuleOptions {
   };
   /**
    * The app's gate handlers (`checkAnswer`, `consumeProof`, `applyAnswer`, `dispatchOutcome`, `notifyTicket`, `resolved`…), one class.
-   * They are resolved lazily at the first call, so a handler may inject `ConversationHost` (which needs the handlers to be built).
+   * They are resolved lazily at the first call, so a handler may inject `ConversationHost` (which needs the handlers to be built). Default (lot CX0): the
+   * module's `ConversationApiHandlers`, which serve the questions of `ConversationApi` (an app class of its own delegates its `q:` conversations to it).
    */
   handlers?: Type<HostHandlers>;
   /**
@@ -87,6 +89,11 @@ export interface ConversationModuleOptions {
      * person (`true`, or its options: human-session rule). Needs the notification services of the module (always registered).
      */
     notify?: boolean | ConversationNotifyRoutesOptions;
+    /**
+     * `GET /api/v1/admin/conversation/channels`, `PATCH …/users/:userId/channels/:channel` for an ACTIVE administrator (`true`, or its options: the app's own
+     * channel names listed beside the notifier's and Telegram). Lot CX0.
+     */
+    admin?: boolean | ConversationAdminRoutesOptions;
   };
   /** The Telegram connector and link services (bot list, files, HTTP client, lease and link limits); every key is optional. */
   telegram?: ConversationTelegramOptions;

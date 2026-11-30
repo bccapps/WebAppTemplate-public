@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { Logger } from '@nestjs/common';
 import type { ModuleRef } from '@nestjs/core';
 import { HealthContributorRegistry } from '../../common/services/HealthContributorRegistry';
-import { ConversationStore, VccConversationSnapshotEntity, VccTicketEntity, type CoreConfig } from '../core/kits/nest';
+import { ConversationStore, VccConversationSnapshotEntity, VccTicketEntity, type CoreConfig, type TicketOutcome } from '../core/kits/nest';
 import { CONVERSATION_ENTITIES, CONVERSATION_ENTITIES_WITHOUT_TICKETS } from '../conversationEntities';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
@@ -456,6 +456,87 @@ export function describeErasure(name: string, database: () => HarnessDatabase): 
         await erasure.eraseAccount(8);
         expect(await snapshots().count()).toBe(1);
         expect(await erasure.eraseAccount(7)).toMatchObject({ conversations: 1 });
+        expect(await counts()).toEqual({ snapshots: 0, tickets: 0, index: 0, links: 0 });
+      });
+    });
+
+    describe('a QUESTION\'s conversation deleted whole hands what it owed to the handlers\' onQuestionErased', () => {
+      /** The kit's handlers class of the app: records what the erasure hands over, with the conversation's ticket rows left at that moment (none: after the deletion). */
+      class HookedHandlers {
+        static calls: Array<[string, TicketOutcome[], number]> = [];
+        static fail = false;
+        async onQuestionErased(conversationId: string, outcomes: readonly TicketOutcome[]): Promise<void> {
+          if (HookedHandlers.fail) throw new Error('handler down');
+          HookedHandlers.calls.push([conversationId, [...outcomes], await tickets().countBy({ conversationId })]);
+        }
+      }
+      const host = { submit: async () => ({}) };
+      /** A handlers class without the hook (AgentHub's today): nothing is read for it, nothing is resolved. */
+      class PlainHandlers {
+        async dispatchOutcome(): Promise<boolean> {
+          return true;
+        }
+      }
+      const question = { kind: 'test.approval', source: 'app', correlationId: 'c-1' };
+      const answer = { actionId: 'approve', via: 'inapp', answeredBy: 'u:7', at: NOW - 5 };
+      const body = (status: string, dispatch: string, extra: Record<string, unknown> = {}) => JSON.stringify({ id: 'q', question, recipients: ['u:7'], status, expiresAt: NOW + DAY, dispatch: { state: dispatch, attempts: 1 }, ...extra });
+
+      async function questionOf(conversationId: string, ticketBody: string, userIds = [7]): Promise<void> {
+        await registry.register({ conversationId, userIds }, NOW - DAY);
+        await seedSnapshot(conversationId, { updatedAt: NOW });
+        await tickets().insert({ conversationId, id: 'q', source: 'app', correlationId: 'c-1', status: 'open', expiresAt: NOW + DAY, claimKind: null, claimUntil: null, dispatchState: 'none', dispatchAttempts: 0, dispatchNextAt: null, body: ticketBody });
+      }
+
+      function hooked(handlersClass: Function, resolved: (token: unknown) => unknown): ConversationErasure {
+        const moduleRef = { get: resolved } as unknown as ModuleRef;
+        return new ConversationErasure(links(), RUNTIME, log, moduleRef, null, alarms, handlersClass as never);
+      }
+
+      beforeEach(() => {
+        HookedHandlers.calls = [];
+        HookedHandlers.fail = false;
+      });
+
+      it('an OPEN question of the erased account alone: a cancelled outcome, handed AFTER the deletion; a closed one not handed over yet: its outcome', async () => {
+        const instance = new HookedHandlers();
+        const withHook = hooked(HookedHandlers, (token) => (token === HookedHandlers ? instance : host));
+        await questionOf('q:app:open-1', body('open', 'none'));
+        await questionOf('q:app:pending-1', body('answered', 'pending', { answer }));
+        await questionOf('q:app:done-1', body('answered', 'done', { answer }));
+        expect(await withHook.eraseAccount(7)).toMatchObject({ conversations: 3, tickets: 3 });
+        const byId = new Map(HookedHandlers.calls.map(([id, outcomes, ticketsLeft]) => [id, { outcomes, ticketsLeft }]));
+        expect([...byId.keys()].sort()).toEqual(['q:app:open-1', 'q:app:pending-1']);
+        // Handed once the conversation was gone (no ticket row left), never from inside its transaction.
+        expect(byId.get('q:app:open-1')).toEqual({ outcomes: [{ ticketId: 'q', ...question, closure: 'cancelled', at: expect.any(Number) }], ticketsLeft: 0 });
+        expect(byId.get('q:app:pending-1')).toEqual({ outcomes: [{ ticketId: 'q', ...question, closure: 'answered', answer, at: answer.at }], ticketsLeft: 0 });
+        expect(log.of('conversation.erasure.question')).toEqual([expect.objectContaining({ outcome: 'ok', fields: { outcomes: 1 } }), expect.objectContaining({ outcome: 'ok', fields: { outcomes: 1 } })]);
+        await withHook.eraseAccount(7);
+        expect(HookedHandlers.calls).toHaveLength(2);
+      });
+
+      it('never for a conversation that is no question, one kept for another account, or a handlers class without the hook (nothing resolved)', async () => {
+        const instance = new HookedHandlers();
+        await questionOf('msg:open-1', body('open', 'none'));
+        await questionOf('q:app:shared-1', body('open', 'none'), [7, 8]);
+        await hooked(HookedHandlers, (token) => (token === HookedHandlers ? instance : host)).eraseAccount(7);
+        expect(HookedHandlers.calls).toEqual([]);
+        await questionOf('q:app:plain-1', body('open', 'none'));
+        const plain = hooked(PlainHandlers, (token) => {
+          if (token === PlainHandlers) throw new Error('never resolved for a class without the hook');
+          return host;
+        });
+        expect(await plain.eraseAccount(7)).toMatchObject({ conversations: 1 });
+        expect(log.of('conversation.erasure.question')).toEqual([]);
+      });
+
+      it('a hook that throws is a violation and a warning, never a stop: the erasure is done and traced ok', async () => {
+        const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        HookedHandlers.fail = true;
+        await questionOf('q:app:fail-1', body('open', 'none'));
+        expect(await hooked(HookedHandlers, (token) => (token === HookedHandlers ? new HookedHandlers() : host)).eraseAccount(7)).toMatchObject({ conversations: 1 });
+        expect(log.of('conversation.erasure.question')).toEqual([expect.objectContaining({ outcome: 'violation', fields: { code: 'QUESTION_HANDOVER_FAILED', outcomes: 1 } })]);
+        expect(log.of('conversation.erasure').at(-1)?.outcome).toBe('ok');
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('QUESTION_HANDOVER_FAILED'));
         expect(await counts()).toEqual({ snapshots: 0, tickets: 0, index: 0, links: 0 });
       });
     });

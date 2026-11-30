@@ -7,13 +7,15 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, Req, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Optional, Param, Post, Put, Query, Req, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
+import { QUESTION_NOTICE_TYPE } from '../api/questionKeys';
 import { ConversationHumanSessionInterceptor, humanUserOf } from '../tickets/humanSession';
+import { ConversationTicketService } from '../tickets/ConversationTicketService';
 import { ConversationNoticeInbox } from './ConversationNoticeInbox';
 import { ConversationNotifyPrefsView } from './ConversationNotifyPrefsView';
 import { ConversationWebPush } from './ConversationWebPush';
-import type { ConversationNoticeDto, ConversationNoticeListDto, ConversationNotifyPrefsDto, ConversationWebPushDto } from './notifyDtos';
+import type { ConversationInboxDto, ConversationNoticeDto, ConversationNoticeListDto, ConversationNotifyPrefsDto, ConversationWebPushDto } from './notifyDtos';
 import { ConversationNotifyErrorInterceptor } from './notifyErrors';
 
 const THIRTY_PER_MINUTE = { default: { limit: 30, ttl: 60_000 } };
@@ -31,7 +33,9 @@ function listOptions(unread: unknown, limit: unknown): { unreadOnly: boolean; li
  * the module's human-session rule (`CONVERSATION_HUMAN_SESSION`: by default a user session, never an API token, a service key, a machine credential, the admin key or local
  * trust; an app's desktop flavour supplies its own rule). Every id and every row is scoped to that person: another person's notice is `404`, the same as an unknown one;
  * another person's Web Push endpoint is untouched and answers like an unknown one. `POST /webpush/unsubscribe` takes the endpoint in the BODY only: an endpoint is a capability
- * (whoever holds it can address that browser), so it never travels in a URL that access logs, proxies and browser history keep.
+ * (whoever holds it can address that browser), so it never travels in a URL that access logs, proxies and browser history keep. `GET /inbox` (lot CX0) is the box of a header
+ * badge or an app host: the person's open questions (only with the `tickets` family: its service is optional here) and unread notices; with the tickets family on, the box
+ * entries of questions are left out of it (the questions themselves are listed).
  */
 @Controller('/api/v1/conversation/me')
 @UseInterceptors(ConversationHumanSessionInterceptor, ConversationNotifyErrorInterceptor)
@@ -40,6 +44,7 @@ export class ConversationNotifyController {
     private readonly view: ConversationNotifyPrefsView,
     private readonly webpush: ConversationWebPush,
     private readonly inbox: ConversationNoticeInbox,
+    @Optional() private readonly tickets?: ConversationTicketService,
   ) {}
 
   @Get('prefs')
@@ -80,6 +85,26 @@ export class ConversationNotifyController {
   @Get('notices')
   notices(@Req() req: unknown, @Query('unread') unread?: string, @Query('limit') limit?: string): Promise<ConversationNoticeListDto> {
     return this.inbox.list(humanUserOf(req as object), listOptions(unread, limit));
+  }
+
+  @Get('inbox')
+  async box(@Req() req: unknown): Promise<ConversationInboxDto> {
+    const userId = humanUserOf(req as object);
+    const tickets = this.tickets === undefined ? [] : await this.tickets.list(userId);
+    const { notices, unread } = await this.inbox.list(userId, { unreadOnly: true, ...(this.tickets === undefined ? {} : { excludeType: QUESTION_NOTICE_TYPE }) });
+    return { tickets, notices, unread };
+  }
+
+  @Get('notices/:id')
+  notice(@Req() req: unknown, @Param('id') id: string): Promise<ConversationNoticeDto> {
+    return this.inbox.get(humanUserOf(req as object), id);
+  }
+
+  @Post('notices/read')
+  @HttpCode(200)
+  @Throttle(SIXTY_PER_MINUTE)
+  readMany(@Req() req: unknown, @Body() body: unknown): Promise<{ read: number; unread: number }> {
+    return this.inbox.markManyRead(humanUserOf(req as object), body);
   }
 
   @Post('notices/:id/read')

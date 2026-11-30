@@ -200,7 +200,7 @@
       "id": "conversation.erasure.done",
       "module": "conversation",
       "title": "L'effacement d'un compte supprime ses instantanés et corps de billets du noyau et le retire des conversations partagées",
-      "description": "ConversationErasure (participant à l'effacement et à la purge de compte de user) : chaque conversation enregistrée (conv_conversation_account) est traitée dans UNE transaction derrière une seule porte (DELETE de la ligne d'index sous NOT EXISTS d'un autre compte) ; si la porte cède, ses billets vcc_ticket, son instantané et le lien du compte sont supprimés sans autre condition ; une conversation partagée avec un autre compte est gardée pour lui (shared), mais la personne y est retirée des billets ouverts qui la nomment (événement revoke du cœur, revoked), le crochet participantErasure de l'app s'exécute, puis seulement le lien part. L'effacement va jusqu'au dernier lien (aucun plafond de pages). Trace ok avec les comptes ; violation ERASURE_FAILED si l'effacement échoue (le droit à l'effacement n'est pas honoré), violation ERASURE_INCOMPLETE (remaining) s'il reste des liens ; les deux sont aussi un avertissement du journal (sans identifiant) et un état dégradé de /health.",
+      "description": "ConversationErasure (participant à l'effacement et à la purge de compte de user) : chaque conversation enregistrée (conv_conversation_account) est traitée dans UNE transaction derrière une seule porte (DELETE de la ligne d'index sous NOT EXISTS d'un autre compte) ; si la porte cède, ses billets vcc_ticket, son instantané et le lien du compte sont supprimés sans autre condition ; une conversation partagée avec un autre compte est gardée pour lui (shared), mais la personne y est retirée des billets ouverts qui la nomment (événement revoke du cœur, revoked), le crochet participantErasure de l'app s'exécute, puis seulement le lien part. L'effacement va jusqu'au dernier lien (aucun plafond de pages). Trace ok avec les comptes ; violation ERASURE_FAILED si l'effacement échoue (le droit à l'effacement n'est pas honoré), violation ERASURE_INCOMPLETE (remaining) s'il reste des liens ; les deux sont aussi un avertissement du journal (sans identifiant) et un état dégradé de /health. Une conversation de question (`q:<source>:…`) supprimée entière remet après coup ce que ses billets devaient à l'app (crochet onQuestionErased de la classe de gestionnaires : voir conversation.erasure.question).",
       "scenario": "Une personne clôt son compte (ou l'administrateur le purge) alors qu'elle a reçu des questions ou eu des conversations, dont certaines partagées avec d'autres comptes.",
       "expect": {
         "traces": [
@@ -271,9 +271,9 @@
     {
       "id": "conversation.registry.refused",
       "module": "conversation",
-      "title": "Un compte inactif n'est jamais enregistré dans une conversation",
-      "description": "ConversationRegistry.register refuse (rien n'est écrit) un compte que l'annuaire dit inactif (effacé, clos, inconnu) : une conversation n'est pas rouverte pour un compte effacé. Un refus est attendu, tracé en info avec son code.",
-      "scenario": "L'app pose une question à un compte clos entre-temps.",
+      "title": "Un compte inactif n'est jamais enregistré dans une conversation ; une question d'un kind à porte est toujours posée avec sa porte",
+      "description": "ConversationRegistry.register refuse (rien n'est écrit) un compte que l'annuaire dit inactif (effacé, clos, inconnu) : une conversation n'est pas rouverte pour un compte effacé. Un refus est attendu, tracé en info avec son code. ConversationRegistry.ask : une question d'une conversation `q:<source>:…` dont le kind est lié avec une porte (ConversationApi.onAnswer) reçoit la porte du lien ; un ask qui l'omettait est tracé en info GATE_ADDED (sa réponse passera quand même par check et apply).",
+      "scenario": "L'app pose une question à un compte clos entre-temps ; du code de l'app pose une question d'un kind à porte sans la porte.",
       "expect": {
         "traces": [
           "conversation.registry"
@@ -284,7 +284,8 @@
       "since": "2026-11-30",
       "fields": {
         "code": [
-          "ACCOUNT_INACTIVE"
+          "ACCOUNT_INACTIVE",
+          "GATE_ADDED"
         ]
       }
     },
@@ -779,7 +780,7 @@
       "id": "conversation.notify.prefs",
       "module": "conversation",
       "title": "Les préférences de livraison d'une personne se règlent sans rien d'autre que des drapeaux dans la trace",
-      "description": "ConversationNotifyPrefs.update : heures calmes, fuseau, contournement critical ; la trace dit seulement lequel a changé, jamais les heures ni le fuseau.",
+      "description": "ConversationNotifyPrefs.update : heures calmes, fuseau, contournement critical, routage par catégorie et affichage dans l'app (CX0) ; la trace dit seulement lequel a changé, jamais les heures, le fuseau, le routage ni l'affichage.",
       "scenario": "Une personne règle ses heures calmes dans « Mes notifications » (web et Quest).",
       "expect": {
         "traces": [
@@ -792,15 +793,17 @@
       "fields": {
         "quiet": "boolean",
         "timezone": "boolean",
-        "bypass": "boolean"
+        "bypass": "boolean",
+        "routing": "boolean",
+        "display": "boolean"
       },
       "mustNotHappen": []
     },
     {
       "id": "conversation.notify.inbox",
       "module": "conversation",
-      "title": "La personne lit une notice de sa boîte",
-      "description": "ConversationNoticeInbox.markRead : une instruction conditionnelle (read_at IS NULL) ; la trace dit l'action et la catégorie, jamais l'identifiant de la personne ni les mots.",
+      "title": "La personne lit une notice de sa boîte, ou plusieurs à la fois",
+      "description": "ConversationNoticeInbox.markRead (une notice) et markManyRead (CX0 : `POST /me/notices/read`, `{ ids }` ou `{ all: true }`) : une instruction conditionnelle limitée à la personne (user_id, read_at IS NULL) ; la trace dit l'action, la catégorie ou le nombre, jamais l'identifiant de la personne ni les mots.",
       "scenario": "Une personne ouvre une notice de sa boîte.",
       "expect": {
         "traces": [
@@ -812,13 +815,16 @@
       "since": "2026-11-30",
       "fields": {
         "action": [
-          "read"
+          "read",
+          "read-many",
+          "read-all"
         ],
         "category": [
           "approval",
           "security",
           "info"
-        ]
+        ],
+        "count": "number"
       },
       "mustNotHappen": []
     },
@@ -868,6 +874,289 @@
       "since": "2026-11-30",
       "fields": {
         "notices": "number"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.api.ask",
+      "module": "conversation",
+      "title": "Une question de l'app n'est posée que pour un kind lié à sa source avec sa porte, à des comptes actifs, et ses destinataires sont enregistrés",
+      "description": "ConversationApi.ask (CX0) : kind lié par onAnswer à la source de la question (sinon UNKNOWN_QUESTION_KIND) AVEC une porte pour une question approval, security ou freshProof (sinon GATE_REQUIRED : rien ne rendrait sa réponse effective), port de step-up présent pour une question freshProof (sinon STEP_UP_UNAVAILABLE), destinataires actifs seulement (aucun : NO_RECIPIENT), validation du cœur (validateQuestion ; une question à texte libre allowFreeText est refusée avant), conversation `q:<source>:<correlationId>` enregistrée pour ses comptes PUIS question posée par ConversationRegistry.ask. Redemander une question déjà posée rend son billet sans enregistrer personne (existing). ok avec le statut du billet, info avec le code du refus.",
+      "scenario": "Une app (CompanyManager, fleetforge-gateway) pose une question d'approbation à une personne.",
+      "expect": {
+        "traces": [
+          "conversation.api.ask"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "conversationId": "id",
+        "kind": "string",
+        "recipients": "number",
+        "freshProof": "boolean",
+        "status": [
+          "open",
+          "answered",
+          "expired",
+          "cancelled"
+        ],
+        "code": [
+          "UNKNOWN_QUESTION_KIND",
+          "GATE_REQUIRED",
+          "STEP_UP_UNAVAILABLE",
+          "NO_RECIPIENT",
+          "ASK_REFUSED"
+        ],
+        "existing": "boolean"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.api.cancel",
+      "module": "conversation",
+      "title": "Une question est retirée par sa source seulement",
+      "description": "ConversationApi.cancel(source, correlationId, reason) (CX0) : la conversation est nommée par la source et l'identifiant de corrélation (une autre source ne nomme jamais la même) ; évènement cancel du cœur ; ok quand le billet est annulé, info sinon.",
+      "scenario": "Une app retire une question devenue sans objet (approbation refusée par un administrateur, décidée trop tard).",
+      "expect": {
+        "traces": [
+          "conversation.api.cancel"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "conversationId": "id",
+        "cancelled": "boolean"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.api.answer",
+      "module": "conversation",
+      "title": "Une réponse à une question de l'app passe par la porte de son kind, liée à sa source, ou est refusée",
+      "description": "ConversationApiHandlers.checkAnswer (CX0) : la porte du kind n'est consultée que si le billet (ligne du kit, jamais la requête) porte un kind lié à la source de la question ET de sa conversation ; sinon refus NO_HANDLER ; une réponse sans compte NOT_AN_ACCOUNT, sans action NO_ACTION ; un refus de la porte porte son code. Trace info pour chaque refus.",
+      "scenario": "Une personne répond à une question d'approbation ; la porte de l'app refuse (approbation close, pas l'approbateur).",
+      "expect": {
+        "traces": [
+          "conversation.api.answer"
+        ],
+        "outcome": "info"
+      },
+      "severity": "critical",
+      "since": "2026-11-30",
+      "fields": {
+        "conversationId": "id",
+        "code": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.api.outcome",
+      "module": "conversation",
+      "title": "L'issue d'une question n'est remise qu'au gestionnaire de son kind et de sa source",
+      "description": "ConversationApiHandlers.dispatchOutcome (CX0) : l'issue (répondue, échue, annulée) va au gestionnaire du kind lié à la source du billet et de sa conversation, au moins une fois (le cœur relance tant qu'il n'a pas répondu true) ; une issue sans gestionnaire lié est une violation (NO_HANDLER) et n'atteint personne. ConversationApiHandlers.onQuestionErased : l'effacement du seul compte d'une question remet au même gestionnaire ce que ses billets devaient encore (un billet ouvert : cancelled, raison user_deleted ; un billet clos pas encore remis : son issue), erased ; un gestionnaire qui lève alors est une violation HANDOVER_FAILED (rien ne relance : les billets sont supprimés).",
+      "scenario": "Une question d'approbation est répondue, expire ou est annulée.",
+      "expect": {
+        "traces": [
+          "conversation.api.outcome"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-11-30",
+      "fields": {
+        "closure": [
+          "answered",
+          "expired",
+          "cancelled"
+        ],
+        "kind": "string",
+        "code": [
+          "NO_HANDLER",
+          "HANDOVER_FAILED"
+        ],
+        "erased": "boolean"
+      },
+      "mustNotHappen": [
+        "conversation.api.outcome:violation"
+      ]
+    },
+    {
+      "id": "conversation.api.notice",
+      "module": "conversation",
+      "title": "Les destinataires d'une question sont prévenus, sans le résumé de la question hors de l'app",
+      "description": "ConversationQuestionNotices (CX0) : à l'ouverture (et réouverture, relance) l'évènement ticket.opened et l'entrée de boîte de la question (par défaut un texte fixe « une question attend votre réponse » et son lien, jamais son résumé) par le notifieur ; à la fermeture ticket.closed et les entrées de la question lues. En arrière-plan ; un échec est une violation (NOTICE_FAILED).",
+      "scenario": "Une question est posée à une personne qui a un navigateur abonné ; elle est répondue ailleurs.",
+      "expect": {
+        "traces": [
+          "conversation.api.notice"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "reason": [
+          "opened",
+          "reopened",
+          "reminder",
+          "closed"
+        ],
+        "recipients": "number",
+        "stored": "number",
+        "notice": "boolean",
+        "read": "number",
+        "code": [
+          "NOTICE_FAILED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.api.notice:violation"
+      ]
+    },
+    {
+      "id": "conversation.api.notify-admins",
+      "module": "conversation",
+      "title": "Une notice aux administrateurs n'atteint que des administrateurs actifs",
+      "description": "ConversationApi.notifyAdmins (CX0) : les identifiants listés par l'annuaire (adminUserIds) sont chacun revérifiés (isAdmin et isActive, lus maintenant) avant la notice ; un annuaire sans adminUserIds est une erreur de configuration (violation ADMIN_DIRECTORY_MISSING) ; une liste en échec n'est jamais prise pour « aucun administrateur » (violation ADMIN_DIRECTORY_FAILED, l'appel lève) ; des administrateurs listés dont aucun n'est actif est un info NO_ACTIVE_ADMIN. Comptes seulement.",
+      "scenario": "Une app (ChainTradingDataAPI) prévient ses administrateurs d'un budget épuisé.",
+      "expect": {
+        "traces": [
+          "conversation.api.notify-admins"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "listed": "number",
+        "notified": "number",
+        "code": [
+          "ADMIN_DIRECTORY_MISSING",
+          "ADMIN_DIRECTORY_FAILED",
+          "NO_ACTIVE_ADMIN"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.api.notify-admins:violation"
+      ]
+    },
+    {
+      "id": "conversation.api.forget",
+      "module": "conversation",
+      "title": "L'effacement d'un compte par l'app efface tout ce que le module garde de lui",
+      "description": "ConversationApi.forgetUser (CX0) : livraisons, poignées, interrupteurs, conversations du noyau (une conversation partagée gardée pour les autres, la personne retirée), boîte, préférences, abonnements Web Push, cibles, liaisons Telegram, codes et références ; idempotent. Aucun identifiant dans la trace.",
+      "scenario": "Une app sans le module user supprime un compte ; un balayage de secours de l'app.",
+      "expect": {
+        "traces": [
+          "conversation.api.forget"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "done": "boolean"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.erasure.question",
+      "module": "conversation",
+      "title": "L'effacement du seul compte d'une question remet son issue à l'app",
+      "description": "ConversationErasure : quand l'effacement d'un compte supprime une conversation de question (`q:<source>:…`) dont il était le seul compte, et que la classe de gestionnaires du kit définit onQuestionErased (ConversationApiHandlers le fait), ce que ses billets devaient encore (un billet ouvert : cancelled, raison user_deleted ; un billet clos dont l'issue n'est pas encore remise : son issue) est lu dans la transaction de la porte et remis UNE fois après la suppression, hors de la transaction. ok avec le nombre d'issues ; un crochet qui lève est une violation QUESTION_HANDOVER_FAILED (et un avertissement du journal) : l'effacement continue, rien ne relance.",
+      "scenario": "Une personne clôt son compte (ou l'app appelle forgetUser) alors qu'une question d'approbation lui est posée à elle seule.",
+      "expect": {
+        "traces": [
+          "conversation.erasure.question"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "outcomes": "number",
+        "code": [
+          "QUESTION_HANDOVER_FAILED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.erasure.question:violation"
+      ]
+    },
+    {
+      "id": "conversation.api.handlers",
+      "module": "conversation",
+      "title": "Une app qui donne sa propre classe de gestionnaires délègue les questions de ConversationApi",
+      "description": "ConversationApi.onAnswer (CX0), au premier lien : la classe de gestionnaires du kit sert les questions de ConversationApi.ask (celle du module, ou une classe de l'app qui injecte ConversationApiHandlers pour lui déléguer ses conversations q:) : ok ; sinon les réponses et issues de ces questions n'atteindraient jamais leur porte : violation HANDLERS_NOT_DELEGATING et avertissement du journal, jamais un refus.",
+      "scenario": "Une app qui a ses propres gestionnaires du kit lie un kind par onAnswer au démarrage.",
+      "expect": {
+        "traces": [
+          "conversation.api.handlers"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "delegates": "boolean",
+        "code": [
+          "HANDLERS_NOT_DELEGATING"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.api.handlers:violation"
+      ]
+    },
+    {
+      "id": "conversation.admin.channels",
+      "module": "conversation",
+      "title": "Un administrateur voit et coupe les canaux des personnes, métadonnées seulement",
+      "description": "ConversationAdminController (CX0, routes.admin) : liste (comptes) et bascule de l'arrêt d'administrateur d'un canal (ConversationUserChannels.setAdminDisabled : l'interrupteur de la personne n'est jamais écrit) ; un compte inactif ou inconnu reçoit le même 400 qu'un identifiant mal formé, rien n'est écrit (info ACCOUNT_INACTIVE) ; jamais une adresse, un point d'accès ni l'identifiant de la personne dans la trace.",
+      "scenario": "Un administrateur ouvre le panneau « Canaux » et coupe le Web Push d'une personne.",
+      "expect": {
+        "traces": [
+          "conversation.admin.channels"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "action": [
+          "list",
+          "disable",
+          "enable"
+        ],
+        "count": "number",
+        "channel": "string",
+        "code": [
+          "ACCOUNT_INACTIVE"
+        ]
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.admin.refused",
+      "module": "conversation",
+      "title": "Les routes d'administration refusent tout autre appelant qu'un administrateur actif",
+      "description": "ConversationAdminInterceptor (CX0) : sans principal, une personne, un jeton d'API, une clé de service, un identifiant MCP ou un administrateur rétrogradé depuis sa connexion reçoivent le même 401 ; trace info.",
+      "scenario": "Une personne non administratrice appelle une route /admin/conversation.",
+      "expect": {
+        "traces": [
+          "conversation.admin.refused"
+        ],
+        "outcome": "info"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "route": [
+          "admin"
+        ]
       },
       "mustNotHappen": []
     }

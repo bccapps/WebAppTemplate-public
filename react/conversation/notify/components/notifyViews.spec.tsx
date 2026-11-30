@@ -26,6 +26,8 @@ const prefs = (extra: Partial<ConversationNotifyPrefsDto> = {}): ConversationNot
   quietHours: { start: '22:00', end: '07:00' },
   timezone: 'Europe/Paris',
   criticalBypass: true,
+  routing: null,
+  inappDisplay: 'browser',
   channels: [
     { channel: 'webpush', enabled: true, adminDisabled: false, ready: true, notReadyCode: null },
     { channel: 'email', enabled: false, adminDisabled: false, ready: false, notReadyCode: 'NOT_LINKED' },
@@ -54,6 +56,11 @@ describe('ConversationNotifyPrefsView', () => {
     expect(tag('timezone')).toContain('required');
     expect(html).toContain('cq-notify-required');
     expect(tag('criticalBypass')).toContain('checked');
+    // CX0: the in-app display only when the app offers it (it mounts the host), with the person's choice selected
+    expect(html).not.toContain('name="inappDisplay"');
+    const withChoice = renderPrefs({ displayChoice: true });
+    expect(withChoice).toMatch(/<select[^>]*name="inappDisplay"/);
+    expect(withChoice).toMatch(/<option value="browser" selected="">/);
     expect(html).toContain('[conversation.notify.channel.email]');
     expect(html).toContain('[conversation.notify.channel.notReady.NOT_LINKED]');
     expect(html).toContain('[conversation.notify.channel.adminDisabled]');

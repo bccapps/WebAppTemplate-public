@@ -9,7 +9,7 @@
 
 import type { ChannelTarget, DeliveryCards } from './core/connectors/core/cjs';
 import type { DeliverRequest } from './core/kits/nest';
-import type { DeliveryPrefs } from './core/types';
+import type { DeliveryPrefs, TicketOutcome } from './core/types';
 
 // Ports of the module: the module never imports the private `user` module nor an app's services; the app plugs these in through
 // `ConversationModule.forRoot({ directory, ports, targets })`. Each port is a class provided by the app (Nest injects its own dependencies).
@@ -22,6 +22,10 @@ export interface ConversationDirectory {
   localeOf?(userId: number): Promise<string | null>;
   /** The user's verified e-mail address, or null. Personal data: never traced. */
   verifiedEmailOf?(userId: number): Promise<string | null>;
+  /** The ids of the active administrators, read now (`ConversationApi.notifyAdmins`; each id is checked again with `isAdmin` and `isActive`). */
+  adminUserIds?(): Promise<number[]>;
+  /** Display names for the administrators' views (`GET /api/v1/admin/conversation/channels`): a personal datum, never traced; absent = ids only. */
+  displayNames?(userIds: number[]): Promise<Map<number, string>>;
 }
 
 /** Codes of a secret that cannot be read. `SECRET_STORE_MISSING`: the app gave no store (every read fails closed). */
@@ -146,6 +150,17 @@ export interface ConversationParticipantErasure {
   onParticipantErased(conversationId: string, participantId: string): Promise<void> | void;
 }
 
+/**
+ * Optional method of the kit's handlers class (the app's `handlers`, else the module's `ConversationApiHandlers`, which implements it): the erasure of an
+ * account deleted a question's conversation (`q:<source>:…`) whose only account it was. `outcomes` are what its tickets still owed the app: a `cancelled`
+ * outcome (reason `user_deleted`) for each ticket that was open, and the outcome of a closed ticket not yet handed over (`dispatch.state` `pending`). Called
+ * once, AFTER the deletion is committed (never inside the erasure's transaction); a throw is traced, never retried (the tickets are gone): idempotent by
+ * ticket. A class that does not define it is never called (nothing changes for it).
+ */
+export interface ConversationQuestionErasureHook {
+  onQuestionErased(conversationId: string, outcomes: readonly TicketOutcome[]): Promise<void> | void;
+}
+
 export const CONVERSATION_DIRECTORY = Symbol('CONVERSATION_DIRECTORY');
 export const CONVERSATION_PARTICIPANT_ERASURE = Symbol('CONVERSATION_PARTICIPANT_ERASURE');
 export const CONVERSATION_SECRET_STORE = Symbol('CONVERSATION_SECRET_STORE');
@@ -159,6 +174,8 @@ export const CONVERSATION_OPTIONS = Symbol('CONVERSATION_OPTIONS');
 export const CONVERSATION_CORE = Symbol('CONVERSATION_CORE');
 /** The app's `HostHandlers` (the kit's gate handlers), when it gave some. */
 export const CONVERSATION_HANDLERS = Symbol('CONVERSATION_HANDLERS');
+/** The kit's handlers CLASS the module installed (the app's `handlers`, else `ConversationApiHandlers`): resolved lazily, never at construction. */
+export const CONVERSATION_HANDLERS_CLASS = Symbol('CONVERSATION_HANDLERS_CLASS');
 
 /**
  * The purpose a step-up proof must carry to answer a ticket: `conversation.ticket:<length of the conversation id>:<conversation id>:<ticket id>`.

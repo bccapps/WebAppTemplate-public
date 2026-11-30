@@ -12,6 +12,7 @@ import { httpService } from '../../../common/core/http/HttpService';
 import { configurationService } from '../../../common/services/ConfigurationService';
 import {
   NOTIFY_ERROR_CODES,
+  type ConversationInboxDto,
   type ConversationNoticeDto,
   type ConversationNoticeListDto,
   type ConversationNotifyPrefsDto,
@@ -58,6 +59,12 @@ export const conversationNotifyApi = {
     const query = [options.unread ? 'unread=1' : '', options.limit ? `limit=${options.limit}` : ''].filter(Boolean).join('&');
     return promiseOf(httpService.get(me(query ? `/notices?${query}` : '/notices')));
   },
+  /** `GET /conversation/me/inbox`: the open questions and the unread notices, with their count (a header badge, the host). */
+  inbox: (): Promise<ConversationInboxDto> => promiseOf(httpService.get(me('/inbox'))),
+  /** `GET /conversation/me/notices/:id`: one notice of the person (another person's is the same `NOT_FOUND` as an unknown one). */
+  notice: (id: string): Promise<ConversationNoticeDto> => promiseOf(httpService.get(me(`/notices/${encodeURIComponent(id)}`))),
+  /** `POST /conversation/me/notices/read`: reads several notices (`ids`, at most 100) or all of them (`'all'`). */
+  readNotices: (ids: readonly string[] | 'all'): Promise<{ read: number; unread: number }> => promiseOf(httpService.post(me('/notices/read'), ids === 'all' ? { all: true } : { ids })),
   /** `POST /conversation/me/notices/:id/read`: reads (acknowledges) one notice. */
   readNotice: (id: string): Promise<ConversationNoticeDto> => promiseOf(httpService.post(me(`/notices/${encodeURIComponent(id)}/read`), {})),
 };

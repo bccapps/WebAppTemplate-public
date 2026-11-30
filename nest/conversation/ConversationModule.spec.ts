@@ -49,6 +49,8 @@ import { ConversationNotifyPrefs } from './notify/ConversationNotifyPrefs';
 import { ConversationWebPush } from './notify/ConversationWebPush';
 import { NotifyConnectors } from './notify/NotifyConnectors';
 import { ConversationTicketService } from './tickets/ConversationTicketService';
+import { ConversationApi } from './api/ConversationApi';
+import { ConversationApiHandlers } from './api/ConversationApiHandlers';
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/ticketPorts';
 
 /** The host's own tables: the delivery lot's, Telegram's four and the notifications' four. */
@@ -178,6 +180,20 @@ describe('ConversationModule booted on SQLite with the real core', () => {
     const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
     for (const service of [ConversationRegistry, ConversationErasure, ConversationIndexRetention]) expect(get(service)).toBeInstanceOf(service);
     expect(() => get(ConversationAnswerProofs)).toThrow();
+  });
+
+  it('CX0: the server API and the module\'s gate handlers are wired; the kit gets the module\'s handlers when the app has none, the app\'s own otherwise', async () => {
+    current = await boot({ directory: Directory, ports: { log: AppLog } }, CONVERSATION_ENTITIES);
+    const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
+    expect(get(ConversationApi)).toBeInstanceOf(ConversationApi);
+    const kit = get<{ handlers?: Record<string, unknown> }>(CONVERSATION_KIT_OPTIONS).handlers ?? {};
+    expect(Object.keys(kit).sort()).toEqual(['applyAnswer', 'checkAnswer', 'dispatchOutcome', 'notifyTicket']);
+    expect(await (kit.checkAnswer as (...args: unknown[]) => Promise<unknown>)('q', 'u', { actionId: 'a', via: 'inapp', answeredBy: 'u:1', at: 1 }, { conversationId: 'q:app:none' })).toEqual({ type: 'refuse', code: 'NO_HANDLER' });
+    await current.close();
+    current = await boot({ directory: Directory, ports: { log: AppLog }, handlers: AppHandlers }, CONVERSATION_ENTITIES);
+    const own = current.get<{ handlers?: Record<string, unknown> }>(CONVERSATION_KIT_OPTIONS as never, { strict: false }).handlers ?? {};
+    expect(Object.keys(own)).toEqual(['checkAnswer']);
+    expect(current.get(ConversationApiHandlers, { strict: false })).toBeInstanceOf(ConversationApiHandlers);
   });
 
   it('with routes.tickets: the proofs service, the ticket service and the human-session rule exist; the kit gets the module\'s consumeProof when the app has none, and keeps the app\'s own', async () => {

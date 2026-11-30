@@ -29,6 +29,8 @@ export class ConversationNotifyPrefsView {
       quietHours: state.quietHours,
       timezone: state.timezone,
       criticalBypass: state.criticalBypass,
+      routing: state.routing,
+      inappDisplay: state.inappDisplay,
       channels: channelState.channels.map((channel) => ({
         channel: channel.kind as ConversationNotifyPrefsDto['channels'][number]['channel'],
         enabled: channel.enabled,
@@ -39,7 +41,7 @@ export class ConversationNotifyPrefsView {
     };
   }
 
-  /** Saves the preferences given (`quietHours`, `timezone`, `criticalBypass`) and the channel switches (`channels: { webpush: true }`); the body is checked whole before any write (shape of the switches, an administrator's switch-off, then the preferences' own validation, which runs before the preferences are written). */
+  /** Saves the preferences given (`quietHours`, `timezone`, `criticalBypass`, `routing`, `inappDisplay`) and the channel switches (`channels: { webpush: true }`); the body is checked whole before any write (shape of the switches, an administrator's switch-off, then the preferences' own validation, which runs before the preferences are written). */
   async update(userId: number, body: unknown): Promise<ConversationNotifyPrefsDto> {
     const input = typeof body === 'object' && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
     if (input === null) throw new ConversationNotifyError('INVALID_INPUT');

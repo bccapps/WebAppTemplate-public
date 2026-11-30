@@ -65,18 +65,19 @@ export type PrefsFormResult = { ok: true; patch: NotifyPrefsPatch } | { ok: fals
  * The patch a preferences form makes: quiet hours both bounds or neither (a bound alone is refused: the same rule as the server's), the time zone as typed (the server
  * knows the IANA names), the critical bypass as a checkbox. Channel switches are saved on their own (`channels`).
  */
-export function prefsPatchOf(form: { start: string; end: string; timezone: string; criticalBypass: boolean }): PrefsFormResult {
+export function prefsPatchOf(form: { start: string; end: string; timezone: string; criticalBypass: boolean; inappDisplay?: string }): PrefsFormResult {
   const start = form.start.trim();
   const end = form.end.trim();
   if ((start === '') !== (end === '') || (start !== '' && (!HHMM.test(start) || !HHMM.test(end)))) return { ok: false, field: 'quietHours' };
   const timezone = form.timezone.trim();
   if (timezone === '' || timezone.length > 64) return { ok: false, field: 'timezone' };
-  return { ok: true, patch: { quietHours: start === '' ? null : { start, end }, timezone, criticalBypass: form.criticalBypass } };
+  const display: Pick<NotifyPrefsPatch, 'inappDisplay'> = form.inappDisplay === 'toast' || form.inappDisplay === 'browser' ? { inappDisplay: form.inappDisplay } : {};
+  return { ok: true, patch: { quietHours: start === '' ? null : { start, end }, timezone, criticalBypass: form.criticalBypass, ...display } };
 }
 
 /** The first quiet-hours / zone values to show in the form. */
-export function formDefaultsOf(prefs: ConversationNotifyPrefsDto): { start: string; end: string; timezone: string; criticalBypass: boolean } {
-  return { start: prefs.quietHours?.start ?? '', end: prefs.quietHours?.end ?? '', timezone: prefs.timezone, criticalBypass: prefs.criticalBypass };
+export function formDefaultsOf(prefs: ConversationNotifyPrefsDto): { start: string; end: string; timezone: string; criticalBypass: boolean; inappDisplay: string } {
+  return { start: prefs.quietHours?.start ?? '', end: prefs.quietHours?.end ?? '', timezone: prefs.timezone, criticalBypass: prefs.criticalBypass, inappDisplay: prefs.inappDisplay ?? 'toast' };
 }
 
 export type { NotifyErrorCode };

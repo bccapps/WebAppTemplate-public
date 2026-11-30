@@ -11,17 +11,22 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
-import type { DeliveryPrefs } from '../core/types';
+import type { DeliveryPrefs, DeliveryRouting } from '../core/types';
 import { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
 import { CONVERSATION_LOG, CONVERSATION_PREFS, type ConversationLog, type ConversationPrefs } from '../ports';
 import { HHMM, isTimeZone } from './notifyConstants';
 import { ConversationNotifyError } from './notifyErrors';
+import { DEFAULT_INAPP_DISPLAY, inappDisplayOfColumn, isInappDisplay, parseRouting, routingColumnOf, routingOfColumn, type InappDisplay } from './prefsFields';
 
 /** What a person has chosen (defaults when no row): quiet hours (both bounds or none), time zone, whether a `critical` info notice passes them. */
 export interface UserPrefsState {
   quietHours: { start: string; end: string } | null;
   timezone: string;
   criticalBypass: boolean;
+  /** Each category to the channel kinds it may use (null = every channel of the person). */
+  routing: DeliveryRouting | null;
+  /** How a notice shows while the app is open (`toast` by default). */
+  inappDisplay: InappDisplay;
   /** When the person last saved (null = never: the defaults). */
   updatedAt: number | null;
 }
@@ -31,6 +36,8 @@ export interface UserPrefsPatch {
   quietHours?: { start: string; end: string } | null;
   timezone?: string;
   criticalBypass?: boolean;
+  routing?: DeliveryRouting | null;
+  inappDisplay?: InappDisplay;
 }
 
 /** A row of the app's previous store (`importRows`). `updatedAt` decides which of two rows of one person wins. */
@@ -41,6 +48,10 @@ export interface UserPrefsImport {
   timezone: string;
   criticalBypass: boolean;
   updatedAt: number;
+  /** The previous store's routing (`interaction` lot CX0), when it had one; malformed = skipped row. */
+  routing?: DeliveryRouting | null;
+  /** The previous store's in-app display, when it had one; malformed = skipped row. */
+  inappDisplay?: InappDisplay | null;
 }
 
 /** Counts of an import: `source = copied + present + skipped` (`consistent`); `conflicts` (a part of `present`): rows of one person that lost to a more recent one in the batch. */
@@ -53,7 +64,7 @@ export interface UserPrefsImportCounts {
   consistent: boolean;
 }
 
-export const DEFAULT_USER_PREFS: UserPrefsState = { quietHours: null, timezone: 'UTC', criticalBypass: true, updatedAt: null };
+export const DEFAULT_USER_PREFS: UserPrefsState = { quietHours: null, timezone: 'UTC', criticalBypass: true, routing: null, inappDisplay: DEFAULT_INAPP_DISPLAY, updatedAt: null };
 
 const validUser = (userId: unknown): userId is number => typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0;
 
@@ -62,7 +73,14 @@ function quietOf(start: string | null, end: string | null): UserPrefsState['quie
 }
 
 function stateOf(row: ConvUserPrefEntity): UserPrefsState {
-  return { quietHours: quietOf(row.quietStart, row.quietEnd), timezone: row.timezone, criticalBypass: row.criticalBypass === true, updatedAt: row.updatedAt };
+  return {
+    quietHours: quietOf(row.quietStart, row.quietEnd),
+    timezone: row.timezone,
+    criticalBypass: row.criticalBypass === true,
+    routing: routingOfColumn(row.routing),
+    inappDisplay: inappDisplayOfColumn(row.inappDisplay),
+    updatedAt: row.updatedAt,
+  };
 }
 
 function validatedPatch(patch: unknown): UserPrefsPatch {
@@ -83,6 +101,17 @@ function validatedPatch(patch: unknown): UserPrefsPatch {
   if (input.criticalBypass !== undefined) {
     if (typeof input.criticalBypass !== 'boolean') throw new ConversationNotifyError('INVALID_INPUT', 'criticalBypass');
     out.criticalBypass = input.criticalBypass;
+  }
+  return { ...out, ...displayAndRouting(input) };
+}
+
+/** The two CX0 fields of a patch (`routing`, `inappDisplay`), checked. */
+function displayAndRouting(input: Record<string, unknown>): Pick<UserPrefsPatch, 'routing' | 'inappDisplay'> {
+  const out: Pick<UserPrefsPatch, 'routing' | 'inappDisplay'> = {};
+  if (input.routing !== undefined) out.routing = parseRouting(input.routing);
+  if (input.inappDisplay !== undefined) {
+    if (!isInappDisplay(input.inappDisplay)) throw new ConversationNotifyError('INVALID_INPUT', 'inappDisplay');
+    out.inappDisplay = input.inappDisplay;
   }
   return out;
 }
@@ -119,15 +148,17 @@ export class ConversationNotifyPrefs {
     }
     if (checked.timezone !== undefined) set.timezone = checked.timezone;
     if (checked.criticalBypass !== undefined) set.criticalBypass = checked.criticalBypass;
+    if (checked.routing !== undefined) set.routing = routingColumnOf(checked.routing);
+    if (checked.inappDisplay !== undefined) set.inappDisplay = checked.inappDisplay;
     await this.rows.createQueryBuilder().update(ConvUserPrefEntity).set(set).where('user_id = :userId', { userId }).execute();
-    this.log.trace('conversation.notify.prefs', 'ok', { quiet: checked.quietHours !== undefined, timezone: checked.timezone !== undefined, bypass: checked.criticalBypass !== undefined });
+    this.log.trace('conversation.notify.prefs', 'ok', { quiet: checked.quietHours !== undefined, timezone: checked.timezone !== undefined, bypass: checked.criticalBypass !== undefined, routing: checked.routing !== undefined, display: checked.inappDisplay !== undefined });
     return this.get(userId);
   }
 
   /** The preferences the core plans with, and the zone the notifier converts the clock into. */
   async deliveryPrefsOf(userId: number): Promise<{ prefs: DeliveryPrefs; timezone: string }> {
     const state = await this.get(userId);
-    const own: DeliveryPrefs = { criticalBypass: state.criticalBypass, ...(state.quietHours === null ? {} : { quietHours: state.quietHours }) };
+    const own: DeliveryPrefs = { criticalBypass: state.criticalBypass, ...(state.quietHours === null ? {} : { quietHours: state.quietHours }), ...(state.routing === null ? {} : { routing: state.routing }) };
     const fromApp = this.port === null ? null : await this.port.deliveryPrefsOf(userId).catch(() => null);
     return { prefs: fromApp ?? own, timezone: state.timezone };
   }
@@ -165,6 +196,7 @@ export class ConversationNotifyPrefs {
   private importable(row: UserPrefsImport): boolean {
     if (!validUser(row.userId) || !isTimeZone(row.timezone) || typeof row.criticalBypass !== 'boolean') return false;
     if (!Number.isSafeInteger(row.updatedAt) || row.updatedAt < 0) return false;
+    if (!importedExtrasValid(row)) return false;
     const bothNull = row.quietStart === null && row.quietEnd === null;
     return bothNull || (typeof row.quietStart === 'string' && typeof row.quietEnd === 'string' && HHMM.test(row.quietStart) && HHMM.test(row.quietEnd));
   }
@@ -173,7 +205,8 @@ export class ConversationNotifyPrefs {
   private async insertImported(row: UserPrefsImport): Promise<boolean> {
     if ((await this.rows.count({ where: { userId: row.userId } })) > 0) return false;
     try {
-      await this.rows.insert({ userId: row.userId, quietStart: row.quietStart, quietEnd: row.quietEnd, timezone: row.timezone, criticalBypass: row.criticalBypass, createdAt: row.updatedAt, updatedAt: row.updatedAt });
+      const extras = { routing: routingColumnOf(row.routing ?? null), inappDisplay: row.inappDisplay ?? null };
+      await this.rows.insert({ userId: row.userId, quietStart: row.quietStart, quietEnd: row.quietEnd, timezone: row.timezone, criticalBypass: row.criticalBypass, ...extras, createdAt: row.updatedAt, updatedAt: row.updatedAt });
       return true;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
@@ -185,5 +218,17 @@ export class ConversationNotifyPrefs {
   async forgetUser(userId: number): Promise<number> {
     if (!validUser(userId)) return 0;
     return (await this.rows.delete({ userId })).affected ?? 0;
+  }
+}
+
+/** The optional CX0 fields of an imported row: absent or null, or well formed (a routing that parses, a known display). */
+function importedExtrasValid(row: UserPrefsImport): boolean {
+  if (row.inappDisplay !== undefined && row.inappDisplay !== null && !isInappDisplay(row.inappDisplay)) return false;
+  if (row.routing === undefined || row.routing === null) return true;
+  try {
+    parseRouting(row.routing);
+    return true;
+  } catch {
+    return false;
   }
 }

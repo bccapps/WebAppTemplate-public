@@ -8,6 +8,7 @@
  */
 
 import type { Scalar, Text } from '../core/types';
+import type { ConversationTicketDto } from '../tickets/ticketDto';
 
 /** One entry of the in-app box, as the routes answer it. `title` and `body` are the core's `Text`: the front words them. */
 export interface ConversationNoticeDto {
@@ -48,7 +49,18 @@ export interface ConversationNotifyPrefsDto {
   quietHours: { start: string; end: string } | null;
   timezone: string;
   criticalBypass: boolean;
+  /** Each category to the channel kinds it may use; null = every channel of the person. */
+  routing: { security?: string[]; approval?: string[]; info?: string[] } | null;
+  /** How a notice shows while the app is open: `toast`, or `browser` (a native notification when the browser permits it). */
+  inappDisplay: 'toast' | 'browser';
   channels: ConversationNotifyChannelDto[];
+}
+
+/** `GET /me/inbox`: the person's open questions (the `tickets` family on; `[]` otherwise), unread notices (newest first, at most 100) and their count. */
+export interface ConversationInboxDto {
+  tickets: ConversationTicketDto[];
+  notices: ConversationNoticeDto[];
+  unread: number;
 }
 
 export interface ConversationWebPushDto {

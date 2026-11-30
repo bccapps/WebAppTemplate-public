@@ -1,0 +1,24 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/* The host's prompt, the inbox badge and the administrators' channel panel of the conversation module (lot CX0). Colors: tokens of `tokens.css` only. */
+.cq-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; border-radius: 0.5rem; border: 1px solid var(--conversation-host-prompt-border); background: var(--conversation-host-prompt-bg); color: var(--conversation-host-prompt-fg); }
+.cq-prompt-text { flex: 1; min-width: 12rem; }
+.cq-prompt-enable { border: 0; border-radius: 0.4rem; padding: 0.35rem 0.75rem; cursor: pointer; background: var(--conversation-host-prompt-action-bg); color: var(--conversation-host-prompt-action-fg); }
+.cq-prompt-dismiss { border: 0; background: transparent; cursor: pointer; color: var(--conversation-host-prompt-fg); text-decoration: underline; }
+.cq-badge { position: relative; border: 0; background: transparent; cursor: pointer; color: inherit; padding: 0.25rem; }
+.cq-badge-count { position: absolute; top: -0.2rem; right: -0.35rem; min-width: 1.1rem; padding: 0 0.25rem; border-radius: 0.6rem; font-size: 0.7rem; line-height: 1.1rem; text-align: center; background: var(--conversation-host-badge-bg); color: var(--conversation-host-badge-fg); }
+.cq-admin { display: grid; gap: 0.75rem; }
+.cq-admin-filters { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; }
+.cq-admin-table { width: 100%; border-collapse: collapse; }
+.cq-admin-table th, .cq-admin-table td { padding: 0.4rem 0.5rem; text-align: left; border-bottom: 1px solid var(--conversation-host-admin-row-border); }
+.cq-admin-on { color: var(--conversation-host-admin-on-fg); }
+.cq-admin-off { color: var(--conversation-host-admin-off-fg); }
+.cq-admin-muted { color: var(--conversation-host-admin-muted-fg); }
+@media (max-width: 640px) { .cq-admin-table { display: block; overflow-x: auto; } }

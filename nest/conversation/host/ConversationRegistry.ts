@@ -7,12 +7,14 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { EntityManager, Repository } from 'typeorm';
 import type { CoreConfig, CycleResult, EngineEvent } from '../core/kits/nest';
 import { ConversationHost } from '../core/kits/nest';
+import { ConversationAnswerBindings } from '../api/ConversationAnswerBindings';
+import { sourceOfQuestionConversation } from '../api/questionKeys';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
 import { ConvConversationEntity } from '../entities/ConvConversationEntity';
@@ -62,6 +64,8 @@ export class ConversationRegistry {
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     private readonly moduleRef: ModuleRef,
     @Inject(CONVERSATION_OPTIONS) private readonly options: ConversationRuntimeOptions,
+    // The kinds bound by `ConversationApi.onAnswer`: a question of a gated kind always gets its gate (`gated`).
+    @Optional() private readonly bindings?: ConversationAnswerBindings,
   ) {}
 
   /** Indexes the conversation and its accounts in ONE transaction (insert or ignore). Throws `ConversationRegistryError`, writing nothing. */
@@ -86,7 +90,8 @@ export class ConversationRegistry {
    * Asks a question in an OPEN conversation: registers the accounts its recipients name (participant ids mapped to accounts by the module's
    * `participants` rule; a recipient that names no account is skipped) BEFORE `ConversationHost.submit`, so the erasure of any of them finds the
    * ticket. An inactive account refuses the whole question (`ConversationRegistryError`, nothing submitted). Apps ask through this, never through
-   * `submit` directly.
+   * `submit` directly. A question's conversation (`q:<source>:…`) whose kind is bound with a gate (`ConversationApi.onAnswer`) is always asked WITH that
+   * gate (`gated`): an in-process `ask` that leaves it out cannot have an answer accepted without the gate's `check` and `apply`.
    */
   async ask(conversationId: string, event: AskEvent, who: { retainUntil?: number | null } = {}): Promise<CycleResult> {
     const userIds = event.recipients.flatMap((participantId) => {
@@ -94,7 +99,21 @@ export class ConversationRegistry {
       return userId === null ? [] : [userId];
     });
     await this.register({ conversationId, userIds, retainUntil: who.retainUntil });
-    return this.moduleRef.get(ConversationHost, { strict: false }).submit(conversationId, [event]);
+    return this.moduleRef.get(ConversationHost, { strict: false }).submit(conversationId, [this.gated(conversationId, event)]);
+  }
+
+  /**
+   * The event with the gate of its kind's binding, for a question's conversation: the binding of the kind to the conversation's source (or to the
+   * question's, which the handlers then refuse: a mismatch never skips the gate); the binding's bound, whatever the event said. Other events unchanged.
+   */
+  private gated(conversationId: string, event: AskEvent): AskEvent {
+    const source = sourceOfQuestionConversation(conversationId);
+    if (source === null || this.bindings === undefined) return event;
+    const { kind } = event.question;
+    const binding = this.bindings.of(kind, source) ?? this.bindings.of(kind, event.question.source);
+    if (binding === null || binding.gate === null) return event;
+    if (event.gate === undefined) this.log.trace('conversation.registry', 'info', { code: 'GATE_ADDED' });
+    return { ...event, gate: { timeoutMs: binding.gateTimeoutMs } };
   }
 
   /** The accounts a registered conversation involves, ascending. */

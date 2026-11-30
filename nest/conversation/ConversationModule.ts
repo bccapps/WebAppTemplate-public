@@ -33,6 +33,12 @@ import { lazyHandlers } from './host/lazyHandlers';
 import { loadConversationCore, type LoadedCore } from './host/loadConversationCore';
 import { PressBindings } from './host/pressBindings';
 import { ConversationChannelsController } from './channels/ConversationChannelsController';
+import { CONVERSATION_ADMIN_ROUTES, ConversationAdminController, resolveAdminRoutes } from './admin/ConversationAdminController';
+import { ConversationAdminInterceptor } from './admin/ConversationAdminInterceptor';
+import { ConversationApi } from './api/ConversationApi';
+import { ConversationAnswerBindings } from './api/ConversationAnswerBindings';
+import { ConversationApiHandlers } from './api/ConversationApiHandlers';
+import { ConversationQuestionNotices } from './api/ConversationQuestionNotices';
 import { CONVERSATION_NOTIFY_EXPORTS, conversationNotifyControllers, conversationNotifyProviders } from './notify/notifyProviders';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegram/telegramProviders';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
@@ -43,6 +49,7 @@ import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/tick
 import {
   CONVERSATION_CORE,
   CONVERSATION_DIRECTORY,
+  CONVERSATION_HANDLERS_CLASS,
   CONVERSATION_LOG,
   CONVERSATION_OPTIONS,
   CONVERSATION_PARTICIPANT_ERASURE,
@@ -75,7 +82,22 @@ const SERVICES: Provider[] = [
   ConversationHealthContributor,
   // Found by `user` at account closure (`@AccountErasureParticipant()`): no import between the two modules.
   ConversationAccountErasure,
+  // The server API of an app's code (lot CX0): notices, questions and their answer bindings, account erasure.
+  ConversationAnswerBindings,
+  ConversationQuestionNotices,
+  ConversationApi,
 ];
+
+/** The kit's gate handlers class: the app's, else the module's own (`ConversationApiHandlers`, the questions of `ConversationApi`). */
+function handlersClassOf(options: ConversationModuleOptions): Type<HostHandlers> {
+  return options.handlers ?? (ConversationApiHandlers as Type<HostHandlers>);
+}
+
+/** The `admin` route family (opt-in): its resolved options and guard. */
+function adminProviders(options: ConversationModuleOptions): Provider[] {
+  const admin = resolveAdminRoutes(options.routes?.admin);
+  return admin === null ? [] : [{ provide: CONVERSATION_ADMIN_ROUTES, useValue: admin }, ConversationAdminInterceptor];
+}
 
 function port<T>(token: symbol, custom: Type<T> | undefined, fallback?: Type<T>): Provider[] {
   const impl = custom ?? fallback;
@@ -104,7 +126,12 @@ function humanSessionProviders(options: ConversationModuleOptions): Provider[] {
 
 /** The controllers of the route families that are on. */
 function routeControllers(options: ConversationModuleOptions): Type<unknown>[] {
-  return [...(options.routes?.tickets ? [ConversationTicketsController] : []), ...(options.routes?.channels ? [ConversationChannelsController] : []), ...conversationNotifyControllers(options)];
+  return [
+    ...(options.routes?.tickets ? [ConversationTicketsController] : []),
+    ...(options.routes?.channels ? [ConversationChannelsController] : []),
+    ...conversationNotifyControllers(options),
+    ...(resolveAdminRoutes(options.routes?.admin) === null ? [] : [ConversationAdminController]),
+  ];
 }
 
 /** Every provider of `forRoot(options)`: options, the five ports, the loaded core, the services. */
@@ -120,12 +147,17 @@ export function conversationProviders(options: ConversationModuleOptions): Provi
     ...port(CONVERSATION_PREFS, options.ports?.prefs),
     ...port(CONVERSATION_TARGET_RESOLVER, options.targets),
     ...port(CONVERSATION_PARTICIPANT_ERASURE, options.participantErasure),
+    // The module's gate handlers (the questions of `ConversationApi`): the kit's handlers when the app has none, injectable by an app class that delegates to them.
+    ConversationApiHandlers,
     ...(options.handlers ? [options.handlers] : []),
+    // The class itself (never an instance): the erasure hands an erased question's outcomes to its `onQuestionErased`, `ConversationApi` checks delegation.
+    { provide: CONVERSATION_HANDLERS_CLASS, useValue: handlersClassOf(options) },
     ...(options.ticketStore ? [options.ticketStore] : []),
     { provide: CONVERSATION_CORE, useFactory: (log: ConversationLog): Promise<LoadedCore> => loadConversationCore(log), inject: [CONVERSATION_LOG] },
     ...SERVICES,
     ...ticketProviders(options),
     ...humanSessionProviders(options),
+    ...adminProviders(options),
     // The Telegram connector, the link tables' services and the channel registry: always registered (their routes are the opt-in `routes.channels`).
     ...conversationTelegramProviders(options.telegram),
     // The notifier, the in-app box, the preferences, the Web Push subscriptions and the connectors of its own registry: always registered (their routes are the opt-in `routes.notify`).
@@ -135,7 +167,8 @@ export function conversationProviders(options: ConversationModuleOptions): Provi
 
 /** The kit's `handlers`: the app's (lazily resolved), plus the module's `consumeProof` when the tickets routes are on and the app has none. */
 function handlersOf(options: ConversationModuleOptions, moduleRef: ModuleRef): { handlers?: HostHandlers } {
-  const app = options.handlers === undefined ? undefined : lazyHandlers(options.handlers, () => moduleRef.get<HostHandlers>(options.handlers as Type<HostHandlers>, { strict: false }), options.handlerFields);
+  const type = handlersClassOf(options);
+  const app = lazyHandlers(type, () => moduleRef.get<HostHandlers>(type, { strict: false }), options.handlers === undefined ? undefined : options.handlerFields);
   const handlers = options.routes?.tickets ? withProofHandler(app, () => moduleRef.get(ConversationAnswerProofs, { strict: false })) : app;
   return handlers === undefined ? {} : { handlers };
 }
@@ -191,6 +224,9 @@ export class ConversationModule {
         ConversationRegistry,
         ConversationErasure,
         ConversationAlarms,
+        ConversationApi,
+        ConversationAnswerBindings,
+        ConversationApiHandlers,
         ...CONVERSATION_TELEGRAM_EXPORTS,
         ...CONVERSATION_NOTIFY_EXPORTS,
         ...(options.routes?.tickets ? [ConversationAnswerProofs] : []),

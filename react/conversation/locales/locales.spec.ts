@@ -45,6 +45,7 @@ describe('conversation front locales', () => {
     for (const file of sources(root)) for (const match of readFileSync(file, 'utf8').matchAll(/['"`](conversation\.[A-Za-z0-9_.]+[A-Za-z0-9_])['"`]/g)) used.add(match[1]);
     used.delete('conversation.tickets'); // the live topic of the question modal (a stream name, not a label)
     used.delete('conversation.notices'); // the live topic of the notice box (a stream name, not a label)
+    used.delete('conversation.question'); // the notice type of a question's box entry (a type, not a label)
     expect([...used].filter((key) => !en[key])).toEqual([]);
   });
 });

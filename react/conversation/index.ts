@@ -11,7 +11,8 @@
 
 export { ConversationCoreUnavailableError, conversationCoreLoader, createLazyLoader } from './loadConversationCore';
 export type { LazyLoader } from './loadConversationCore';
-export { plugin } from './plugin';
+export { createConversationPlugin, plugin } from './plugin';
+export type { ConversationPluginOptions } from './plugin';
 
 // Questions (tickets routes): types, API, step-up flow, hooks, components.
 export * from './types/conversationTypes';
@@ -40,3 +41,6 @@ export type { ConversationTelegramLinksProps } from './components/ConversationTe
 
 // Notifications (notify routes): preferences, Web Push, the in-app box, the service worker's handlers.
 export * from './notify';
+
+// Host, browser prompt, inbox badge and the administrators' channel panel (lot CX0).
+export * from './host';

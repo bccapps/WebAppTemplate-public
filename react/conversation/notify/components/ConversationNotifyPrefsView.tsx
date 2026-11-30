@@ -27,6 +27,8 @@ export interface ConversationNotifyPrefsViewProps {
   surface?: string;
   /** Time zone names offered while typing (`Intl.supportedValuesOf('timeZone')`); absent: a free field the server checks. */
   timeZones?: readonly string[];
+  /** CX0: offer the in-app display choice (toast or browser notification); off by default (an app without `ConversationHost` would not apply it). */
+  displayChoice?: boolean;
   onSave: (patch: NotifyPrefsPatch) => void;
   onToggleChannel: (channel: NotifyChannelName, enabled: boolean) => void;
 }
@@ -36,7 +38,7 @@ export interface ConversationNotifyPrefsViewProps {
  * the app serves (an administrator's switch-off and « not linked yet » shown under the name). Approvals and security notices are never silenced: the screen says so.
  * Required fields are marked and checked on submit; while saving the fields are blocked. Pure but for its form state (`ConversationNotifyPrefs` wraps it).
  */
-export function ConversationNotifyPrefsView({ prefs, loading, busy, error, surface, timeZones, onSave, onToggleChannel }: ConversationNotifyPrefsViewProps) {
+export function ConversationNotifyPrefsView({ prefs, loading, busy, error, surface, timeZones, displayChoice, onSave, onToggleChannel }: ConversationNotifyPrefsViewProps) {
   const [invalid, setInvalid] = useState<'quietHours' | 'timezone' | null>(null);
   const className = `cq-notify cq-notify--${surface === 'quest' ? 'quest' : 'web'}`;
   if (loading && !prefs) {
@@ -61,7 +63,7 @@ export function ConversationNotifyPrefsView({ prefs, loading, busy, error, surfa
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const result = prefsPatchOf({ start: String(data.get('start') ?? ''), end: String(data.get('end') ?? ''), timezone: String(data.get('timezone') ?? ''), criticalBypass: data.get('criticalBypass') === 'on' });
+    const result = prefsPatchOf({ start: String(data.get('start') ?? ''), end: String(data.get('end') ?? ''), timezone: String(data.get('timezone') ?? ''), criticalBypass: data.get('criticalBypass') === 'on', inappDisplay: String(data.get('inappDisplay') ?? '') });
     setInvalid(result.ok ? null : result.field);
     if (result.ok) onSave(result.patch);
   };
@@ -114,6 +116,17 @@ export function ConversationNotifyPrefsView({ prefs, loading, busy, error, surfa
             <CqLabel id="conversation.notify.prefs.criticalBypass" />
           </span>
         </label>
+        {displayChoice ? (
+          <label className="cq-notify-label">
+            <span>
+              <CqLabel id="conversation.notify.prefs.display.label" />
+            </span>
+            <select className="cq-notify-input" name="inappDisplay" defaultValue={defaults.inappDisplay}>
+              <option value="toast">{cqLabel('conversation.notify.prefs.display.toast')}</option>
+              <option value="browser">{cqLabel('conversation.notify.prefs.display.browser')}</option>
+            </select>
+          </label>
+        ) : null}
         <div className="cq-notify-row">
           <button type="submit" className="cq-action cq-action--primary" disabled={busy}>
             <CqLabel id={busy ? 'conversation.notify.prefs.saving' : 'conversation.notify.prefs.save'} />

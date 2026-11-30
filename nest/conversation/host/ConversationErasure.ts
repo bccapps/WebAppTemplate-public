@@ -7,15 +7,24 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, type Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { EntityManager, Repository } from 'typeorm';
-import { ConversationHost, VccConversationSnapshotEntity, VccTicketEntity, type EngineEvent, type Ticket } from '../core/kits/nest';
+import { ConversationHost, VccConversationSnapshotEntity, VccTicketEntity, type EngineEvent, type Ticket, type TicketOutcome } from '../core/kits/nest';
+import { sourceOfQuestionConversation } from '../api/questionKeys';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
 import { ConvConversationEntity } from '../entities/ConvConversationEntity';
-import { CONVERSATION_LOG, CONVERSATION_OPTIONS, CONVERSATION_PARTICIPANT_ERASURE, type ConversationLog, type ConversationParticipantErasure } from '../ports';
+import {
+  CONVERSATION_HANDLERS_CLASS,
+  CONVERSATION_LOG,
+  CONVERSATION_OPTIONS,
+  CONVERSATION_PARTICIPANT_ERASURE,
+  type ConversationLog,
+  type ConversationParticipantErasure,
+  type ConversationQuestionErasureHook,
+} from '../ports';
 import { ConversationAlarms } from './ConversationAlarms';
 
 /** What one erasure did, in rows (never a value). */
@@ -52,6 +61,36 @@ function noOtherAccount(manager: EntityManager, table: string): string {
   return `NOT EXISTS (${other})`;
 }
 
+/** The reason of the `cancelled` outcome an erasure hands over for a question that was still open (the `interaction` module's own). */
+export const ERASED_QUESTION_REASON = 'user_deleted';
+
+function parseTicketBody(body: string): Ticket | null {
+  try {
+    const ticket = JSON.parse(body) as Ticket;
+    return ticket && typeof ticket === 'object' && typeof ticket.id === 'string' && ticket.question && typeof ticket.question === 'object' ? ticket : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What the tickets of a question's conversation still owe the app when the erasure deletes it: a `cancelled` outcome for each OPEN ticket (its only account is
+ * gone, reason `ERASED_QUESTION_REASON`), and the outcome of a CLOSED ticket the core has not handed over yet (`dispatch.state` `pending`). Unreadable bodies
+ * and closed tickets already handed over (or given up) owe nothing.
+ */
+export function outcomesOwedOnErasure(bodies: readonly string[], now: number): TicketOutcome[] {
+  return bodies.flatMap((body): TicketOutcome[] => {
+    const ticket = parseTicketBody(body);
+    if (ticket === null) return [];
+    const { kind, source, correlationId } = ticket.question;
+    const base = { ticketId: ticket.id, kind, source, correlationId };
+    if (ticket.status === 'open') return [{ ...base, closure: 'cancelled', at: now }];
+    if (ticket.dispatch?.state !== 'pending') return [];
+    if (ticket.status === 'answered') return ticket.answer ? [{ ...base, closure: 'answered', answer: ticket.answer, at: ticket.answer.at }] : [];
+    return [{ ...base, closure: ticket.status, at: ticket.status === 'expired' ? ticket.expiresAt : now }];
+  });
+}
+
 function openTicketsOf(rows: VccTicketEntity[], participantId: string): string[] {
   return rows.flatMap((row) => {
     try {
@@ -80,6 +119,10 @@ function openTicketsOf(rows: VccTicketEntity[], participantId: string): string[]
  *
  * It runs until no link of the account remains, however many conversations that is; what is left (a conversation that could not be processed) is
  * a `violation` `ERASURE_INCOMPLETE`, a warning in the log and a degraded health state, never a silent stop.
+ *
+ * A QUESTION's conversation (`q:<source>:…`) deleted whole still owes its app an outcome: when the kit's handlers class defines `onQuestionErased`
+ * (`ConversationQuestionErasureHook`; the module's `ConversationApiHandlers` does), the gate's transaction reads what its tickets owe (an open ticket:
+ * `cancelled`, reason `user_deleted`; a closed one not handed over yet: its outcome) and the hook gets them once the deletion is done, outside it.
  */
 @Injectable()
 export class ConversationErasure {
@@ -94,6 +137,8 @@ export class ConversationErasure {
     private readonly moduleRef: ModuleRef,
     @Inject(CONVERSATION_PARTICIPANT_ERASURE) private readonly hook: ConversationParticipantErasure | null,
     private readonly alarms: ConversationAlarms,
+    // The kit's handlers class (the app's, else `ConversationApiHandlers`): resolved only to hand over what an erased question owed (`onQuestionErased`).
+    @Optional() @Inject(CONVERSATION_HANDLERS_CLASS) private readonly handlersClass?: Type<unknown> | null,
   ) {}
 
   /** Erases `userId` from every registered conversation (inside `manager`'s transaction when given). Traces `conversation.erasure`. */
@@ -139,16 +184,41 @@ export class ConversationErasure {
     return rows.map((row) => row.conversationId);
   }
 
-  /** One conversation: deleted whole when this account is its only one, otherwise the person leaves it (revoked, hook, link removed). */
+  /**
+   * One conversation: deleted whole when this account is its only one, otherwise the person leaves it (revoked, hook, link removed). What a deleted
+   * question owed its app is handed over after the deletion (never inside its transaction: the app's handler may write through its own connection).
+   */
   private async eraseConversation(manager: EntityManager, userId: number, id: string, counts: ErasureCounts): Promise<void> {
-    if (await this.atomic(manager, (inner) => this.deleteIfSole(inner, userId, id, counts))) return;
-    counts.shared += 1;
-    await this.releaseShared(manager, userId, id, counts);
-    // Own link out, and the conversation with it when that was the last account (a concurrent erasure of the other account saw this one still there).
-    await this.atomic(manager, async (inner) => {
-      counts.links += (await inner.getRepository(ConvConversationAccountEntity).delete({ conversationId: id, userId })).affected ?? 0;
-      await this.deleteIfSole(inner, userId, id, counts);
-    });
+    const owed: TicketOutcome[] = [];
+    if (!(await this.atomic(manager, (inner) => this.deleteIfSole(inner, userId, id, counts, owed)))) {
+      counts.shared += 1;
+      await this.releaseShared(manager, userId, id, counts);
+      // Own link out, and the conversation with it when that was the last account (a concurrent erasure of the other account saw this one still there).
+      await this.atomic(manager, async (inner) => {
+        counts.links += (await inner.getRepository(ConvConversationAccountEntity).delete({ conversationId: id, userId })).affected ?? 0;
+        await this.deleteIfSole(inner, userId, id, counts, owed);
+      });
+    }
+    await this.handOver(id, owed);
+  }
+
+  /** The installed handlers class defines `onQuestionErased` (a prototype method: read without building the instance). */
+  private hasQuestionHook(): boolean {
+    const prototype = this.handlersClass?.prototype as Partial<ConversationQuestionErasureHook> | undefined;
+    return typeof prototype?.onQuestionErased === 'function';
+  }
+
+  /** Hands what a deleted question's tickets owed to the handlers' `onQuestionErased`, once; a failure is a violation, never retried (the tickets are gone). */
+  private async handOver(id: string, owed: readonly TicketOutcome[]): Promise<void> {
+    if (owed.length === 0 || !this.handlersClass) return;
+    try {
+      const handlers = this.moduleRef.get<Partial<ConversationQuestionErasureHook>>(this.handlersClass, { strict: false });
+      await handlers.onQuestionErased?.(id, owed);
+      this.log.trace('conversation.erasure.question', 'ok', { outcomes: owed.length });
+    } catch {
+      this.logger.warn('an erased question\'s outcome was not handed over (QUESTION_HANDOVER_FAILED)');
+      this.log.trace('conversation.erasure.question', 'violation', { code: 'QUESTION_HANDOVER_FAILED', outcomes: owed.length });
+    }
   }
 
   /** `work` in one transaction: the caller's when `manager` is inside one, a new one otherwise. */
@@ -158,11 +228,18 @@ export class ConversationErasure {
 
   /**
    * The gate, then the content. True when this account was the only one: the conversation's tickets, snapshot and this account's link are then
-   * deleted without any further condition (the gate already decided, in the same transaction).
+   * deleted without any further condition (the gate already decided, in the same transaction). A question's tickets are read first, in the same
+   * transaction, for what they owe the app (`owed`, handed over once the transaction is done).
    */
-  private async deleteIfSole(manager: EntityManager, userId: number, id: string, counts: ErasureCounts): Promise<boolean> {
+  private async deleteIfSole(manager: EntityManager, userId: number, id: string, counts: ErasureCounts, owed: TicketOutcome[]): Promise<boolean> {
     if (!(await this.holdsAlone(manager, userId, id))) return false;
-    if (this.options.kitTickets) counts.tickets += (await manager.getRepository(VccTicketEntity).delete({ conversationId: id })).affected ?? 0;
+    if (this.options.kitTickets) {
+      const tickets = manager.getRepository(VccTicketEntity);
+      if (sourceOfQuestionConversation(id) !== null && this.hasQuestionHook()) {
+        owed.push(...outcomesOwedOnErasure((await tickets.find({ where: { conversationId: id }, take: REVOKE_TICKETS_MAX })).map((row) => row.body), Date.now()));
+      }
+      counts.tickets += (await tickets.delete({ conversationId: id })).affected ?? 0;
+    }
     await manager.getRepository(VccConversationSnapshotEntity).delete({ conversationId: id });
     counts.links += (await manager.getRepository(ConvConversationAccountEntity).delete({ conversationId: id, userId })).affected ?? 0;
     counts.conversations += 1;

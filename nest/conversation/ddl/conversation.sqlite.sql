@@ -22,7 +22,7 @@ CREATE TABLE "conv_notify_target" ("user_id" integer NOT NULL, "channel" varchar
 
 CREATE TABLE "conv_user_channel" ("user_id" integer NOT NULL, "channel" varchar(32) NOT NULL, "enabled" integer NOT NULL DEFAULT (0), "admin_disabled" integer NOT NULL DEFAULT (0), "position" integer NOT NULL DEFAULT (0), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, PRIMARY KEY ("user_id", "channel"));
 
-CREATE TABLE "conv_user_pref" ("user_id" integer PRIMARY KEY NOT NULL, "quiet_start" varchar(5), "quiet_end" varchar(5), "timezone" varchar(64) NOT NULL DEFAULT ('UTC'), "critical_bypass" integer NOT NULL DEFAULT (1), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL);
+CREATE TABLE "conv_user_pref" ("user_id" integer PRIMARY KEY NOT NULL, "quiet_start" varchar(5), "quiet_end" varchar(5), "timezone" varchar(64) NOT NULL DEFAULT ('UTC'), "critical_bypass" integer NOT NULL DEFAULT (1), "routing" text, "inapp_display" varchar(16), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL);
 
 CREATE TABLE "conv_webpush_subscription" ("id" varchar(36) PRIMARY KEY NOT NULL, "user_id" integer NOT NULL, "endpoint" varchar(2048) NOT NULL, "p256dh" varchar(128) NOT NULL, "auth" varchar(64) NOT NULL, "user_agent" varchar(256), "created_at" bigint NOT NULL, "last_used_at" bigint);
 

@@ -81,8 +81,11 @@ describe('notification screens model', () => {
     expect(prefsPatchOf({ start: '', end: '07:00', timezone: 'UTC', criticalBypass: true })).toEqual({ ok: false, field: 'quietHours' });
     expect(prefsPatchOf({ start: '25:00', end: '07:00', timezone: 'UTC', criticalBypass: true })).toEqual({ ok: false, field: 'quietHours' });
     expect(prefsPatchOf({ start: '', end: '', timezone: '  ', criticalBypass: true })).toEqual({ ok: false, field: 'timezone' });
-    const prefs: ConversationNotifyPrefsDto = { quietHours: { start: '22:00', end: '07:00' }, timezone: 'UTC', criticalBypass: false, channels: [] };
-    expect(formDefaultsOf(prefs)).toEqual({ start: '22:00', end: '07:00', timezone: 'UTC', criticalBypass: false });
+    const prefs: ConversationNotifyPrefsDto = { quietHours: { start: '22:00', end: '07:00' }, timezone: 'UTC', criticalBypass: false, routing: null, inappDisplay: 'browser', channels: [] };
+    expect(formDefaultsOf(prefs)).toEqual({ start: '22:00', end: '07:00', timezone: 'UTC', criticalBypass: false, inappDisplay: 'browser' });
+    // CX0: the in-app display joins the patch when the form gives a known one, never an unknown value
+    expect(prefsPatchOf({ start: '', end: '', timezone: 'UTC', criticalBypass: true, inappDisplay: 'browser' })).toEqual({ ok: true, patch: { quietHours: null, timezone: 'UTC', criticalBypass: true, inappDisplay: 'browser' } });
+    expect(prefsPatchOf({ start: '', end: '', timezone: 'UTC', criticalBypass: true, inappDisplay: 'popup' })).toEqual({ ok: true, patch: { quietHours: null, timezone: 'UTC', criticalBypass: true } });
     expect(formDefaultsOf({ ...prefs, quietHours: null })).toMatchObject({ start: '', end: '' });
   });
 });
@@ -98,7 +101,8 @@ describe('web push in the browser', () => {
   it('the route\'s body of a subscription, with a bounded user agent; null when the endpoint or a key is missing', () => {
     expect(subscriptionBodyOf({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } }, 'x'.repeat(400))).toEqual({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' }, userAgent: 'x'.repeat(256) });
     expect(subscriptionBodyOf({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } })).toEqual({ endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } });
-    for (const bad of [{}, { endpoint: '', keys: { p256dh: 'p', auth: 'a' } }, { endpoint: 'e', keys: { p256dh: 'p' } }, { endpoint: 'e', keys: null }]) expect(subscriptionBodyOf(bad)).toBeNull();
+    const malformed: Array<Parameters<typeof subscriptionBodyOf>[0]> = [{}, { endpoint: '', keys: { p256dh: 'p', auth: 'a' } }, { endpoint: 'e', keys: { p256dh: 'p' } }, { endpoint: 'e', keys: null }];
+    for (const bad of malformed) expect(subscriptionBodyOf(bad)).toBeNull();
   });
 
   it('support and state: unsupported without a service worker, push or notifications; denied once refused; the panel follows', () => {

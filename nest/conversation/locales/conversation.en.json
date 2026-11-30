@@ -10,5 +10,7 @@
   "conversation_deliveryRetentionDays": "Deliveries and card handles retention (days)",
   "conversation_deliveryRetentionDays_description": "Delivery rows (ids of the messages sent) and expired card handles older than this are deleted by the daily purge.",
   "conversation_deliveryLeaseSeconds": "Delivery reservation lease (s)",
-  "conversation_deliveryLeaseSeconds_description": "How long a worker holds the right to send one delivery before another may take it over. It must exceed the slowest send of a connector (worst case of one Telegram plan: 105 s, so 120 s at least; raise it for plans with several large attachments). Workers must keep their clocks in sync (NTP). A send whose result is uncertain (timeout, network error, 5xx) is retried only once this lease has run out, so the message is never sent twice."
+  "conversation_deliveryLeaseSeconds_description": "How long a worker holds the right to send one delivery before another may take it over. It must exceed the slowest send of a connector (worst case of one Telegram plan: 105 s, so 120 s at least; raise it for plans with several large attachments). Workers must keep their clocks in sync (NTP). A send whose result is uncertain (timeout, network error, 5xx) is retried only once this lease has run out, so the message is never sent twice.",
+  "conversation_questionPendingTitle": "A question awaits your answer",
+  "conversation_questionPendingBody": "Open the app to read it and answer."
 }
