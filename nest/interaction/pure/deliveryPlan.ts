@@ -10,8 +10,6 @@
 // The delivery plan of one notice for one user (04 §7 steps 3-5), pure: which external channels are used, which are
 // skipped and why. `inapp` is not part of it: it is always delivered (invariant 1).
 
-import { applyCoreRule } from '../conversation/coreRules';
-import { planDeliveryViaCore, type QuietWindow } from '../conversation/coreRuleAdapters';
 import type { InteractionCategory, InteractionPriority } from '../types/interactionTypes';
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -55,22 +53,16 @@ export interface PlanEntry {
   code: string | null;
 }
 
-/** The minute of the day (0-1439) of `now` in `timeZone`; null when `Intl` does not know the zone. */
-export function localMinuteOf(timeZone: string, now: Date): number | null {
-  let parts: Intl.DateTimeFormatPart[];
-  try {
-    parts = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
-  } catch {
-    return null;
-  }
-  return Number(parts.find((p) => p.type === 'hour')?.value ?? '0') * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
-}
-
 /** True when `now` falls in the quiet window, in `timeZone` (a night window such as 22:00-07:00 is allowed). */
 export function withinQuietHours(window: { start: string | null; end: string | null; timeZone: string }, now: Date): boolean {
   if (!window.start || !window.end || !HHMM.test(window.start) || !HHMM.test(window.end)) return false;
-  const minutes = localMinuteOf(window.timeZone, now);
-  if (minutes === null) return false;
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-GB', { timeZone: window.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  } catch {
+    return false;
+  }
+  const minutes = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') * 60 + Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
   const toMinutes = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
   const start = toMinutes(window.start);
   const end = toMinutes(window.end);
@@ -108,26 +100,8 @@ function availability(channel: PlanChannel, enabledKinds: readonly string[], exc
  * Steps 3-5 of 04 §7: every configured channel gets an entry (skipped ones with their code). Routing keeps the kinds of
  * `routing[category]` (null = all). `approval` / `security` are never silent: when routing keeps no ready channel but
  * the user has some, all the ready ones are used. Quiet hours then skip the external channels of an `info` notice.
- * Behind `interaction_coreRules` (off | shadow | on): the core's `util planDelivery` computes the same plan (`conversation/coreRules.ts`).
  */
 export function planDelivery(input: PlanInput): PlanEntry[] {
-  return applyCoreRule({
-    rule: 'planDelivery',
-    subject: input.category,
-    legacy: () => planDeliveryLegacy(input),
-    core: (util) => planDeliveryViaCore(util, input, quietWindowOf(input)),
-  });
-}
-
-/** The quiet window the plan applies (both bounds valid and the zone known), with the recipient's minute of the day; else none. */
-function quietWindowOf(input: PlanInput): QuietWindow | null {
-  const { quietHoursStart: start, quietHoursEnd: end, timezone } = input.prefs;
-  if (!start || !end || !HHMM.test(start) || !HHMM.test(end)) return null;
-  const minute = localMinuteOf(timezone, input.now);
-  return minute === null ? null : { start, end, minute };
-}
-
-function planDeliveryLegacy(input: PlanInput): PlanEntry[] {
   const excluded = input.excludeKinds ?? [];
   const channels = [...input.channels].sort(compareChannels);
   const route = input.prefs.routing?.[input.category] ?? null;

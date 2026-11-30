@@ -101,43 +101,11 @@ describe('without the `core` option (the seven apps that link the module, six of
   });
 });
 
-describe('the pure rules without the `core` option, whatever `interaction_coreRules` says', () => {
-  it('every wrapped rule answers on its own code, no error, and nothing of core/ is required (not even with the setting at `on`)', () => {
-    const forbidden = ['facade/cjs/index', 'facade/cjs/node', 'kits/nest/index', 'kits/nest/entities/index', 'kits/nest/core/schema', 'node/vx_conversation_core'];
-    for (const file of forbidden) jest.doMock(`../core/${file}`, () => { throw new Error(`the vendored core was required: ${file}`); });
-    try {
-      jest.isolateModules(() => {
-        /* eslint-disable @typescript-eslint/no-require-imports */
-        const { currentCoreRulesMode } = require('./coreRules') as typeof import('./coreRules');
-        const { planDelivery } = require('../pure/deliveryPlan') as typeof import('../pure/deliveryPlan');
-        const { answerableKinds, validateNotice, validateQuestion } = require('../pure/validation') as typeof import('../pure/validation');
-        const { safeText } = require('../pure/text') as typeof import('../pure/text');
-        const { backoffMs, chunkForTelegram } = require('../pure/telegramUpdate') as typeof import('../pure/telegramUpdate');
-        /* eslint-enable @typescript-eslint/no-require-imports */
-        expect(currentCoreRulesMode()).toBe('off');
-        const channel = { kind: 'telegram', enabled: true, adminDisabled: false, position: 0, ready: true, notReadyCode: null };
-        const prefs = { quietHoursStart: null, quietHoursEnd: null, timezone: 'UTC', criticalBypass: true, routing: null };
-        expect(planDelivery({ category: 'info', priority: 'normal', enabledKinds: ['telegram'], channels: [channel], prefs, now: new Date() })).toEqual([{ kind: 'telegram', send: true, code: null }]);
-        expect(answerableKinds(null, [{ kind: 'inapp', reply: true, proof: 'in_app' }], false)).toEqual(['inapp']);
-        expect(validateNotice({ type: 'a.b', source: 's', category: 'info', title: { raw: 'T' } }).title).toEqual({ raw: 'T' });
-        const now = new Date('2026-11-10T10:00:00Z');
-        const question = { kind: 'a.b', source: 's', correlationId: 'c', category: 'approval' as const, summary: { title: { raw: 'T' } }, actions: [{ id: 'a', label: { raw: 'A' }, style: 'primary' as const }, { id: 'b', label: { raw: 'B' }, style: 'danger' as const }], expiresAt: new Date(now.getTime() + 1000) };
-        expect(validateQuestion(question, { now, maxTtlSeconds: 60 }).kind).toBe('a.b');
-        expect(safeText('token sk-FAKEabcdefghijklmnopqrstuvwxyz0123', 100)).toBe('token [secret hidden]');
-        expect(backoffMs(2)).toBe(10_000);
-        expect(chunkForTelegram('x'.repeat(5000), 4000, 3)).toEqual(['x'.repeat(4000), 'x'.repeat(1000)]);
-      });
-    } finally {
-      for (const file of forbidden) jest.dontMock(`../core/${file}`);
-    }
-  });
-});
-
 describe('with the `core` option', () => {
-  it('adds two providers (INTERACTION_CORE and InteractionCoreRules) after the unchanged ones, and one export', () => {
+  it('adds one provider (INTERACTION_CORE) after the unchanged ones, and one export', () => {
     const providers = interactionProviders({ directory: Directory, core: {} });
     expect(providers.slice(0, BASELINE_PROVIDERS.length).map(identity)).toEqual(BASELINE_PROVIDERS);
-    expect(providers.slice(BASELINE_PROVIDERS.length).map(identity)).toEqual(['Symbol(INTERACTION_CORE):factory', 'InteractionCoreRules']);
+    expect(providers.slice(BASELINE_PROVIDERS.length).map(identity)).toEqual(['Symbol(INTERACTION_CORE):factory']);
     const module: DynamicModule = InteractionModule.forRoot({ directory: Directory, core: { dir: '/x' } });
     expect(module.exports).toEqual([...INTERACTION_EXPORTS, INTERACTION_CORE]);
     expect(module.imports).toHaveLength(2);

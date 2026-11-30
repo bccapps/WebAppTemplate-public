@@ -10,8 +10,6 @@
 // Texts carried by the module (invariant 10): only the summary the caller gives, cleaned of control characters, masked
 // (`maskKnownSecrets`) and cut. Pure.
 
-import { applyCoreRule } from '../conversation/coreRules';
-import { maskViaCore } from '../conversation/coreRuleAdapters';
 import { maskKnownSecrets } from '../utils/maskKnownSecrets';
 import type { InteractionText } from '../types/interactionTypes';
 
@@ -40,20 +38,9 @@ export function truncate(text: string, max: number): string {
   return `${chars.slice(0, Math.max(0, max - 1)).join('')}…`;
 }
 
-/** The core refuses a text over 1 MiB (UTF-8): such a text keeps the legacy masker (a UTF-16 unit is 3 bytes of UTF-8 at most). */
-function withinCoreMaskBound(text: string): boolean {
-  return text.length <= 262_144 || Buffer.byteLength(text) <= 1_048_576;
-}
-
-/** `maskKnownSecrets`, behind `interaction_coreRules` (off | shadow | on): the core's `util maskSecrets` masks the same shapes. */
-function maskSecrets(text: string): string {
-  if (!withinCoreMaskBound(text)) return maskKnownSecrets(text);
-  return applyCoreRule({ rule: 'maskSecrets', legacy: () => maskKnownSecrets(text), core: (util) => maskViaCore(util, text) });
-}
-
 /** Clean, mask, cut: what every text of the module goes through before it is stored or rendered. */
 export function safeText(text: string, max: number): string {
-  return truncate(maskSecrets(cleanText(text)), max);
+  return truncate(maskKnownSecrets(cleanText(text)), max);
 }
 
 /** `{name}` placeholders replaced by `params[name]` (a missing parameter stays visible). */

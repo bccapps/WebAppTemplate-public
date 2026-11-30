@@ -10,7 +10,6 @@
 import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
 import { ModuleConfigService } from '../../common/services/ModuleConfigService';
 import { INTERACTION_MODULE_ID, interactionConfigSchema, interactionDefault } from '../interactionConfigSchema';
-import type { CoreRulesMode } from '../conversation/coreRules';
 import { isBotToken } from '../pure/telegramUpdate';
 
 export type TelegramMode = 'off' | 'own' | 'operator' | 'both';
@@ -72,12 +71,6 @@ export class InteractionConfig implements OnApplicationBootstrap {
     const value = this.moduleConfig.getDecryptedSecretValue(INTERACTION_MODULE_ID, 'interaction_telegramOperatorBotToken');
     const token = typeof value === 'string' ? value.trim() : '';
     return isBotToken(token) ? token : null;
-  }
-
-  /** `interaction_coreRules`: `off` unless the value is exactly `shadow` or `on` (the core must also be loaded: `InteractionCoreRules`). */
-  coreRulesMode(): CoreRulesMode {
-    const value = this.raw('interaction_coreRules');
-    return value === 'shadow' || value === 'on' ? value : 'off';
   }
 
   providerTimeoutMs(): number {
