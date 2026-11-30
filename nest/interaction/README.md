@@ -54,9 +54,9 @@ transporte que le résumé fourni par l'app, caviardé (`maskKnownSecrets`) et t
 | `locales/interaction.{fr,en}.json` | Libellés de la configuration (`interaction_*`) et textes rendus par le serveur (`interaction.server.*`). |
 | `ddl/interaction.{postgres,sqlite}.sql` | DDL de référence des 14 tables (apps en `migrations` / `manual`). |
 | `core/` | **Copie vendue, jamais éditée à la main** de l'archive de release de vx-conversation-core (`facade/cjs`, `node` (WASM), `types`, `kits/nest`, `VERSION`, `MANIFEST.json`, `SHA256SUMS`) : voir « Cœur de conversation partagé ». |
-| `conversation/` | Ce que le module écrit autour du cœur : `loadConversationCore.ts` (chargement, vérification `CORE_API` et plage de schéma), `interactionCoreProviders.ts` (fournisseur `INTERACTION_CORE`, trace `interaction.core.loaded`), `interactionCoreEntities.ts` (`INTERACTION_CORE_ENTITIES`, opt-in). |
+| `conversation/` | Ce que le module écrit autour du cœur : `loadConversationCore.ts` (chargement, vérification `CORE_API` et plage de schéma), `interactionCoreProviders.ts` (fournisseurs `INTERACTION_CORE` et `InteractionCoreRules`, trace `interaction.core.loaded`), `interactionCoreEntities.ts` (`INTERACTION_CORE_ENTITIES`, opt-in) ; **lot H2a** : `coreRules.ts` (l'interrupteur `off | shadow | on` des règles pures, comparaison et trace `interaction.core.shadow`), `coreRuleAdapters.ts` (le côté cœur de chaque règle : requête `util` et retour à la forme du module), `InteractionCoreRules.ts` (installe le cœur chargé derrière les règles). |
 | `scripts/vendor-core.mjs` | Vend l'archive dans `core/` (vérifie, copie, ne transforme rien) ; `--check` pour la CI. |
-| `validation/checks.json` | Situations à valider par l'usage (`interaction.core.loaded`, groupe optionnel `core`). |
+| `validation/checks.json` | Situations à valider par l'usage (`interaction.core.loaded`, `interaction.core.shadow`, groupe optionnel `core`). |
 | `ddl/vcc.snapshot.{postgres,sqlite}.sql` | DDL de référence de `vcc_conversation_snapshot` seule (apps en `migrations` / `manual` qui activent `core`). |
 
 ## Dépendances
@@ -147,6 +147,66 @@ Table nouvelle, types portables (`varchar`, `text`, `integer`, `bigint` ; instan
 **Build de production.** `tsc` n'émet ni le `.wasm` ni les `.js` qui ont un `.d.ts` voisin : l'app copie `core/` dans `dist` après le build (AgentHub : le `postbuild` de
 `back/package.local.json` liste `interaction/core`, ignoré quand le module n'est pas lié, comme dans la variante bureau) ; le chargeur lit `core/` à côté des sources compilées,
 sinon la copie des sources (`process.cwd()/src/modules_shared/interaction/core`). Une app qui active `core` ajoute la même ligne à son build.
+
+**Règles pures sur le cœur (`interaction_coreRules`, lot H2a).** Sept règles de `pure/*` ont une contrepartie dans le `util` du cœur. Elles gardent leur nom, leur
+signature et leur export (sept apps les utilisent) et passent par `applyCoreRule` (`conversation/coreRules.ts`), qui lit **à chaque appel** le réglage
+`interaction_coreRules` (select, défaut `off`) :
+
+| État | Ce qui est rendu | Ce qui est calculé en plus |
+|---|---|---|
+| `off` | l'ancien code, seul | rien |
+| `shadow` | l'ancienne réponse (ou son refus, relancé tel quel) | la réponse du cœur, comparée ; un écart est tracé `interaction.core.shadow`, jamais une exception : un cœur qui échoue ne change rien à la réponse |
+| `on` | la réponse du cœur ; un refus de validation est relancé en `InteractionError` du module | rien ; si le cœur refuse la requête (borne de son contrat) ou échoue, **l'ancienne réponse** est rendue et l'écart tracé `violation` |
+
+**Sans l'option `core` (les six autres apps), le réglage est sans effet** : `InteractionCoreRules` n'est fourni qu'avec l'option, rien n'est installé, `currentCoreRulesMode()`
+vaut `off` quoi que dise la configuration (même `on` posé dans l'écran d'administration), aucun fichier de `core/` n'est lu et aucune erreur n'est levée (`conversation/coreOptIn.spec.ts`,
+`conversation/InteractionCoreRules.spec.ts`). Le fichier `coreRules.ts` n'importe du cœur que des types : les règles pures le chargent sans charger le WASM. Une règle appelée depuis
+une autre (une validation appelle le masqueur) reste sur son ancien code : une trace par appel de règle, pas par texte masqué.
+
+| Règle du module (`pure/`) | Fonction du cœur | Comment |
+|---|---|---|
+| `planDelivery` (`deliveryPlan.ts`) | `util planDelivery` | l'hôte résout la minute du jour du destinataire (`localMinuteOf`, extrait de `withinQuietHours` sans changer sa réponse) : fenêtre sans effet si une borne n'est pas `HH:MM` ou si le fuseau est inconnu, comme avant ; routage `null` = tous les canaux ; pas de `quota` (les plafonds horaires restent à `InteractionDeliveryService.overCap`) |
+| `answerableKinds` (`validation.ts`) | `util answerableKinds` | `in_app` → `inApp` ; une liste vide du cœur redevient `['inapp']` (règle du module : le canal dans l'app répond toujours) |
+| `validateNotice`, `validateQuestion` (`validation.ts`) | `util validateNotice`, `util validateQuestion` | `type` ↔ `noticeType`, `Date` ↔ ms, champs absents ↔ `null` ; un refus du cœur (`INVALID_REQUEST`, avec le pointeur JSON du champ fautif) devient `InteractionError('INVALID_NOTICE' \| 'INVALID_QUESTION', { field })` avec le nom de champ du module |
+| masquage de `safeText` (`text.ts` : donc `sanitizeText`, `renderText`, les textes des validations) | `util maskSecrets` | `maskKnownSecrets` reste exporté et inchangé (fleetforge-gateway l'appelle) ; un texte de plus d'1 Mio (borne du cœur) garde le masqueur TS |
+| `backoffMs` (`telegramUpdate.ts`) | `util planRetry` (`transient`, jamais abandonné) | même échelle 5 s × 2^(n-1), 15 min au plus ; un nombre d'échecs non entier garde l'ancien code |
+| `chunkForTelegram` (`telegramUpdate.ts`) | `util project` d'un message `plain` sur un profil en ligne (`maxLen` = `max`, `maxChunks`) | `max` < 32 (borne du cœur) garde l'ancien code |
+
+**Non enveloppées**, faute de fonction équivalente exposée par le cœur : `cleanText`, `truncate`, `fillParams`, `sanitizeRelativeUrl` (la validation de lien est faite *dans*
+`validateNotice` / `validateQuestion`), `normalizeRecipients` (l'hôte normalise ses destinataires, `util` n'en a pas), `bringsFreshProof` et `compareChannels` / `withinQuietHours` /
+`quietHoursHoldBack` (internes au plan et à `answerableKinds`), `classifyTelegramStatus` (le cœur ne classe pas les statuts d'un canal : le connecteur rend `code` + `failure`, lot H3b),
+`pressOf` / `startCommandOf` / `messageOf` / `updateIdOf` / `botIdOf` / `isBotToken` (lecture des mises à jour Telegram : connecteur N1, lot H3b), les codes, corps de route et hôtes Web Push.
+
+**Écarts constatés** (corpus de conformité du cœur et suites du module ; chacun nommé dans `pure/coreParity.spec.ts` ou `conversation/coreRuleAdapters.spec.ts`, qui échouent si un écart nouveau
+apparaît **ou si un écart listé disparaît**) :
+
+| Écart | Cause | Traitement |
+|---|---|---|
+| Un lien avec `?requête` ou `#fragment` est **refusé** par le cœur (`/notice/url`), accepté par le module | le cœur n'accepte qu'un chemin sans requête (aucun `?token=` dans un lien) ; plus strict | tracé `core_refused` (`violation`) en `shadow`, refusé `INVALID_NOTICE:url` / `INVALID_QUESTION:summary.url` en `on`. **À vérifier par app avant `on`** : AgentHub n'en pose pas (`/agents/<id>`) |
+| Une question `freshProof` dont `answerableFrom` ne contient pas `inapp` est refusée par le cœur, acceptée par le module (qui retombe sur `inapp`) | règle du cœur (seule l'app apporte la preuve) | `core_refused` en `shadow`, `INVALID_QUESTION:answerableFrom` en `on`. AgentHub ne fixe jamais `answerableFrom` |
+| Un texte `{ raw, key }` (les deux champs) est accepté par le module (`raw` gagne), refusé par le cœur | contrat du cœur : une seule variante | idem ; le type TypeScript l'interdit |
+| Une valeur hors énumération (`category`, `priority`, `style`) est refusée par le cœur au pointeur de l'objet englobant : champ `notice` / `question` au lieu de `category` / `actions` | message de décodage du cœur | même refus, même code : tracé `refusal_field` (`info`) ; la spec `pure.spec.ts` attend `INVALID_NOTICE:notice` en `on` |
+| Ordre des canaux d'une sorte qui n'est pas intégrée : `_` contre un chiffre à la même place (`a_b` avant `a1` pour le module, après pour le cœur) | `localeCompare` (dépend de la langue) contre l'ordre des octets du cœur ; les sortes sont `^[a-z][a-z0-9_]{1,15}$` | `result_differs` (`violation`) si une app a deux telles sortes. `agenthub_msg` est seul de sa forme ; la correction éventuelle est dans le module (ordre par octets), décision à part |
+| `chunkForTelegram` : le cœur **replie** les suites de lignes vides, coupe une longue ligne à une espace de sa seconde moitié (le module : en plein mot), retire les caractères de contrôle et masque les secrets | projection du cœur | mise en page seule (mêmes mots) : `chunk_layout` (`info`) ; un mot de plus ou de moins, un secret masqué par un seul : `result_differs`. Les textes qui arrivent ici ont déjà passé `safeText` |
+| Plan de livraison : une fenêtre calme mal formée, un code d'état mal formé, une minute hors du jour sont **refusés** par le cœur ; le module les ignore | contrat du cœur | l'adaptateur fait déjà ce que le module faisait pour la fenêtre (aucune fenêtre) ; un `notReadyCode` mal formé : `core_refused`, `on` garde l'ancienne réponse |
+| Le module n'a, dans `planDelivery`, ni les plafonds horaires (`quota` du cœur), ni d'abandon dans `backoffMs` (`giveUp` de `planRetry`) | les plafonds sont comptés par `InteractionDeliveryService`, `DISPATCH_MAX_ATTEMPTS` est celui du service des billets (H2b) | hors périmètre H2a |
+| `renderText` : la projection du cœur replie aussi les suites de lignes vides d'un corps (`notice-multiline`) | projection | `renderText` n'est pas enveloppée (seul son masquage l'est) : écart sans effet |
+
+`maskKnownSecrets` contre `util maskSecrets` (DP-11) : **aucun écart** sur les formes de secret, les cas limites du bloc de clé privée, le texte pointé ordinaire et les suites hostiles
+(`utils/maskKnownSecrets.coreParity.spec.ts`). Le même fichier épingle ce que fleetforge-gateway attend (`LaunchSummaryBuilder.completeSummary` refuse un texte que `maskKnownSecrets` change :
+un texte de résumé ordinaire revient identique, un secret est changé).
+
+**Trace** : `interaction.core.shadow` (`validation/checks.json`, groupe optionnel `core`, sévérité `high`) ; `ok` = même réponse ; `violation` : `diff` ∈ `result_differs` (avec `at`, le chemin pointé du
+premier écart, noms de clés fixes seulement), `core_refused`, `core_failed`, `legacy_refused`, `refusal_differs` ; `info` : `refusal_field`, `chunk_layout`. Champs : `rule`, `diff`, `at`, `subject`
+(un type de notice ou un genre de question, forme de code) ; jamais un texte, un identifiant de personne ni un secret. `mustNotHappen` : `interaction.core.shadow:violation`. Critère pour passer une
+règle en `on` : zéro `violation` sur le corpus et sur 14 jours d'usage réel.
+
+**Corpus.** `pure/coreParity.spec.ts` rejoue `corpus/delivery` (18 cas, 36 appels `planDelivery`, et les 4 appels de l'échelle de `planRetry` que `backoffMs` exprime) et `corpus/projection` (56 cas : masquage de chaque chaîne, titres et corps de notices
+et de questions, validation des notices et des questions, `answerableKinds`, découpe des cas de texte sur `signal` et `whatsapp`) par la règle seule et par la réponse du cœur. Le corpus n'est **pas**
+vendu avec la release : il est lu dans `VCC_CORPUS_DIR`, sinon dans `~/Dev/Apps/vx-conversation-core/corpus` ; absent, les rejeux sont ignorés (avertissement) et le reste de la spec tourne.
+Cas de `corpus/delivery` que le module n'exprime pas : les dix `plan-caps-*` (plafonds : service), `plan-quiet-no-minute` (la minute est dérivée de `now` et du fuseau), les cinq `plan-invalid-*` /
+`plan-null-refused` (refus du cœur seulement). Tous les autres cas de `corpus/projection` que les règles ne couvrent pas (cartes, pièces jointes, boutons, flux, billets clos : rendu du cœur, lots H4 à H6)
+ne sont pas rejoués.
 
 **Aucune route nouvelle** : la section « Endpoints exposés » est inchangée.
 
@@ -402,7 +462,7 @@ Telegram enregistré par deux utilisateurs avant ce lot) font échouer `synchron
 (20 / 40 / 300), `linkCodesPerUserHour` (10), `telegramMode` (`own`), `telegramOperatorBotToken` (secret, écriture seule),
 `telegramInbound` (`poll`), `telegramMaxUserBots` (50), `telegramStartRepliesPerHour` (20), `linkCodeTtlMinutes` (10),
 `emailCodeTtlHours` (24), `vapidPublicKey` / `vapidPrivateKey` (générées, la privée en écriture seule), `vapidSubject`,
-`deliveryRetentionDays` / `noticeRetentionDays` / `ticketRetentionDays` (30 / 30 / 90). Lues à chaque usage ; une valeur hors
+`deliveryRetentionDays` / `noticeRetentionDays` / `ticketRetentionDays` (30 / 30 / 90), `coreRules` (`off` ; `shadow`, `on` : règles pures sur le cœur, sans effet sans l'option `core`, voir « Règles pures sur le cœur »). Lues à chaque usage ; une valeur hors
 bornes reprend le défaut. Libellés : `locales/interaction.<lang>.json` (`interaction_<clé>` et `interaction_<clé>_description`).
 
 ## Points d'extension
@@ -433,7 +493,7 @@ bornes reprend le défaut. Libellés : `locales/interaction.<lang>.json` (`inter
   (spécification : `services/InteractionAccountErasure.spec.ts`).
 - **Services exportés** : `UserInteractionService`, `TelegramInboundRegistry`, `InteractionHooks`
   (`registerRenderHook((ctx) => RenderedMessage)`), `InteractionTicketCardStore`, `INTERACTION_SECRET_STORE`.
-- **Cœur de conversation** (option `core`) : jeton `INTERACTION_CORE` (`types/ports.ts`, injecté par les lots suivants : hôte, règles, billets), `loadConversationCore()`
+- **Cœur de conversation** (option `core`) : jeton `INTERACTION_CORE` (`types/ports.ts`, injecté par les lots suivants : hôte, billets ; `InteractionCoreRules` s'en sert pour les règles pures), `loadConversationCore()`
   et `ConversationCoreLoadError` (exportés par `index.ts`), `INTERACTION_CORE_ENTITIES` (import par chemin, voir « Cœur de conversation partagé »).
 - `routes: { user: false, admin: false }` : l'app sert ses propres façades (AgentHub, C2).
 
@@ -537,6 +597,10 @@ côté front). SQLite exige `better-sqlite3` (sinon ignoré) ; Postgres exige `I
   `conversation/loadConversationCore.spec.ts` (vrai WASM chargé, `CORE_API` et schéma lus ; `CORE_NOT_VENDORED`, `INCOMPATIBLE_CORE_API`, `WASM_LOAD_FAILED`, `SCHEMA_REFUSED` sur des dossiers factices),
   `conversation/interactionCoreProviders.spec.ts` (trace `ok` / `violation`, échec relancé), `conversation/coreOptIn.spec.ts` (sans `core` : entités, fournisseurs, exports et imports inchangés, `core/` jamais lu),
   `conversation/interactionCoreEntities.spec.ts` (types portables, DDL de référence égal à celui du kit et au schéma de `synchronize`).
+- Règles pures sur le cœur (H2a) : `conversation/coreRules.spec.ts` (les trois états, comparaison, trace sans valeur, replis, règle imbriquée), `conversation/coreRuleAdapters.spec.ts` (côté cœur de chaque règle sur le
+  vrai WASM, champs de refus, écarts plus stricts), `conversation/InteractionCoreRules.spec.ts` (installation, réglage lu à chaque appel, sans option : sans effet), `pure/pure.spec.ts` (les mêmes attentes **trois fois** :
+  rien d'installé, `shadow` sans écart tracé, `on`), `pure/coreParity.spec.ts` (corpus du cœur), `utils/maskKnownSecrets.coreParity.spec.ts` (DP-11, fleetforge-gateway),
+  `coreRules.sqlite.spec.ts` (conformité, durcissement, porte, revue, réouverture et plafonds, oubli, sur SQLite, en `shadow` sans `violation` puis en `on`).
 - Sans base : `pure/pure.spec.ts` (fonctions pures), `module.spec.ts` (plugin, locales, caviardage, garde réseau, client
   Telegram, clés dérivées, VAPID), `portableEntities.spec.ts` (types Postgres),
   `services/InteractionKeyService.spec.ts` (équivalence avec `CryptService` : un chiffré de `CryptService` s'ouvre avec la

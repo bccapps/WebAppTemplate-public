@@ -11,6 +11,7 @@ import type { Provider } from '@nestjs/common';
 import { vtrace } from '../../common/validation';
 import type { InteractionCoreOptions } from '../interactionOptions';
 import { INTERACTION_CORE } from '../types/ports';
+import { InteractionCoreRules } from './InteractionCoreRules';
 import { ConversationCoreLoadError, loadConversationCore, type LoadedConversationCore } from './loadConversationCore';
 
 /**
@@ -29,8 +30,11 @@ export async function startInteractionCore(options: InteractionCoreOptions, load
   }
 }
 
-/** The providers the `core` option adds: none without it (nothing is loaded), the loaded core as `INTERACTION_CORE` with it. */
+/**
+ * The providers the `core` option adds: none without it (nothing is loaded), with it the loaded core as `INTERACTION_CORE` and
+ * `InteractionCoreRules`, which puts it behind the pure rules (`interaction_coreRules`, default `off`).
+ */
 export function interactionCoreProviders(core: InteractionCoreOptions | null): Provider[] {
   if (!core) return [];
-  return [{ provide: INTERACTION_CORE, useFactory: (): Promise<LoadedConversationCore> => startInteractionCore(core) }];
+  return [{ provide: INTERACTION_CORE, useFactory: (): Promise<LoadedConversationCore> => startInteractionCore(core) }, InteractionCoreRules];
 }

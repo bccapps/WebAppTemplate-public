@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { configureValidationTrace } from '../../common/validation';
 import { INTERACTION_CORE } from '../types/ports';
+import { InteractionCoreRules } from './InteractionCoreRules';
 import { interactionCoreProviders, startInteractionCore } from './interactionCoreProviders';
 import { ConversationCoreLoadError, type LoadedConversationCore } from './loadConversationCore';
 
@@ -63,9 +64,10 @@ describe('interactionCoreProviders', () => {
     expect(interactionCoreProviders(null)).toEqual([]);
   });
 
-  it('adds one asynchronous provider for INTERACTION_CORE with it, and does not load before it is resolved', () => {
+  it('adds an asynchronous provider for INTERACTION_CORE and InteractionCoreRules with it, and does not load before it is resolved', () => {
     const providers = interactionCoreProviders({ dir: '/not-loaded-yet' });
-    expect(providers).toHaveLength(1);
+    expect(providers).toHaveLength(2);
+    expect(providers[1]).toBe(InteractionCoreRules);
     expect(providers[0]).toMatchObject({ provide: INTERACTION_CORE });
     expect(typeof (providers[0] as { useFactory: unknown }).useFactory).toBe('function');
     expect(traces()).toHaveLength(0);

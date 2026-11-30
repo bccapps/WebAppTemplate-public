@@ -10,6 +10,8 @@
 // Validation of what an app hands to the module (04 §4.2, §4.3). Pure; throws `InteractionError` with the field name
 // only (`INVALID_NOTICE` / `INVALID_QUESTION`, `details: { field }`). Every text comes back cleaned and masked.
 
+import { applyCoreRule } from '../conversation/coreRules';
+import { answerableKindsViaCore, validateNoticeViaCore, validateQuestionViaCore } from '../conversation/coreRuleAdapters';
 import { InteractionError } from '../errors/InteractionError';
 import {
   CHANNEL_KIND_PATTERN,
@@ -81,8 +83,22 @@ function optionalUrl(value: unknown, code: 'INVALID_NOTICE' | 'INVALID_QUESTION'
   return url;
 }
 
-/** `UserNotice` → `CleanNotice`, or `INVALID_NOTICE { field }`. */
+/** `UserNotice` → `CleanNotice`, or `INVALID_NOTICE { field }`. Behind `interaction_coreRules`: the core's `util validateNotice`. */
 export function validateNotice(notice: UserNotice): CleanNotice {
+  return applyCoreRule({
+    rule: 'validateNotice',
+    subject: () => safeLabel(NOTICE_TYPE_PATTERN, isRecord(notice) ? notice.type : undefined),
+    legacy: () => validateNoticeLegacy(notice),
+    core: (util) => validateNoticeViaCore(util, notice),
+  });
+}
+
+/** A code-shaped value for a trace (a notice type, a question kind), else none: never a content. */
+function safeLabel(pattern: RegExp, value: unknown): string | undefined {
+  return typeof value === 'string' && value.length <= 64 && pattern.test(value) ? value : undefined;
+}
+
+function validateNoticeLegacy(notice: UserNotice): CleanNotice {
   if (!isRecord(notice)) fail('INVALID_NOTICE', 'notice');
   if (typeof notice.type !== 'string' || notice.type.length > 64 || !NOTICE_TYPE_PATTERN.test(notice.type)) fail('INVALID_NOTICE', 'type');
   if (typeof notice.source !== 'string' || !SOURCE_PATTERN.test(notice.source)) fail('INVALID_NOTICE', 'source');
@@ -170,8 +186,20 @@ function cleanKinds(value: unknown): string[] | null {
   return [...kinds];
 }
 
-/** `InteractionQuestion` → `CleanQuestion`, or `INVALID_QUESTION { field }`. `expiresAt` must be in (now, now + maxTtl]. */
+/**
+ * `InteractionQuestion` → `CleanQuestion`, or `INVALID_QUESTION { field }`. `expiresAt` must be in (now, now + maxTtl]. Behind
+ * `interaction_coreRules`: the core's `util validateQuestion`.
+ */
 export function validateQuestion(question: InteractionQuestion, options: { now: Date; maxTtlSeconds: number }): CleanQuestion {
+  return applyCoreRule({
+    rule: 'validateQuestion',
+    subject: () => safeLabel(QUESTION_KIND_PATTERN, isRecord(question) ? question.kind : undefined),
+    legacy: () => validateQuestionLegacy(question, options),
+    core: (util) => validateQuestionViaCore(util, question, options),
+  });
+}
+
+function validateQuestionLegacy(question: InteractionQuestion, options: { now: Date; maxTtlSeconds: number }): CleanQuestion {
   if (!isRecord(question)) fail('INVALID_QUESTION', 'question');
   if (typeof question.kind !== 'string' || question.kind.length > 64 || !QUESTION_KIND_PATTERN.test(question.kind)) fail('INVALID_QUESTION', 'kind');
   if (typeof question.source !== 'string' || !SOURCE_PATTERN.test(question.source)) fail('INVALID_QUESTION', 'source');
@@ -212,6 +240,14 @@ export function bringsFreshProof(proof: InteractionProof | null | undefined): bo
  * (04 §21.4 revised by §22: `link` channels only lead into the app). Never empty: `inapp`.
  */
 export function answerableKinds(requested: string[] | null, channels: readonly AnswerChannel[], freshProof: boolean): string[] {
+  return applyCoreRule({
+    rule: 'answerableKinds',
+    legacy: () => answerableKindsLegacy(requested, channels, freshProof),
+    core: (util) => answerableKindsViaCore(util, requested, channels, freshProof),
+  });
+}
+
+function answerableKindsLegacy(requested: string[] | null, channels: readonly AnswerChannel[], freshProof: boolean): string[] {
   const reply = channels.filter((channel) => channel.reply);
   const allowed = new Set(reply.filter((channel) => !freshProof || bringsFreshProof(channel.proof)).map((channel) => channel.kind));
   const wanted = requested ?? reply.map((channel) => channel.kind);

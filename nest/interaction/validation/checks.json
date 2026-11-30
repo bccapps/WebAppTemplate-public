@@ -30,6 +30,47 @@
       "severity": "high",
       "since": "2026-11-30",
       "optionalGroup": "core"
+    },
+    {
+      "id": "interaction.core.shadow",
+      "module": "interaction",
+      "title": "The pure rules agree with the shared conversation core (shadow), before the core answers for them",
+      "description": "With the `core` option and `interaction_coreRules = shadow`, each pure rule of the module (delivery plan, notice and question validation, answerable kinds, secret masking, Telegram retry ladder and text cutting) returns its own answer and also asks the core's `util` the same question: `ok` = same answer, `violation` = a difference (`diff`: `result_differs` with the dotted path `at` of the first differing value, `core_refused` / `core_failed` when the core refuses or fails where the rule answers, `legacy_refused` the other way round, `refusal_differs` two refusals with another code), `info` = a difference that does not change the verdict or is expected by design (`refusal_field`: the same refusal pointing at another field, the core names the enclosing object of an out-of-range enumeration value; `chunk_layout`: a Telegram text laid out otherwise by the core: blank lines collapsed, a long line cut at a space, same words). In `on`, a request the core refuses or cannot answer keeps the rule's own answer and is traced `violation`. Zero violation over the corpus and over 14 days of real use is the condition to switch a rule to `on`. Only code-shaped values are traced (rule, diff code, path of fixed key names, a notice type or question kind), never a text, an id of a person or a secret.",
+      "scenario": "AgentHub (dev, then preprod) runs with `interaction_coreRules = shadow`: every notice, question, delivery plan, masked text, Telegram poll failure and long Telegram message of normal use is computed by both and compared.",
+      "expect": {
+        "traces": [
+          "interaction.core.shadow"
+        ],
+        "outcome": "ok"
+      },
+      "mustNotHappen": [
+        "interaction.core.shadow:violation"
+      ],
+      "fields": {
+        "rule": [
+          "planDelivery",
+          "answerableKinds",
+          "validateNotice",
+          "validateQuestion",
+          "maskSecrets",
+          "backoff",
+          "chunk"
+        ],
+        "diff": [
+          "result_differs",
+          "core_refused",
+          "core_failed",
+          "legacy_refused",
+          "refusal_differs",
+          "refusal_field",
+          "chunk_layout"
+        ],
+        "at": "string",
+        "subject": "string"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "optionalGroup": "core"
     }
   ]
 }

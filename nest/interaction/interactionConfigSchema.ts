@@ -90,6 +90,19 @@ const FIELDS: Field[] = [
   { key: 'interaction_deliveryRetentionDays', type: 'number', defaultValue: 30, group: 'reliability', validation: { min: 1, max: 3650 } },
   { key: 'interaction_noticeRetentionDays', type: 'number', defaultValue: 30, group: 'reliability', validation: { min: 1, max: 3650 } },
   { key: 'interaction_ticketRetentionDays', type: 'number', defaultValue: 90, group: 'reliability', validation: { min: 1, max: 3650 } },
+  // P6 lot H2a: the pure rules (delivery plan, validation, masking, retry ladder, cutting) answered by the shared conversation core.
+  // Read at every call. Needs the app's `core` option (otherwise nothing is loaded and the rules stay their own, whatever is set here).
+  {
+    key: 'interaction_coreRules',
+    type: 'select',
+    defaultValue: 'off',
+    group: 'general',
+    options: [
+      { value: 'off', label: 'interaction_coreRules_off' },
+      { value: 'shadow', label: 'interaction_coreRules_shadow' },
+      { value: 'on', label: 'interaction_coreRules_on' },
+    ],
+  },
 ];
 
 export const INTERACTION_MODULE_ID = 'interaction';

@@ -12,6 +12,9 @@
 // failed Bot API call, the cutting of a text. No I/O. Bot API facts: `callback_data` 1-64 bytes, `sendMessage` text
 // 1-4096 characters, user ids 52 bits at most, private chat id = user id.
 
+import { applyCoreRule } from '../conversation/coreRules';
+import { CORE_MIN_CHUNK_LEN, backoffViaCore, chunkDifference, chunkViaCore } from '../conversation/coreRuleAdapters';
+
 export const TELEGRAM_SEND_MAX_CHARS = 4000;
 const BACKOFF_BASE_MS = 5_000;
 const BACKOFF_MAX_MS = 15 * 60_000;
@@ -141,8 +144,16 @@ export function messageOf(update: unknown): TelegramMessage | null {
   };
 }
 
-/** The wait after `failures` failed polls in a row: 5 s, 10 s, 20 s… up to 15 minutes; never 0. */
+/**
+ * The wait after `failures` failed polls in a row: 5 s, 10 s, 20 s… up to 15 minutes; never 0. Behind `interaction_coreRules`:
+ * the core's `util planRetry` (same ladder) answers for a whole number of failures.
+ */
 export function backoffMs(failures: number): number {
+  if (!Number.isInteger(failures) || failures < 0) return backoffLegacy(failures);
+  return applyCoreRule({ rule: 'backoff', legacy: () => backoffLegacy(failures), core: (util) => backoffViaCore(util, failures) });
+}
+
+function backoffLegacy(failures: number): number {
   const exponent = Math.max(0, Math.min(failures, 20) - 1);
   return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** exponent);
 }
@@ -168,8 +179,23 @@ export function isBotToken(token: unknown): token is string {
   return typeof token === 'string' && /^\d{1,20}:[A-Za-z0-9_-]{1,200}$/.test(token);
 }
 
-/** Splits a text into `sendMessage` chunks (at a line break near the limit), 3 at most, the last one marked when cut. */
+/**
+ * Splits a text into `sendMessage` chunks (at a line break near the limit), 3 at most, the last one marked when cut. Behind
+ * `interaction_coreRules`: the core's projection of a plain text on a surface limited to `max` characters cuts it too; the LAYOUT
+ * differs by design (blank lines collapsed, long lines cut at a space: traced `info` in shadow), the words must not.
+ */
 export function chunkForTelegram(text: string, max = TELEGRAM_SEND_MAX_CHARS, maxChunks = 3): string[] {
+  if (!Number.isInteger(max) || !Number.isInteger(maxChunks) || max < CORE_MIN_CHUNK_LEN || maxChunks < 1) return chunkLegacy(text, max, maxChunks);
+  return applyCoreRule({
+    rule: 'chunk',
+    legacy: () => chunkLegacy(text, max, maxChunks),
+    core: (util) => chunkViaCore(util, text, max, maxChunks),
+    differ: chunkDifference,
+    benign: ['chunk_layout'],
+  });
+}
+
+function chunkLegacy(text: string, max: number, maxChunks: number): string[] {
   const chunks: string[] = [];
   let rest = text.trim();
   while (rest.length > 0 && chunks.length < maxChunks) {
