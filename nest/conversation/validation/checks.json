@@ -1,0 +1,192 @@
+{
+  "$schema": "../../common/validation/checks.schema.json",
+  "checks": [
+    {
+      "id": "conversation.core.loaded",
+      "module": "conversation",
+      "title": "Le cœur de conversation (WASM) est chargé au démarrage avec une CORE_API compatible",
+      "description": "loadConversationCore : initFromDirectory du dossier node/ vendu, puis contrôle de CORE_API ; un cœur d'une autre CORE_API (INCOMPATIBLE_CORE_API) ou un WASM illisible (WASM_LOAD_FAILED) fait refuser le démarrage de l'application. Trace ok avec la version, jamais le chemin ni la cause.",
+      "scenario": "L'application démarre (dev, preprod : première preuve du WASM dans l'image node:24).",
+      "expect": {
+        "traces": [
+          "conversation.core.loaded"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "version": "string",
+        "coreApi": "number",
+        "schema": "string",
+        "code": [
+          "INCOMPATIBLE_CORE_API",
+          "WASM_LOAD_FAILED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.core.loaded:violation"
+      ]
+    },
+    {
+      "id": "conversation.delivery.once",
+      "module": "conversation",
+      "title": "Une livraison (canal, instance, destinataire, clé) n'est envoyée qu'une fois",
+      "description": "ConversationDeliveryHost : réservation atomique avant l'envoi (index unique + UPDATE conditionnel du bail), refs envoyées inscrites seulement après sent, un échec certain libère la réservation, un échec incertain (délai dépassé, réseau, 5xx : le message a pu partir) la garde jusqu'à l'échéance du bail (KEPT_UNCERTAIN). Un envoi dont la réservation a été reprise entre-temps est signalé en violation (DUPLICATE_SENT).",
+      "scenario": "Le cœur demande la livraison d'un billet à un destinataire ; deux processus la demandent à la fois ; un envoi échoue puis est relancé.",
+      "expect": {
+        "traces": [
+          "conversation.delivery"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-11-30",
+      "fields": {
+        "channel": "string",
+        "deliveryKey": "id",
+        "edit": "boolean",
+        "status": "string",
+        "code": [
+          "IN_FLIGHT",
+          "ALREADY_DELIVERED",
+          "NO_TARGET",
+          "NOT_SENT",
+          "KEPT_UNCERTAIN",
+          "DUPLICATE_SENT",
+          "NO_PRESS_RULE"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.delivery:violation"
+      ]
+    },
+    {
+      "id": "conversation.kit.no-failure",
+      "module": "conversation",
+      "title": "Le noyau de l'hôte ne signale ni cœur empoisonné ni action sans gestionnaire ni échec d'action",
+      "description": "Relais du LogSink du kit : conv.kit.core_rebuilt devient conversation.poisoned, conv.kit.unhandled devient conversation.unhandled (violations) ; les autres échecs du kit (gestionnaire, écriture de billet, tick, tours) sont conversation.kit avec leur code ; les enregistrements du cœur sont conversation.log (info).",
+      "scenario": "Une conversation traite des entrées ; un gestionnaire de l'application échoue ; une action n'a pas de gestionnaire.",
+      "expect": {
+        "traces": [
+          "conversation.kit",
+          "conversation.log",
+          "conversation.poisoned",
+          "conversation.unhandled"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "conversationId": "id",
+        "code": [
+          "handler_failed",
+          "action_failed",
+          "ticket_write_failed",
+          "tick_failed",
+          "rounds_exceeded",
+          "lease_busy",
+          "clock_clamped"
+        ],
+        "tag": "string",
+        "level": [
+          "debug",
+          "info",
+          "warn",
+          "error"
+        ],
+        "action": "string"
+      },
+      "mustNotHappen": [
+        "conversation.poisoned",
+        "conversation.unhandled",
+        "conversation.kit:violation"
+      ]
+    },
+    {
+      "id": "conversation.connector.delivery",
+      "module": "conversation",
+      "title": "Le registre des connecteurs enregistre chaque livraison sans erreur d'hôte",
+      "description": "Traces du cadre des connecteurs (conv.connector.*, codes et identifiants seulement) relayées par le journal : delivered à chaque résultat, record_failed (violation) quand l'hôte n'a pas pu enregistrer un résultat.",
+      "scenario": "Un connecteur livre un message ; l'enregistrement de la livraison échoue.",
+      "expect": {
+        "traces": [
+          "conversation.connector"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "channel": "string",
+        "requestId": "number",
+        "status": "string",
+        "edit": "boolean",
+        "code": "string",
+        "tag": "string",
+        "level": [
+          "debug",
+          "info",
+          "warn",
+          "error"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.connector:violation"
+      ]
+    },
+    {
+      "id": "conversation.secret.fail-closed",
+      "module": "conversation",
+      "title": "Un secret illisible, d'un autre propriétaire ou sans magasin est refusé (échec fermé)",
+      "description": "ConversationSecrets : lecture par référence, d'un propriétaire exact (null = l'opérateur seulement, un nombre = cet utilisateur seulement) et d'un usage (kind) que le magasin vérifie ; aucun magasin, autre propriétaire, autre usage, référence inconnue, valeur vide ou magasin qui lève : ConversationSecretError avec un code seulement ; chaque refus est tracé en info (portée, usage et code, jamais la référence) : un refus est attendu, pas une violation.",
+      "scenario": "Un connecteur lit le jeton d'un bot dont la référence est périmée ou appartient à un autre utilisateur.",
+      "expect": {
+        "traces": [
+          "conversation.secret.refused"
+        ],
+        "outcome": "info"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "code": [
+          "SECRET_STORE_MISSING",
+          "NOT_FOUND",
+          "SECRET_UNREADABLE"
+        ],
+        "scope": [
+          "user",
+          "operator"
+        ],
+        "kind": [
+          "telegram.botToken",
+          "webpush.vapid",
+          "unknown"
+        ]
+      }
+    },
+    {
+      "id": "conversation.purge.rétention",
+      "module": "conversation",
+      "title": "La purge quotidienne supprime les conversations closes et les livraisons périmées",
+      "description": "ConversationTicketMaintenance.purge (une fois par jour pour toute la flotte) : conversations dont tous les billets sont clos, remise terminée et échéance antérieure à la rétention (suppression conditionnelle de l'instantané), lignes de livraison et poignées de cartes périmées.",
+      "scenario": "Le job quotidien passe sur un hub qui accumule des billets clos.",
+      "expect": {
+        "traces": [
+          "conversation.purge"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "low",
+      "since": "2026-11-30",
+      "fields": {
+        "conversations": "number",
+        "tickets": "number",
+        "deliveries": "number",
+        "handles": "number"
+      }
+    }
+  ]
+}

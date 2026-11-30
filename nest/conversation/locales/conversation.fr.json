@@ -1,0 +1,10 @@
+{
+  "conversation_moduleName": "Cœur de conversation",
+  "conversation_moduleDescription": "Hôte du cœur de conversation partagé : boutons signés, réservation des livraisons, rétention.",
+  "conversation_ticketRetentionDays": "Conservation des billets clos (jours)",
+  "conversation_ticketRetentionDays_description": "Les billets clos, et les conversations qui ne contiennent que des billets clos, plus anciens que cette valeur sont supprimées par la purge quotidienne.",
+  "conversation_deliveryRetentionDays": "Conservation des livraisons et poignées de cartes (jours)",
+  "conversation_deliveryRetentionDays_description": "Les lignes de livraison (identifiants des messages envoyés) et les poignées de cartes expirées plus anciennes que cette valeur sont supprimées par la purge quotidienne.",
+  "conversation_deliveryLeaseSeconds": "Durée de réservation d'une livraison (s)",
+  "conversation_deliveryLeaseSeconds_description": "Durée pendant laquelle un processus détient le droit d'envoyer une livraison avant qu'un autre puisse la reprendre. Elle doit dépasser l'envoi le plus long d'un connecteur (pire cas d'un plan Telegram : 105 s, donc 120 s au moins ; à relever pour des plans à plusieurs pièces jointes volumineuses). Les processus doivent garder leurs horloges synchronisées (NTP). Un envoi au résultat incertain (délai dépassé, erreur réseau, 5xx) n'est repris qu'à l'échéance de ce bail : le message ne part jamais deux fois."
+}

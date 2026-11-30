@@ -1,0 +1,4 @@
+{
+  "conversation.error.CORE_NOT_VENDORED": "The conversation core is not available in this build.",
+  "conversation.error.CORE_LOAD_FAILED": "The conversation core could not be loaded. Try again."
+}

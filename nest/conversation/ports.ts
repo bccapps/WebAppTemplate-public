@@ -1,0 +1,140 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import type { ChannelTarget, DeliveryCards } from './core/connectors/core/cjs';
+import type { DeliverRequest } from './core/kits/nest';
+import type { DeliveryPrefs } from './core/types';
+
+// Ports of the module: the module never imports the private `user` module nor an app's services; the app plugs these in through
+// `ConversationModule.forRoot({ directory, ports, targets })`. Each port is a class provided by the app (Nest injects its own dependencies).
+
+/** Mandatory, provided by the app (about 15 lines): who exists, who administers, which language, which verified address. */
+export interface ConversationDirectory {
+  isActive(userId: number): Promise<boolean>;
+  isAdmin(userId: number): Promise<boolean>;
+  /** The user's language (`fr`, `en`…), or null. */
+  localeOf?(userId: number): Promise<string | null>;
+  /** The user's verified e-mail address, or null. Personal data: never traced. */
+  verifiedEmailOf?(userId: number): Promise<string | null>;
+}
+
+/** Codes of a secret that cannot be read. `SECRET_STORE_MISSING`: the app gave no store (every read fails closed). */
+export type ConversationSecretErrorCode = 'SECRET_STORE_MISSING' | 'NOT_FOUND' | 'SECRET_UNREADABLE';
+
+/** What `ConversationSecrets.reveal` throws: a code, never the reference nor the cause. */
+export class ConversationSecretError extends Error {
+  constructor(readonly code: ConversationSecretErrorCode) {
+    super(code);
+    this.name = 'ConversationSecretError';
+  }
+}
+
+/**
+ * What a secret is FOR (its purpose), named by the module that reads it and checked by the adapter against the kind it stored. A lot that
+ * needs a new purpose adds its kind here: a secret saved for one purpose is never handed to another (a bot token is not a push key).
+ */
+export const CONVERSATION_SECRET_KINDS = {
+  /** The token of a Telegram bot. */
+  telegramBotToken: 'telegram.botToken',
+  /** The VAPID key pair of Web Push. */
+  webPushVapid: 'webpush.vapid',
+} as const;
+
+export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];
+
+/**
+ * Reads a secret BY REFERENCE (a bot token, a signing key): the module never stores nor copies one, it reads it where the app keeps it
+ * (AgentHub: `SecretService`). The adapter MUST fail closed (throw, never return a value) unless ALL THREE hold:
+ *  1. the reference exists;
+ *  2. the OWNER matches EXACTLY: `ownerUserId === null` matches only a secret whose owner IS NULL (the operator's), and a number matches only
+ *     the secret of THAT user. `null` is never a wildcard, and a number never reaches an operator's secret or another user's;
+ *  3. `kind` is the purpose the secret was stored for (`CONVERSATION_SECRET_KINDS`).
+ * Any failure (another owner, another kind, an unknown reference, an unreadable value) is thrown without the reference or the value in the
+ * error (`ConversationSecrets` reports it as `NOT_FOUND` / `SECRET_UNREADABLE`). AgentHub's adapter MUST read through `SecretService.decryptFor`
+ * (it checks the owner, `null` included), NEVER through `decrypt`, which opens any secret. Every adapter must pass
+ * `describeSecretStoreConformance` (`testing/secretStore.testkit.ts`).
+ */
+export interface ConversationSecretStore {
+  reveal(ref: string, ownerUserId: number | null, kind: ConversationSecretKind): Promise<string>;
+}
+
+/** A way a person proves to be present now (`wallet`, `totp`…): the names are the app's. */
+export type ConversationStepUpMethod = string;
+
+/** What a `freshProof` answer binds its proof to: the methods it accepts and the request of the answering session. */
+export interface ConversationStepUpContext {
+  methods: readonly ConversationStepUpMethod[];
+  request: unknown;
+}
+
+/**
+ * The step-up of the app (AgentHub: `UserStepUpService`). `consume` is true ONCE for an unexpired proof of `userId` issued for exactly
+ * `purpose` (`stepUpPurposeOf(ticketId)`), false otherwise; it never throws for a bad proof. With `context`, only a proof of one of its methods
+ * obtained in the session that sends `context.request`; an implementation that cannot tell that session refuses (fail closed).
+ */
+export interface ConversationStepUp {
+  methods(userId: number): Promise<ConversationStepUpMethod[]>;
+  consume(proofId: string, purpose: string, userId: number, context?: ConversationStepUpContext): Promise<boolean>;
+}
+
+export type ConversationTraceOutcome = 'ok' | 'violation' | 'info';
+
+/** Where the traces go. Default: `vtrace` (dev and preprod only). Ids and codes only, never a content, a token, an address. */
+export interface ConversationLog {
+  trace(check: string, outcome: ConversationTraceOutcome, fields?: Record<string, string | number | boolean>): void;
+}
+
+/** Optional: the app's delivery preferences of a user (quiet hours, critical bypass, routing), read by the notifier of a later lot. */
+export interface ConversationPrefs {
+  deliveryPrefsOf(userId: number): Promise<DeliveryPrefs | null>;
+}
+
+/** Where a delivery goes, as the host knows it (what the core, which names only a participant, cannot say). */
+export interface ResolvedDelivery {
+  target: ChannelTarget;
+  /** The conversation the delivery belongs to: a correlation id, no personal data. */
+  conversationId: string;
+  /** The ticket behind `question` buttons, the message behind `part` buttons. */
+  cards: DeliveryCards;
+  /** Host ms after which the signed buttons stop verifying (a ticket's `expiresAt`; a message card: the app's choice). */
+  buttonsExpireAt: number;
+  /** The connector instance (a bot, a mailbox) the delivery goes through; default ''. */
+  instance?: string;
+  /** The account the recipient is, or null: personal rows (`conv_delivery`, `conv_card_handle`) are erased with it. */
+  userId: number | null;
+  /** The recipient's own id on the channel (a press must come from it): compared with the press, stored keyed. */
+  account: string;
+}
+
+/**
+ * Extension point (not one of the five ports): resolves the address of a `DeliverRequest`. The core names only a participant and a key;
+ * the lot that owns the addresses provides this (the link tables of the Telegram lot, the in-process connector of an app). Without it
+ * no delivery has a target (`failed/permanent/NO_TARGET`). May throw: the registry turns it into a transient failure.
+ */
+export interface ConversationTargetResolver {
+  resolve(request: DeliverRequest): Promise<ResolvedDelivery | undefined>;
+}
+
+export const CONVERSATION_DIRECTORY = Symbol('CONVERSATION_DIRECTORY');
+export const CONVERSATION_SECRET_STORE = Symbol('CONVERSATION_SECRET_STORE');
+export const CONVERSATION_STEP_UP = Symbol('CONVERSATION_STEP_UP');
+export const CONVERSATION_LOG = Symbol('CONVERSATION_LOG');
+export const CONVERSATION_PREFS = Symbol('CONVERSATION_PREFS');
+export const CONVERSATION_TARGET_RESOLVER = Symbol('CONVERSATION_TARGET_RESOLVER');
+/** The resolved options of `forRoot` (`ConversationRuntimeOptions`). */
+export const CONVERSATION_OPTIONS = Symbol('CONVERSATION_OPTIONS');
+/** The loaded core: the facade's `ConversationCore` and `coreVersions` (`LoadedCore`). */
+export const CONVERSATION_CORE = Symbol('CONVERSATION_CORE');
+/** The app's `HostHandlers` (the kit's gate handlers), when it gave some. */
+export const CONVERSATION_HANDLERS = Symbol('CONVERSATION_HANDLERS');
+
+/** The purpose a step-up proof must carry to answer a ticket. */
+export function stepUpPurposeOf(ticketId: string): string {
+  return `conversation.ticket:${ticketId}`;
+}

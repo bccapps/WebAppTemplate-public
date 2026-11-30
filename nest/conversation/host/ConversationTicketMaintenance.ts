@@ -1,0 +1,200 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy, Optional } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { LessThan, type Repository } from 'typeorm';
+import { CronLockService } from '../../common/services/CronLockService';
+import { InstanceRoleService } from '../../common/services/InstanceRoleService';
+import { VccConversationSnapshotEntity, VccTicketEntity } from '../core/kits/nest';
+import { ConversationConfig } from '../ConversationConfig';
+import type { ConversationRuntimeOptions } from '../conversationOptions';
+import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
+import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationLog } from '../ports';
+
+const DAY_MS = 86_400_000;
+/** Candidate conversations read per page, and pages per run: 10 000 conversations a day at most (the rest waits for the next run, in id order). */
+const BATCH = 200;
+const MAX_BATCHES = 50;
+
+/** Page size and page cap of one purge run (tests lower them; the defaults are the production values). */
+export interface PurgeLimits {
+  batch: number;
+  maxBatches: number;
+}
+
+export interface PurgeCounts {
+  /** Conversations whose snapshot and tickets were deleted. */
+  conversations: number;
+  /** Ticket rows deleted (those of the conversations above, and closed orphans). */
+  tickets: number;
+  /** Delivery rows deleted. */
+  deliveries: number;
+  /** Card handles deleted. */
+  handles: number;
+}
+
+/**
+ * The retention of the module (the kit purges nothing: rows only grow). Daily, on a worker, once for the whole fleet (`runIfDue`):
+ *  - CLOSED conversations: a conversation is closed when every one of its tickets is closed (not `open`), its outcome is not being dispatched
+ *    (`dispatch_state` not `pending`) and its expiry is older than `conversation_ticketRetentionDays`; its snapshot is then deleted — by ONE
+ *    conditional statement on the revision, with no wake due and no live lease, so a conversation written meanwhile is left alone — and
+ *    only when that statement took effect, its tickets with it (each by a conditional statement again). A conversation with no ticket at all
+ *    (a message conversation) is never purged here.
+ *  - delivery rows (`delivered`, or `reserved` with a lapsed lease) and card handles older than `conversation_deliveryRetentionDays`.
+ *
+ * The candidates are read page by page in `conversation_id` order, by a cursor, and a page holds ONLY conversations that can be purged now (no
+ * live ticket, no awake or leased snapshot): a conversation that stays blocked never fills a page, so it cannot stall the purge. A run loops
+ * until a page comes back short, and stops after `MAX_BATCHES` pages (the backlog resumes at the next run).
+ */
+@Injectable()
+export class ConversationTicketMaintenance implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger('ConversationMaintenance');
+  private timer: NodeJS.Timeout | null = null;
+
+  constructor(
+    // Absent when the app has its own ticket store (the module then registers no `vcc_ticket`): its retention is the store's business.
+    @Optional() @InjectRepository(VccTicketEntity) private readonly tickets: Repository<VccTicketEntity> | null | undefined,
+    @InjectRepository(VccConversationSnapshotEntity) private readonly snapshots: Repository<VccConversationSnapshotEntity>,
+    @InjectRepository(ConvDeliveryEntity) private readonly deliveries: Repository<ConvDeliveryEntity>,
+    @InjectRepository(ConvCardHandleEntity) private readonly handles: Repository<ConvCardHandleEntity>,
+    private readonly config: ConversationConfig,
+    @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
+    @Inject(CONVERSATION_OPTIONS) private readonly options: ConversationRuntimeOptions,
+    private readonly cronLock: CronLockService,
+    private readonly role: InstanceRoleService,
+  ) {}
+
+  onApplicationBootstrap(): void {
+    if (!this.options.background || !this.role.isWorker()) return;
+    this.timer = setTimeout(() => void this.tick().finally(() => this.schedule()), 60_000);
+    this.timer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private schedule(): void {
+    if (this.timer === null) return;
+    this.timer = setTimeout(() => void this.tick().finally(() => this.schedule()), 3_600_000);
+    this.timer.unref?.();
+  }
+
+  /** One pass: the purge when it is due (once a day, whichever worker gets there first). Never throws. */
+  async tick(): Promise<void> {
+    await this.cronLock
+      .runIfDue('conversation.purge', DAY_MS, async () => {
+        await this.purge().catch((error: unknown) => this.logger.warn(`purge failed (${error instanceof Error ? error.name : 'error'})`));
+      })
+      .catch(() => undefined);
+  }
+
+  async purge(now = Date.now(), limits: PurgeLimits = { batch: BATCH, maxBatches: MAX_BATCHES }): Promise<PurgeCounts> {
+    const ticketCutoff = now - this.config.ticketRetentionMs();
+    const deliveryCutoff = now - this.config.deliveryRetentionMs();
+    const closed = await this.purgeClosedConversations(ticketCutoff, now, limits);
+    const deliveries = await this.purgeDeliveries(deliveryCutoff, now);
+    const handles = (await this.handles.delete({ expiresAt: LessThan(deliveryCutoff) })).affected ?? 0;
+    const counts = { ...closed, deliveries, handles };
+    this.log.trace('conversation.purge', 'ok', { ...counts });
+    return counts;
+  }
+
+  private async purgeDeliveries(cutoff: number, now: number): Promise<number> {
+    const delivered = await this.deliveries.delete({ state: 'delivered', updatedAt: LessThan(cutoff) });
+    const lapsed = await this.deliveries.delete({ state: 'reserved', reservedUntil: LessThan(now), updatedAt: LessThan(cutoff) });
+    return (delivered.affected ?? 0) + (lapsed.affected ?? 0);
+  }
+
+  private async purgeClosedConversations(cutoff: number, now: number, limits: PurgeLimits): Promise<{ conversations: number; tickets: number }> {
+    const total = { conversations: 0, tickets: 0 };
+    const { tickets } = this;
+    if (!tickets) return total; // `@Optional()` gives undefined when the repository is not registered
+    let after = '';
+    for (let page = 0; page < limits.maxBatches; page += 1) {
+      const candidates = await this.candidatesAfter(tickets, after, cutoff, now, limits.batch);
+      for (const conversationId of candidates) {
+        const done = await this.purgeConversation(tickets, conversationId, cutoff, now);
+        total.conversations += done.snapshot ? 1 : 0;
+        total.tickets += done.tickets;
+      }
+      if (candidates.length < limits.batch) break;
+      after = candidates[candidates.length - 1];
+    }
+    return total;
+  }
+
+  /** The next page of purgeable conversations after `after`: a closed expired ticket, no live ticket, no awake or leased snapshot. */
+  private async candidatesAfter(tickets: Repository<VccTicketEntity>, after: string, cutoff: number, now: number, batch: number): Promise<string[]> {
+    const rows = await tickets
+      .createQueryBuilder('t')
+      .select('t.conversationId', 'conversationId')
+      .distinct(true)
+      .where('t.expiresAt < :cutoff', { cutoff })
+      .andWhere('t.status <> :open AND t.dispatchState <> :pending', { open: 'open', pending: 'pending' })
+      .andWhere('t.conversationId > :after', { after })
+      .andWhere((qb) => {
+        const live = qb
+          .subQuery()
+          .select('1')
+          .from(VccTicketEntity, 'l')
+          .where('l.conversationId = t.conversationId')
+          .andWhere('(l.status = :open OR l.dispatchState = :pending OR l.expiresAt >= :cutoff)')
+          .getQuery();
+        return `NOT EXISTS ${live}`;
+      })
+      .andWhere((qb) => {
+        const busy = qb
+          .subQuery()
+          .select('1')
+          .from(VccConversationSnapshotEntity, 's')
+          .where('s.conversationId = t.conversationId')
+          .andWhere('(s.wakeAt IS NOT NULL OR s.leaseUntil >= :now)')
+          .getQuery();
+        return `NOT EXISTS ${busy}`;
+      })
+      .setParameter('now', now)
+      .orderBy('t.conversationId', 'ASC')
+      .limit(batch)
+      .getRawMany<{ conversationId: string }>();
+    return rows.map((row) => row.conversationId);
+  }
+
+  private async purgeConversation(tickets: Repository<VccTicketEntity>, conversationId: string, cutoff: number, now: number): Promise<{ snapshot: boolean; tickets: number }> {
+    const none = { snapshot: false, tickets: 0 };
+    const live = await tickets
+      .createQueryBuilder('t')
+      .where('t.conversationId = :conversationId', { conversationId })
+      .andWhere('(t.status = :open OR t.dispatchState = :pending OR t.expiresAt >= :cutoff)', { open: 'open', pending: 'pending', cutoff })
+      .getCount();
+    if (live > 0) return none;
+    const header = await this.snapshots.findOne({ where: { conversationId } });
+    const deleted = header === null ? false : await this.deleteIdleSnapshot(header, now);
+    if (header !== null && !deleted) return none;
+    const removed = await tickets
+      .createQueryBuilder()
+      .delete()
+      .where('conversation_id = :conversationId AND status <> :open AND dispatch_state <> :pending AND expires_at < :cutoff', { conversationId, open: 'open', pending: 'pending', cutoff })
+      .execute();
+    return { snapshot: deleted, tickets: removed.affected ?? 0 };
+  }
+
+  /** True when the snapshot was idle (same revision, no wake due, no live lease) and is gone. */
+  private async deleteIdleSnapshot(header: VccConversationSnapshotEntity, now: number): Promise<boolean> {
+    const result = await this.snapshots
+      .createQueryBuilder()
+      .delete()
+      .where('conversation_id = :id AND revision = :revision AND wake_at IS NULL AND (lease_until IS NULL OR lease_until < :now)', { id: header.conversationId, revision: header.revision, now })
+      .execute();
+    return result.affected === 1;
+  }
+}

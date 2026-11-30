@@ -1,0 +1,12 @@
+{
+  "id": "conversation",
+  "title": "Conversation core",
+  "description": "Frontend counterpart of nest/conversation: skeleton plugin (no route, no provider), on-demand loader of the browser WASM core, tokens that map the conversation kit's --vcc-* colours on the shared theme contract. The kit components arrive with the lots that need them.",
+  "visibility": "public",
+  "category": "users",
+  "requires": [
+    "common"
+  ],
+  "env": [],
+  "questions": []
+}

@@ -1,0 +1,16 @@
+{
+  "id": "conversation",
+  "title": "Conversation core",
+  "description": "Host of the shared conversation core (vx-conversation-core): the loaded WASM core, the Nest kit (snapshots, leases, ticks, action executor), the connector registry with signed buttons, delivery reservation, card handles and retention. Replaces the interaction module for the apps that migrate.",
+  "visibility": "public",
+  "category": "users",
+  "databases": [
+    "postgres",
+    "sqlite"
+  ],
+  "requires": [
+    "common"
+  ],
+  "env": [],
+  "questions": []
+}

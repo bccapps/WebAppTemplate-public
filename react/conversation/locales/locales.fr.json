@@ -1,0 +1,4 @@
+{
+  "conversation.error.CORE_NOT_VENDORED": "Le cœur de conversation n'est pas disponible dans cette version.",
+  "conversation.error.CORE_LOAD_FAILED": "Le cœur de conversation n'a pas pu être chargé. Réessayez."
+}

@@ -1,0 +1,70 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/* The `--vcc-*` tokens of the conversation kit (vx-conversation-core, React kit: the ONLY place where it writes a colour), mapped on the
+   shared contract (react/common/theme/tokens.css): no literal here. The kit declares its own defaults in `:where(:root)` (zero
+   specificity); this plain `:root` rule wins over them and follows the app's theme and its dark mode (the common tokens change with
+   `data-color-scheme`). An app theme still overrides any `--vcc-*` on `:root[data-theme='<id>']`. The `scene` skin (Quest) table is
+   remapped by the app on its game tokens. */
+:root {
+  --vcc-text-fg: var(--color-text);
+  --vcc-text-muted: var(--color-text-muted);
+  --vcc-link-fg: var(--color-primary);
+  --vcc-code-bg: var(--color-surface-muted);
+  --vcc-code-fg: var(--color-text);
+  --vcc-error-fg: var(--color-danger);
+  --vcc-focus-ring: var(--color-primary);
+
+  --vcc-bubble-mine-bg: var(--color-primary-muted);
+  --vcc-bubble-mine-fg: var(--color-text);
+  --vcc-bubble-theirs-bg: var(--color-surface-muted);
+  --vcc-bubble-theirs-fg: var(--color-text);
+  --vcc-bubble-agent-bg: var(--color-surface);
+  --vcc-bubble-agent-fg: var(--color-text);
+  --vcc-bubble-system-bg: var(--color-surface-muted);
+  --vcc-bubble-system-fg: var(--color-text);
+  --vcc-bubble-failed-border: var(--color-danger);
+
+  --vcc-card-bg: var(--color-surface);
+  --vcc-card-fg: var(--color-text);
+  --vcc-card-border: var(--color-border);
+
+  --vcc-chip-bg: var(--color-surface);
+  --vcc-chip-fg: var(--color-text);
+  --vcc-chip-border: var(--color-border-strong);
+  --vcc-chip-used-bg: var(--color-surface-muted);
+  --vcc-chip-used-fg: var(--color-text-muted);
+
+  --vcc-button-primary-bg: var(--color-primary);
+  --vcc-button-primary-fg: var(--color-bg);
+  --vcc-button-danger-bg: var(--color-danger);
+  --vcc-button-danger-fg: var(--color-bg);
+  --vcc-button-neutral-bg: var(--color-surface-muted);
+  --vcc-button-neutral-fg: var(--color-text);
+
+  --vcc-countdown-fg: var(--color-text-muted);
+  --vcc-countdown-urgent-fg: var(--color-danger);
+
+  --vcc-notice-bg: var(--color-surface-muted);
+  --vcc-notice-border: var(--color-border);
+  --vcc-notice-security-fg: var(--color-danger);
+  --vcc-notice-approval-fg: var(--color-warning);
+  --vcc-notice-info-fg: var(--color-text);
+
+  --vcc-activity-fg: var(--color-text-muted);
+
+  --vcc-composer-bg: var(--color-surface);
+  --vcc-composer-fg: var(--color-text);
+  --vcc-composer-border: var(--color-border-strong);
+
+  --vcc-frame-bg: var(--color-surface);
+  --vcc-frame-fg: var(--color-text);
+  --vcc-frame-border: var(--color-border);
+  --vcc-frame-backdrop: var(--common-sharedui-backdrop-bg);
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@vx/conversation-core-release",
+  "version": "0.1.0",
+  "private": true,
+  "description": "vx-conversation-core release archive (CORE_API 1): WASM (web ESM, node CommonJS), compiled facade (CommonJS + ESM), types, Nest kit, connector framework",
+  "license": "MIT",
+  "main": "./facade/cjs/index.js",
+  "types": "./facade/cjs/index.d.ts",
+  "exports": {
+    ".": {
+      "import": { "types": "./facade/esm/index.d.ts", "default": "./facade/esm/index.js" },
+      "require": { "types": "./facade/cjs/index.d.ts", "default": "./facade/cjs/index.js" }
+    },
+    "./node": {
+      "import": { "types": "./facade/esm/node.d.ts", "default": "./facade/esm/node.js" },
+      "require": { "types": "./facade/cjs/node.d.ts", "default": "./facade/cjs/node.js" }
+    },
+    "./connectors": {
+      "import": { "types": "./connectors/core/esm/index.d.ts", "default": "./connectors/core/esm/index.js" },
+      "require": { "types": "./connectors/core/cjs/index.d.ts", "default": "./connectors/core/cjs/index.js" }
+    },
+    "./kits/nest": { "types": "./kits/nest/index.d.ts", "default": "./kits/nest/index.js" },
+    "./kits/nest/testing": { "types": "./kits/nest/testing/index.d.ts", "default": "./kits/nest/testing/index.js" },
+    "./web": { "types": "./web/index.d.ts", "default": "./web/index.js" },
+    "./web/*": "./web/*",
+    "./node/*": "./node/*",
+    "./types/*": "./types/*",
+    "./schema/*": "./schema/*",
+    "./MANIFEST.json": "./MANIFEST.json"
+  },
+  "engines": { "node": ">=24" },
+  "files": ["web/", "node/", "facade/", "types/", "kits/", "connectors/", "schema/", "VERSION", "MANIFEST.json"]
+}
