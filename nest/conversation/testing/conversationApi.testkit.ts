@@ -345,7 +345,7 @@ export function describeConversationApiConformance(name: string, database: () =>
 
     describe('preferences of CX0', () => {
       it('routing and in-app display are saved, read back and applied (a routed-off channel is skipped); an empty approval route is refused', async () => {
-        const put = (body: unknown) => h.http().put(`${ME}/prefs`).set(as(personSession(5))).send(body);
+        const put = (body: object) => h.http().put(`${ME}/prefs`).set(as(personSession(5))).send(body);
         await subscribeBrowser(h, 5, `${ENDPOINT}-5`);
         expect((await put({ routing: { approval: [] } })).body).toMatchObject({ code: 'INVALID_INPUT' });
         const saved = await put({ routing: { info: [] }, inappDisplay: 'browser' });
