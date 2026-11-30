@@ -21,9 +21,9 @@
  *   node .libs/apptemplate/scripts/copy-vendored-cores.mjs [<stack dir>]      (default: the current directory)
  */
 
-import { cpSync, existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const MARKER = 'SHA256SUMS';
 
@@ -72,7 +72,9 @@ export function copyVendoredCores(stackDir) {
   return found;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+// Compare REAL paths: apps call this through `.libs/apptemplate` (a symlink), so `process.argv[1]` and `import.meta.url` differ
+// textually; without realpath the script exited 0 having copied nothing and `dist` shipped without its vendored cores.
+if (process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(path.resolve(process.argv[1]))) {
   const copied = copyVendoredCores(path.resolve(process.argv[2] ?? process.cwd()));
   for (const { to } of copied) console.log(`vendored core copied: dist/modules_shared/${to}`);
 }

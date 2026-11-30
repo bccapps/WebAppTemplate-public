@@ -118,3 +118,14 @@ test('a symbolic-link cycle inside a core/ cannot crash the search nor the copy;
   assert.equal(readFileSync(path.join(dist, 'loopy', 'core', 'vendor', 'glue.js'), 'utf8'), 'export const g = 1;\n');
   rmSync(root, { recursive: true });
 });
+
+test('run through a symbolic link to the script (apps call .libs/apptemplate/scripts/...), the command line still copies', () => {
+  const { root, back } = stack();
+  const linked = path.join(root, 'linked-template');
+  symlinkSync(path.dirname(SCRIPT), linked);
+  const run = spawnSync(process.execPath, [path.join(linked, 'copy-vendored-cores.mjs'), back], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /dist\/modules_shared\/conversation\/core/);
+  assert.equal(readFileSync(path.join(back, 'dist', 'modules_shared', 'conversation', 'core', 'kits', 'nest', 'index.js'), 'utf8'), 'exports.kit = 1;\n');
+  rmSync(root, { recursive: true });
+});
