@@ -26,8 +26,9 @@
     "types": ["node"],
     "lib": ["esnext", "dom"]
   },
-  // interaction/core/: the vendored conversation core (compiled CommonJS next to its `.d.ts`): the types are read from the `.d.ts`, the `.js` is
-  // neither compiled nor emitted (allowJs + declaration cannot emit its `#private` classes); the app copies the folder into dist after the build.
-  "exclude": ["node_modules", "dist", "test", "**/*spec.ts", "**/interaction/core/**/*.js"],
+  // modules_shared/<module>/core/: the vendored releases of the shared modules (compiled JavaScript next to its `.d.ts`, WASM): the types
+  // are read from the `.d.ts`, the `.js` is neither compiled nor emitted (allowJs + declaration cannot emit its `#private` classes);
+  // the `postbuild` (scripts/copy-vendored-cores.mjs) copies every folder holding a `SHA256SUMS` into dist after the build.
+  "exclude": ["node_modules", "dist", "test", "**/*spec.ts", "**/modules_shared/*/core/**/*.js"],
   "include": ["src/**/*", "src/locales/*.json"]
 }

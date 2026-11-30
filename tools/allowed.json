@@ -1,1 +1,1 @@
-{ "nest": ["common", "database", "voice", "issue-report", "interaction"], "react": ["common", "voice", "issue-report", "interaction"] }
+{ "nest": ["common", "database", "voice", "issue-report", "interaction", "conversation"], "react": ["common", "voice", "issue-report", "interaction", "conversation"] }

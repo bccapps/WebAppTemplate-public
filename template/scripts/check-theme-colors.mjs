@@ -21,6 +21,8 @@
  * Never counted:
  *   - token files (`tokens.css`) and the app's theme folder (`front/src/themes/`): the only places for literals
  *   - specs and tests, comments
+ *   - a folder holding a `SHA256SUMS` that sits under `modules_shared/<module>/core/` or `.libs/<library>/(nest|react)/<module>/core/` (a vendored release, byte for
+ *     byte the upstream's: its token defaults are its own); a marker anywhere else (e.g. in `front/src`) is ignored, and each skipped folder is printed
  *   - with `--allow-fallbacks` only: the FALLBACK of a `var(--token, <fallback>)` (by default a fallback is a hard-coded
  *     color too: drop it when the token is always defined, else make the fallback a token)
  *   - a line carrying `theme-colors-ignore`, or following a line that does (data colors: chart series, avatar
@@ -150,22 +152,38 @@ export function isExempt(rel) {
   );
 }
 
-function walk(dir, onFile) {
+/** A vendored release: `modules_shared/<module>/core/` or `.libs/<library>/(nest|react)/<module>/core/`. The only places a `SHA256SUMS` exempts its folder. */
+const VENDORED_PATH = /(^|\/)(modules_shared\/[^/]+|\.libs\/[^/]+\/(nest|react)\/[^/]+)\/core(\/|$)/;
+
+/** Is `rel` (posix, relative to the root) a vendored release folder: `<module>/core/` of `modules_shared` or of a library mount, holding a `SHA256SUMS`? */
+export function isVendoredFolder(rel, hasMarker) {
+  return hasMarker && VENDORED_PATH.test(rel);
+}
+
+function walk(dir, onFile, { root, skipped }) {
+  // A vendored release (`modules_shared/<module>/core/`, `.libs/…/<module>/core/`) carries the upstream's own token defaults. The marker alone
+  // is not enough (a `SHA256SUMS` dropped into `front/src` would hide a folder from the check): the path must say it too.
+  const rel = toPosix(path.relative(root, dir));
+  if (isVendoredFolder(rel, existsSync(path.join(dir, 'SHA256SUMS')))) {
+    skipped.push(rel);
+    return;
+  }
   let entries;
   try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
   for (const e of entries) {
     const full = path.join(dir, e.name);
     if (e.isSymbolicLink()) continue; // modules_shared & co: the library's, not the app's
-    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(full, onFile); } else if (e.isFile()) onFile(full);
+    if (e.isDirectory()) { if (!SKIP_DIRS.has(e.name)) walk(full, onFile, { root, skipped }); } else if (e.isFile()) onFile(full);
   }
 }
 
-/** Audit a project root: `{ files: { <rel>: [{ line, col, text }] }, total }`. */
+/** Audit a project root: `{ files: { <rel>: [{ line, col, text }] }, total, skipped: [<rel of each vendored folder skipped>] }`. */
 export function audit(root, { ignore = [], extraSourceDirs = [], scanLibs = false, allowFallbacks = false } = {}) {
   const ignoreRes = ignore.map((r) => new RegExp(r));
   const libDirs = scanLibs ? linkedModuleDirs('front', path.join(root, 'front')) : [];
   const dirs = [path.join(root, 'front/src'), ...extraSourceDirs.map((d) => path.resolve(root, d)), ...libDirs].filter(existsSync);
   const files = {};
+  const skipped = [];
   let total = 0;
   for (const dir of dirs) {
     walk(dir, (full) => {
@@ -175,9 +193,9 @@ export function audit(root, { ignore = [], extraSourceDirs = [], scanLibs = fals
       if (isExempt(rel) || ignoreRes.some((re) => re.test(rel))) return;
       const hits = findLiterals(readFileSync(full, 'utf8'), ext, { allowFallbacks });
       if (hits.length) { files[rel] = hits; total += hits.length; }
-    });
+    }, { root, skipped });
   }
-  return { files, total };
+  return { files, total, skipped: [...new Set(skipped)] };
 }
 
 /** Files exceeding their baseline count (a file absent from the baseline has 0): `[{ file, count, allowed }]`. */
@@ -218,7 +236,7 @@ In a source: a line with \`theme-colors-ignore\` (or the line after it) and a fi
   const root = path.resolve(opt('--root', findRoot(process.cwd())));
   const cfg = readJson(path.join(root, '.themecolorsrc.json'), '.themecolorsrc.json') || {};
   const baselinePath = path.join(root, '.themecolors-baseline.json');
-  const { files, total } = audit(root, { ...cfg, scanLibs: cfg.scanLibs || has('--libs'), allowFallbacks: cfg.allowFallbacks || has('--allow-fallbacks') });
+  const { files, total, skipped } = audit(root, { ...cfg, scanLibs: cfg.scanLibs || has('--libs'), allowFallbacks: cfg.allowFallbacks || has('--allow-fallbacks') });
 
   if (has('--update-baseline')) {
     const counts = Object.fromEntries(Object.entries(files).map(([f, h]) => [f, h.length]).sort(([a], [b]) => a.localeCompare(b)));
@@ -230,10 +248,12 @@ In a source: a line with \`theme-colors-ignore\` (or the line after it) and a fi
   const baseline = readJson(baselinePath, '.themecolors-baseline.json');
   const over = baseline ? overBaseline(files, baseline) : Object.entries(files).map(([file, hits]) => ({ file, count: hits.length, allowed: 0 }));
   if (has('--json')) {
-    console.log(JSON.stringify({ total, files, over }, null, 2));
+    console.log(JSON.stringify({ total, files, over, skipped }, null, 2));
   } else if (total === 0) {
+    for (const folder of skipped) console.log(`[check-theme-colors] skipped vendored release: ${folder}`);
     console.log('[check-theme-colors] ✓ no color literal outside the token files and themes');
   } else {
+    for (const folder of skipped) console.log(`[check-theme-colors] skipped vendored release: ${folder}`);
     const shown = new Set(over.map((o) => o.file));
     for (const [file, hits] of Object.entries(files)) {
       if (baseline && !shown.has(file)) continue;

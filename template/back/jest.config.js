@@ -24,6 +24,9 @@
 
 const path = require('path');
 
+/** The `.js` of a vendored release: `<nest|react|modules_shared>/<module>/core/…/*.js` (see `transformIgnorePatterns` below). */
+const VENDORED_CORE_JS = '/(nest|react|modules_shared)/[^/]+/core/.+\\.js$';
+
 module.exports = async () => {
   const { linkedModuleDirs } = await import('../scripts/lib-roots.mjs');
   const { mergeJestConfig, readLocalJest } = await import('../scripts/merge-jest.mjs');
@@ -37,11 +40,12 @@ module.exports = async () => {
     // imports of public modules (`../../common/...`) from the real path, where they do not exist
     // (jest-resolver.cjs fixes the runtime side; `nest build` type-checks the sources through the links).
     transform: { '^.+\\.(t|j)s$': ['ts-jest', { diagnostics: { exclude: ['**/.libs/vx-private/**'] } }] },
-    // Not transformed: node_modules (Jest's default), llm-client's vendored ESM `.js` (`llm-client/core/vendor/`), which ts-jest's
-    // `^.+\.(t|j)s$` rule would rewrite to CommonJS (`ReferenceError: exports is not defined`), and interaction's vendored conversation
-    // core (`interaction/core/`: compiled CommonJS, already final, loaded only by an app that opts in). The array is REPLACED by an app's
-    // `jest.transformIgnorePatterns` in package.local.json (see below): such an override must list these entries again.
-    transformIgnorePatterns: ['/node_modules/', '/llm-client/core/vendor/', '/interaction/core/'],
+    // Not transformed: node_modules (Jest's default) and the `.js` of the vendored releases of the shared modules (`<module>/core/`:
+    // llm-client's ESM `core/vendor/`, voice-live's and conversation's compiled `core/`), which ts-jest's `^.+\.(t|j)s$` rule would
+    // rewrite to CommonJS (`ReferenceError: exports is not defined`). Jest compares the real path (`.libs/<lib>/{nest,react}/<module>/core/`),
+    // the linked one (`modules_shared/<module>/core/`) too. The array is REPLACED by an app's `jest.transformIgnorePatterns` in
+    // package.local.json (see below): such an override must list these entries again.
+    transformIgnorePatterns: ['/node_modules/', VENDORED_CORE_JS],
     collectCoverageFrom: ['**/*.(t|j)s'],
     coverageDirectory: '../coverage',
     testEnvironment: 'node',

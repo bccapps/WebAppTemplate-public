@@ -4,5 +4,5 @@
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": true },
   "include": ["src/**/*", "test/**/*"],
-  "exclude": ["node_modules", "dist", "**/interaction/core/**/*.js"]
+  "exclude": ["node_modules", "dist", "**/modules_shared/*/core/**/*.js"]
 }

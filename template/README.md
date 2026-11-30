@@ -389,6 +389,20 @@ optional `scripts-local/desktop-prepare.sh <target>` (what `packaging.extraResou
 enabled, when `desktop/` or the workflow already exists, with the `user` module, with a database other than SQLite and with an
 invalid identifier. The identifier names the OS data folder of the app: change the `com.example.*` placeholder before shipping.
 
+## Vendored releases of shared modules (`modules_shared/<module>/core/`)
+
+A shared module may vend a release built elsewhere (the WASM cores `voice-live`, `llm-client`, `conversation`: compiled JavaScript, `.d.ts`, `.wasm`) in its `core/` folder, byte for byte, with a `SHA256SUMS` in the folder that holds it (the module's `scripts/vendor-core.mjs` writes it). The template treats **every** such folder the same way, with no per-module list:
+
+| Where | Rule |
+|---|---|
+| `back/tsconfig*.json` | `exclude` `**/modules_shared/*/core/**/*.js`: the types come from the `.d.ts`, the `.js` is neither compiled nor emitted. |
+| `back/jest.config.js` | `transformIgnorePatterns` keeps `/node_modules/` and `/(nest\|react\|modules_shared)/[^/]+/core/.+\.js$`: the vendored `.js` is final (an app's `jest.transformIgnorePatterns` in `package.local.json` REPLACES the array: list both entries again). |
+| `back/package.base.json` `postbuild` | `scripts/copy-vendored-cores.mjs` copies each folder that holds a `SHA256SUMS` under a linked module's `core/` into `dist/modules_shared/<module>/…` (links to files dereferenced, a link to a directory never followed so a cycle cannot crash the build; nothing for an app without such a folder). An app's own `postbuild` in `package.local.json` overrides it: drop it to use the generic one. |
+| `npm run theme:check` | skips a folder holding a `SHA256SUMS` ONLY under `modules_shared/<module>/core/` or `.libs/<lib>/(nest\|react)/<module>/core/` (a marker anywhere else, `front/src` included, is ignored) and prints each skipped folder (`--json`: `skipped`). |
+| `tools/license-headers.mjs`, the entity glob of `database` | already skip such a folder / a module's `core/`. |
+
+A module's own sources never go under `core/` with a `SHA256SUMS` (those are copied, not compiled).
+
 ## Library scripts (vx-public / vx-private)
 
 | Script | Purpose |

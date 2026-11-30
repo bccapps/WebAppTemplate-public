@@ -299,9 +299,9 @@ TypeOrmModule.forFeature([TokenEntity], DB)
 - Partition d'entités personnalisée → `resolveEntityGlobs`.
 - **Entités des modules partagés** (cas dormant, une seule connexion) : `modules_shared/*/entities/*.{js,ts}` et `modules_shared/*/!(core)/**/entities/*.{js,ts}`, plus
   `modules/**/entities/*.{js,ts}`. Même résultat que l'ancien `modules_shared/**/entities/*` (vérifié sur les sept apps qui lient `interaction`) à une exception près : le
-  dossier `core/` d'un module (`modules_shared/<id>/core/`) est une **release vendue** (WASM, façade, kit serveur : `interaction/core/` porte les entités du kit de
-  conversation) et n'est jamais lu. Ses entités sont opt-in : une app qui les veut les exporte depuis un de ses propres dossiers `entities/` ; sans cela, toute app qui lie le
-  module aurait leurs tables. Un module ne range donc pas ses propres entités sous `core/`.
+  dossier `core/` d'un module (`modules_shared/<id>/core/`) est une **release vendue** (WASM, façade, kit serveur : `conversation/core/` porte les entités du kit de
+  conversation) et n'est jamais lu. Ses entités sont opt-in : le module qui vend la release les ré-exporte **lui-même**, à dessein, depuis son propre dossier `entities/` (`conversation/entities/vccEntities.ts`) :
+  lier ce module, et lui seul, crée leurs tables ; un autre module qui vendrait une release dont il ne veut pas les tables ne les ré-exporte pas. Un module ne range donc pas ses propres entités sous `core/`.
 
 ## Contraintes (toute connexion routée)
 

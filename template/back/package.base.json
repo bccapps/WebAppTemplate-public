@@ -30,7 +30,8 @@
     "postinstall": "if [ -f .libs/apptemplate/scripts/link-shared.mjs ]; then node .libs/apptemplate/scripts/link-shared.mjs back; fi",
     "prebuild": "node .libs/apptemplate/scripts/build-package.mjs back && node .libs/apptemplate/scripts/link-shared.mjs back",
     "prestart": "node .libs/apptemplate/scripts/link-shared.mjs back",
-    "prestart:dev": "node .libs/apptemplate/scripts/link-shared.mjs back"
+    "prestart:dev": "node .libs/apptemplate/scripts/link-shared.mjs back",
+    "postbuild": "node .libs/apptemplate/scripts/copy-vendored-cores.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1124.0",
