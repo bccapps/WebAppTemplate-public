@@ -7,14 +7,14 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { SecretRef } from '../core/connectors/core/cjs';
 import type { VapidKeys } from '../core/connectors/webpush/cjs';
 import type { WebhookSecretStore } from '../core/connectors/webhook/cjs';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { CONVERSATION_SECRET_KINDS, ConversationSecretError } from '../ports';
 import { currentNotifyDelivery } from './notifyContext';
-import { CONVERSATION_NOTIFY_OPTIONS, type ResolvedNotifyOptions } from './notifyOptions';
+import { CONVERSATION_NOTIFY_OPTIONS, CONVERSATION_VAPID_KEYS, StaticVapidKeys, type ConversationVapidKeySource, type ResolvedNotifyOptions } from './notifyOptions';
 
 /**
  * Reads the secrets of the notification lot BY REFERENCE, when a delivery is signed, and keeps nothing. Both go through the module's `ConversationSecrets` (one fail-closed
@@ -27,17 +27,25 @@ import { CONVERSATION_NOTIFY_OPTIONS, type ResolvedNotifyOptions } from './notif
  */
 @Injectable()
 export class NotifySecretReader {
+  private readonly keys: ConversationVapidKeySource;
+
   constructor(
     private readonly secrets: ConversationSecrets,
-    @Inject(CONVERSATION_NOTIFY_OPTIONS) private readonly options: ResolvedNotifyOptions,
-  ) {}
+    @Inject(CONVERSATION_NOTIFY_OPTIONS) options: ResolvedNotifyOptions,
+    @Optional() @Inject(CONVERSATION_VAPID_KEYS) keys?: ConversationVapidKeySource | null,
+  ) {
+    this.keys = keys ?? new StaticVapidKeys(options.webpush);
+  }
 
-  /** The VAPID pair as the connector wants it (`VapidSource`): the public key from the options, the private half read now. Throws a `ConversationSecretError` (a code only). */
+  /**
+   * The VAPID pair as the connector wants it (`VapidSource`): the public key and the reference from the key source (the SAME source `GET /me/webpush` hands to the
+   * browsers), the private half read now. Throws a `ConversationSecretError` (a code only): `NOT_FOUND` when the app has no pair.
+   */
   async vapid(): Promise<VapidKeys> {
-    const config = this.options.webpush;
-    if (config === null) throw new ConversationSecretError('NOT_FOUND');
-    const value = await this.secrets.reveal(config.secretRef, config.secretOwnerUserId ?? null, CONVERSATION_SECRET_KINDS.webPushVapid);
-    return { publicKey: config.publicKey, privateKey: new SecretRef(value) };
+    const pair = await this.keys.current();
+    if (pair === null) throw new ConversationSecretError('NOT_FOUND');
+    const value = await this.secrets.reveal(pair.secretRef, pair.secretOwnerUserId ?? null, CONVERSATION_SECRET_KINDS.webPushVapid);
+    return { publicKey: pair.publicKey, privateKey: new SecretRef(value) };
   }
 
   /** A webhook signing key by reference, for exactly its owner. Fails closed: any problem is a `ConversationSecretError` with a code only. */

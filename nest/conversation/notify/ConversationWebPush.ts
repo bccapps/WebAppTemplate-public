@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Repository } from 'typeorm';
@@ -17,7 +17,7 @@ import { ConversationUserChannels } from '../host/ConversationUserChannels';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
 import { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
 import { ConversationNotifyError } from './notifyErrors';
-import { CONVERSATION_NOTIFY_OPTIONS, type ResolvedNotifyOptions } from './notifyOptions';
+import { CONVERSATION_NOTIFY_OPTIONS, CONVERSATION_VAPID_KEYS, StaticVapidKeys, type ConversationVapidKeySource, type ResolvedNotifyOptions } from './notifyOptions';
 
 /** What a browser gives (`PushSubscription.toJSON()`): the endpoint and the two public keys. */
 export interface WebPushSubscribeInput {
@@ -77,24 +77,36 @@ const shapeOf = (input: { endpoint: unknown; p256dh: unknown; auth: unknown }): 
 @Injectable()
 export class ConversationWebPush {
   private readonly patterns: string[];
+  private readonly keys: ConversationVapidKeySource;
 
   constructor(
     @InjectRepository(ConvWebPushSubscriptionEntity) private readonly rows: Repository<ConvWebPushSubscriptionEntity>,
     private readonly channels: ConversationUserChannels,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     @Inject(CONVERSATION_NOTIFY_OPTIONS) private readonly options: ResolvedNotifyOptions,
+    @Optional() @Inject(CONVERSATION_VAPID_KEYS) keys?: ConversationVapidKeySource | null,
   ) {
     this.patterns = pushHostPatterns(options.webpush?.pushHosts);
+    this.keys = keys ?? new StaticVapidKeys(options.webpush);
   }
 
-  /** The channel is configured (a VAPID pair is named): a browser can subscribe. */
+  /** The channel is configured (Web Push options given). Whether a pair exists now: `publicKey()`. */
   available(): boolean {
     return this.options.webpush !== null;
   }
 
-  /** The VAPID public key handed to `pushManager.subscribe`, or null when the channel is not configured. */
-  publicKey(): string | null {
-    return this.options.webpush?.publicKey ?? null;
+  /**
+   * The VAPID public key handed to `pushManager.subscribe` (the key source's, the one every push is signed with), or null when the channel is not configured or the app
+   * has no pair. A source that fails answers null (the channel is unavailable; never an error page).
+   */
+  async publicKey(): Promise<string | null> {
+    if (!this.available()) return null;
+    try {
+      return (await this.keys.current())?.publicKey ?? null;
+    } catch {
+      this.log.trace('conversation.notify.webpush', 'info', { action: 'refused', code: 'CHANNEL_UNAVAILABLE' });
+      return null;
+    }
   }
 
   async count(userId: number): Promise<number> {
@@ -111,7 +123,7 @@ export class ConversationWebPush {
   /** Stores (or refreshes) the browser's subscription for the person and turns their `webpush` channel on when they never chose. */
   async subscribe(userId: number, input: unknown, now = Date.now()): Promise<{ subscriptions: number }> {
     if (!validUser(userId)) throw new ConversationNotifyError('INVALID_INPUT');
-    if (!this.available()) throw this.refuse('CHANNEL_UNAVAILABLE');
+    if ((await this.publicKey()) === null) throw this.refuse('CHANNEL_UNAVAILABLE');
     const sub = this.checked(input);
     const existing = await this.rows.findOne({ where: { endpoint: sub.endpoint } });
     if ((existing === null || existing.userId !== userId) && (await this.rows.count({ where: { userId } })) >= this.options.maxSubscriptionsPerUser) throw this.refuse('LIMIT_REACHED');

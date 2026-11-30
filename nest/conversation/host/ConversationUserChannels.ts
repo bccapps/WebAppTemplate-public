@@ -118,6 +118,34 @@ export class ConversationUserChannels {
   }
 
   /**
+   * An administrator turns a person's channel off (`disabled: true`: the person cannot turn it back on, `setEnabled` refuses) or lifts that switch-off (`false`). Only the
+   * administrator's flag is written: the person's own switch (`enabled`) stays as they set it (lifting does not turn a channel the person turned off back on). A row is
+   * created (off) when the person never chose. One conditional statement each, the same SQL on Postgres and SQLite.
+   */
+  async setAdminDisabled(userId: number, channel: string, disabled: boolean, now = Date.now()): Promise<UserChannelState> {
+    if (!validUser(userId) || !validChannel(channel) || typeof disabled !== 'boolean') throw new ConversationUserChannelError('INVALID_INPUT');
+    await this.rows.createQueryBuilder().insert().into(ConvUserChannelEntity).values({ userId, channel, enabled: false, adminDisabled: false, position: 0, createdAt: now, updatedAt: now }).orIgnore().execute();
+    await this.rows.createQueryBuilder().update(ConvUserChannelEntity).set({ adminDisabled: disabled, updatedAt: now }).where('user_id = :userId AND channel = :channel', { userId, channel }).execute();
+    this.log.trace('conversation.user-channel', 'ok', { channel, adminDisabled: disabled });
+    return (await this.get(userId, channel)) as UserChannelState;
+  }
+
+  /**
+   * Every person's switch of `channels` (an administrators' list: metadata only), oldest first in a stable order, one page: `limit` rows at most (1 to 5000,
+   * default 1000) after `offset` (the caller reads the next page until a short one); `userId`: one person's only.
+   */
+  async listAll(channels: readonly string[], options: { limit?: number; offset?: number; userId?: number } = {}): Promise<Array<UserChannelState & { userId: number; createdAt: number; updatedAt: number }>> {
+    const wanted = channels.filter(validChannel);
+    if (wanted.length === 0 || (options.userId !== undefined && !validUser(options.userId))) return [];
+    const { limit = 1000, offset = 0 } = options;
+    const take = Number.isSafeInteger(limit) && limit > 0 && limit <= 5000 ? limit : 1000;
+    const skip = Number.isSafeInteger(offset) && offset > 0 ? offset : 0;
+    const where = { channel: In(wanted), ...(options.userId === undefined ? {} : { userId: options.userId }) };
+    const rows = await this.rows.find({ where, order: { createdAt: 'ASC', userId: 'ASC', channel: 'ASC' }, take, skip });
+    return rows.map((row) => ({ userId: row.userId, channel: row.channel, enabled: row.enabled === true, adminDisabled: row.adminDisabled === true, position: row.position, createdAt: Number(row.createdAt), updatedAt: Number(row.updatedAt) }));
+  }
+
+  /**
    * Copies the switches of the app's previous store (a migration): insert or ignore, so a switch the person already set here is never
    * overwritten — except an administrator's switch-off of the source, which always wins: applied to the row already here (`admin_disabled`
    * on, `enabled` off; one conditional statement). Never touches the source. Returns the counts (`consistent` false = do not mark the

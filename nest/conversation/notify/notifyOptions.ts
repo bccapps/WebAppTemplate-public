@@ -20,14 +20,41 @@ export const CONVERSATION_NOTIFY_EMAIL_SENDER = Symbol('CONVERSATION_NOTIFY_EMAI
 /** The e-mail port: positional like `EmailService.sendEmail(to, subject, html, options)`. */
 export type ConversationNotifyEmailSender = EmailSender;
 
-/** Web Push: the VAPID pair is read BY REFERENCE (the private half is never stored, copied nor traced by the module). */
-export interface ConversationNotifyWebPushOptions {
-  /** The VAPID public key (base64url, uncompressed point of 65 bytes): public, handed to the browsers (`GET /me/webpush`). Reuse the pair the subscriptions were made with. */
+/** Where the VAPID pair is now: its public key and the REFERENCE of its private half in the app's secret store. */
+export interface VapidKeyCoordinates {
+  /** The VAPID public key (base64url, uncompressed point of 65 bytes): public, handed to the browsers (`GET /me/webpush`). */
   publicKey: string;
-  /** Reference of the private half in the app's secret store (`ConversationSecretStore.reveal(ref, ownerUserId, 'webpush.vapid')`). */
+  /** Reference of the private half (`ConversationSecretStore.reveal(ref, ownerUserId, 'webpush.vapid')`). */
   secretRef: string;
   /** Owner of that secret: `null` (default) = the operator's. Exact match: a number never reaches an operator's secret. */
   secretOwnerUserId?: number | null;
+}
+
+/**
+ * The app's VAPID pair, read each time it is needed (the public key handed to a browser, a push signed): for an app that keeps its pair in its own store
+ * (AgentHub creates it on first use), so the module signs with the very pair the browsers subscribed with. `null` = no pair (yet): Web Push is unavailable.
+ * Built by Nest in the module's scope (its dependencies come from the `imports` option). Never returns the private key itself, only its reference.
+ */
+export interface ConversationVapidKeySource {
+  current(): Promise<VapidKeyCoordinates | null>;
+}
+
+/** The VAPID key source of the module (`notify.webpush.keys`, else the static `publicKey` / `secretRef` of the options). */
+export const CONVERSATION_VAPID_KEYS = Symbol('CONVERSATION_VAPID_KEYS');
+
+/**
+ * Web Push: the VAPID pair is read BY REFERENCE (the private half is never stored, copied nor traced by the module). Give EITHER `keys` (a source the module asks each
+ * time) OR the static `publicKey` + `secretRef` (+ `secretOwnerUserId`); one of the two is required (a start-up error otherwise). Reuse the pair the subscriptions were made with.
+ */
+export interface ConversationNotifyWebPushOptions {
+  /** Static form: the VAPID public key (base64url, uncompressed point of 65 bytes). */
+  publicKey?: string;
+  /** Static form: reference of the private half in the app's secret store (`ConversationSecretStore.reveal(ref, ownerUserId, 'webpush.vapid')`). */
+  secretRef?: string;
+  /** Static form: owner of that secret: `null` (default) = the operator's. Exact match: a number never reaches an operator's secret. */
+  secretOwnerUserId?: number | null;
+  /** Dynamic form: a class of the app that answers the pair's coordinates each time (`ConversationVapidKeySource`); wins over the static form. */
+  keys?: Type<ConversationVapidKeySource>;
   /** The VAPID `sub` claim: a `mailto:` address or an `https:` URL of whoever operates the app. */
   contact: string;
   /** Push hosts besides the defaults of the connector (`host.example` or `*.example`). */
@@ -36,6 +63,17 @@ export interface ConversationNotifyWebPushOptions {
   ttlSeconds?: number;
   /** DEVELOPMENT ONLY: accept `http://localhost` as `baseUrl`. */
   allowLocalDevOrigin?: boolean;
+}
+
+/** The static key source: the pair the options name (or none when Web Push is not configured). */
+export class StaticVapidKeys implements ConversationVapidKeySource {
+  constructor(private readonly webpush: ConversationNotifyWebPushOptions | null) {}
+
+  async current(): Promise<VapidKeyCoordinates | null> {
+    const config = this.webpush;
+    if (config === null || typeof config.publicKey !== 'string' || typeof config.secretRef !== 'string') return null;
+    return { publicKey: config.publicKey, secretRef: config.secretRef, secretOwnerUserId: config.secretOwnerUserId ?? null };
+  }
 }
 
 export interface ConversationNotifyEmailOptions {
@@ -109,7 +147,10 @@ function bounded(value: number | undefined, min: number, max: number, fallback: 
 
 /** The options once defaults and bounds are applied (a value out of its bounds falls back to the default: never a start-up failure for a cap). */
 export function resolveNotifyOptions(options: ConversationNotifyOptions = {}): ResolvedNotifyOptions {
-  const { quota } = options;
+  const { quota, webpush } = options;
+  if (webpush !== undefined && webpush.keys === undefined && (typeof webpush.publicKey !== 'string' || typeof webpush.secretRef !== 'string')) {
+    throw new Error('conversation notify.webpush: give `keys` (a VAPID key source) or both `publicKey` and `secretRef`');
+  }
   return {
     appName: options.appName?.trim() || 'App',
     baseUrl: options.baseUrl,

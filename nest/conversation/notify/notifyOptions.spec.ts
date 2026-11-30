@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 import { NOTIFY_DEFAULTS, HHMM, isTimeZone, localMinuteOf } from './notifyConstants';
-import { resolveNotifyOptions } from './notifyOptions';
+import { StaticVapidKeys, resolveNotifyOptions } from './notifyOptions';
 
 describe('notification options', () => {
   it('defaults: no channel, the module\'s caps, an app name', () => {
@@ -29,6 +29,25 @@ describe('notification options', () => {
     expect(resolved.quota).toEqual({ userPerHour: 30, appPerHour: 1000, criticalPerHour: 60 });
     expect([resolved.noticeRetentionDays, resolved.maxNoticesPerUser, resolved.maxSubscriptionsPerUser]).toEqual([90, 200, 10]);
     expect(resolveNotifyOptions({ quota: { userPerHour: 5 }, noticeRetentionDays: 7 })).toMatchObject({ quota: { userPerHour: 5 }, noticeRetentionDays: 7 });
+  });
+});
+
+describe('VAPID key source', () => {
+  it('refuses a Web Push configuration with neither a key source nor the static pair (a start-up error)', () => {
+    expect(() => resolveNotifyOptions({ webpush: { contact: 'mailto:a@b.c' } })).toThrow(/keys/);
+    expect(() => resolveNotifyOptions({ webpush: { publicKey: 'k', contact: 'mailto:a@b.c' } })).toThrow(/keys/);
+    class Source {
+      async current() {
+        return null;
+      }
+    }
+    expect(resolveNotifyOptions({ webpush: { keys: Source, contact: 'mailto:a@b.c' } }).webpush?.keys).toBe(Source);
+  });
+
+  it('the static source answers the pair of the options (operator owner by default), null without Web Push', async () => {
+    expect(await new StaticVapidKeys(null).current()).toBeNull();
+    expect(await new StaticVapidKeys({ publicKey: 'k', secretRef: 'r', contact: 'mailto:a@b.c' }).current()).toEqual({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: null });
+    expect(await new StaticVapidKeys({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: 4, contact: 'mailto:a@b.c' }).current()).toEqual({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: 4 });
   });
 });
 

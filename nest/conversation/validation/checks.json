@@ -588,7 +588,7 @@
       "id": "conversation.user-channel",
       "module": "conversation",
       "title": "L'interrupteur d'un canal par personne : jamais rallumé par la personne après un arrêt par un administrateur",
-      "description": "ConversationUserChannels.setEnabled : une seule instruction conditionnelle (admin_disabled = false) pour allumer ; refus ADMIN_DISABLED (info) sinon, rien d'écrit. Canal et état seulement, jamais l'identifiant de la personne.",
+      "description": "ConversationUserChannels.setEnabled : une seule instruction conditionnelle (admin_disabled = false) pour allumer ; refus ADMIN_DISABLED (info) sinon, rien d'écrit. setAdminDisabled (un administrateur coupe ou rétablit) : `adminDisabled` seul, l'interrupteur de la personne inchangé. Canal et état seulement, jamais l'identifiant de la personne.",
       "scenario": "Une personne active ou coupe un canal (AgentHub : « Questions dans la messagerie » de « Mes canaux », web et Quest).",
       "expect": {
         "traces": [
@@ -603,7 +603,8 @@
         "enabled": "boolean",
         "code": [
           "ADMIN_DISABLED"
-        ]
+        ],
+        "adminDisabled": "boolean"
       },
       "mustNotHappen": []
     },
@@ -664,7 +665,7 @@
     {
       "id": "conversation.notify.security-cap",
       "module": "conversation",
-      "title": "Une notice security n'est pas réduite au silence par les plafonds horaires tant que la personne reste sous le plafond absolu",
+      "title": "Une notice security n'est pas réduite au silence par les plafonds horaires sous le plafond absolu",
       "description": "ConversationNotifier : le plan du cœur plafonne security avec info (userPerHour, appPerHour) ; enforceNeverMuted transforme ce CAPPED en envoi tant que le total des envois externes de la personne dans l'heure (toutes catégories, cette notice comprise) ne dépasse pas criticalPerHour, et le signale (cap-overridden). Au-delà du plafond absolu, la notice reste plafonnée (delivery, reason CAPPED). Canal et catégorie seulement, jamais une adresse.",
       "scenario": "Une rafale de notices d'information a épuisé le plafond horaire d'une personne (30 / heure) ou de l'application (1000 / heure) puis une alerte de sécurité arrive (dev, préprod : situation rare, à observer quand elle se produit).",
       "expect": {
@@ -824,7 +825,7 @@
     {
       "id": "conversation.notify.migration",
       "module": "conversation",
-      "title": "La reprise des préférences, abonnements et cibles compte toutes ses lignes : source = copiées + déjà présentes + écartées",
+      "title": "La reprise des préférences, abonnements et cibles compte ses lignes : source = copiées + présentes + écartées",
       "description": "ConversationNotifyMigration : comptes seulement, jamais un identifiant ni une adresse ; une violation = comptes qui ne tombent pas juste, le marqueur de l'application ne doit pas être posé.",
       "scenario": "Au premier démarrage qui suit la bascule, l'application passe ses lignes ; elle rejoue la tâche.",
       "expect": {

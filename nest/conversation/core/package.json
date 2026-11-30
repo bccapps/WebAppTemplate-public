@@ -2,7 +2,7 @@
   "name": "@vx/conversation-core-release",
   "version": "0.1.0",
   "private": true,
-  "description": "vx-conversation-core release archive (CORE_API 1): WASM (web ESM, node CommonJS), compiled facade (CommonJS + ESM), types, Nest kit, React kit, connector framework and channel connectors (telegram, email, webhook, agent, webpush)",
+  "description": "vx-conversation-core release archive (CORE_API 1): WASM (web ESM, node CommonJS), compiled facade (CommonJS + ESM), types, Nest kit, React kit, connector framework and channel connectors (telegram, email, webhook, agent, webpush, slack, discord, matrix, whatsapp, signal)",
   "license": "MIT",
   "main": "./facade/cjs/index.js",
   "types": "./facade/cjs/index.d.ts",
@@ -38,6 +38,26 @@
     "./connectors/webpush": {
       "import": { "types": "./connectors/webpush/esm/index.d.ts", "default": "./connectors/webpush/esm/index.js" },
       "require": { "types": "./connectors/webpush/cjs/index.d.ts", "default": "./connectors/webpush/cjs/index.js" }
+    },
+    "./connectors/slack": {
+      "import": { "types": "./connectors/slack/esm/index.d.ts", "default": "./connectors/slack/esm/index.js" },
+      "require": { "types": "./connectors/slack/cjs/index.d.ts", "default": "./connectors/slack/cjs/index.js" }
+    },
+    "./connectors/discord": {
+      "import": { "types": "./connectors/discord/esm/index.d.ts", "default": "./connectors/discord/esm/index.js" },
+      "require": { "types": "./connectors/discord/cjs/index.d.ts", "default": "./connectors/discord/cjs/index.js" }
+    },
+    "./connectors/matrix": {
+      "import": { "types": "./connectors/matrix/esm/index.d.ts", "default": "./connectors/matrix/esm/index.js" },
+      "require": { "types": "./connectors/matrix/cjs/index.d.ts", "default": "./connectors/matrix/cjs/index.js" }
+    },
+    "./connectors/whatsapp": {
+      "import": { "types": "./connectors/whatsapp/esm/index.d.ts", "default": "./connectors/whatsapp/esm/index.js" },
+      "require": { "types": "./connectors/whatsapp/cjs/index.d.ts", "default": "./connectors/whatsapp/cjs/index.js" }
+    },
+    "./connectors/signal": {
+      "import": { "types": "./connectors/signal/esm/index.d.ts", "default": "./connectors/signal/esm/index.js" },
+      "require": { "types": "./connectors/signal/cjs/index.d.ts", "default": "./connectors/signal/cjs/index.js" }
     },
     "./kits/react": { "types": "./kits/react/index.d.ts", "default": "./kits/react/index.js" },
     "./kits/react/tokens.css": "./kits/react/styles/tokens.css",

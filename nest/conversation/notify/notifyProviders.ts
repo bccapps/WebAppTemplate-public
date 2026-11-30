@@ -32,7 +32,7 @@ import { NotifyEmailSender } from './NotifyEmailSender';
 import { NotifyKeys } from './NotifyKeys';
 import { NotifySecretReader } from './NotifySecretReader';
 import { NotifyTargetResolver } from './notifyContext';
-import { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, resolveNotifyOptions, type ConversationNotifyOptions } from './notifyOptions';
+import { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, CONVERSATION_VAPID_KEYS, StaticVapidKeys, resolveNotifyOptions, type ConversationNotifyOptions } from './notifyOptions';
 import { corePlanner } from './notifyPlanner';
 import { NOTIFY_DELIVERY_HOST, NOTIFY_PLANNER } from './notifyTokens';
 import type { Repository } from 'typeorm';
@@ -42,6 +42,12 @@ function emailSenderProviders(options: ConversationNotifyOptions): Provider[] {
   if (options.email === undefined) return [{ provide: CONVERSATION_NOTIFY_EMAIL_SENDER, useValue: null }];
   const custom = options.email.sender;
   return custom === undefined ? [NotifyEmailSender, { provide: CONVERSATION_NOTIFY_EMAIL_SENDER, useExisting: NotifyEmailSender }] : [custom, { provide: CONVERSATION_NOTIFY_EMAIL_SENDER, useExisting: custom }];
+}
+
+/** The VAPID key source: the app's class (`notify.webpush.keys`), else the static pair of the options (none without Web Push). */
+function vapidKeyProviders(options: ConversationNotifyOptions): Provider[] {
+  const source = options.webpush?.keys;
+  return source === undefined ? [{ provide: CONVERSATION_VAPID_KEYS, useValue: new StaticVapidKeys(options.webpush ?? null) }] : [source, { provide: CONVERSATION_VAPID_KEYS, useExisting: source }];
 }
 
 /**
@@ -55,6 +61,7 @@ export function conversationNotifyProviders(options: ConversationNotifyOptions =
   return [
     { provide: CONVERSATION_NOTIFY_OPTIONS, useValue: resolveNotifyOptions(options) },
     ...emailSenderProviders(options),
+    ...vapidKeyProviders(options),
     { provide: NOTIFY_PLANNER, useValue: corePlanner },
     NotifyTargetResolver,
     {

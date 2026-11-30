@@ -1,0 +1,49 @@
+/**
+ * VXFramework — vx-conversation-core
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+import type { HttpClient, HttpErrorCode, HttpResponse } from '../../core/cjs/index.js';
+/** The one host the bot token is ever sent to (API v10). */
+export declare const API_BASE = "https://discord.com/api/v10";
+/** Discord asks bots for `DiscordBot ($url, $versionNumber)`; the host gives its own URL. */
+export declare const USER_AGENT_SHAPE: RegExp;
+export declare const DEFAULT_USER_AGENT = "DiscordBot (https://vx-conversation-core.invalid, 0.1.0)";
+export declare function isBotToken(token: unknown): token is string;
+/** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages are spaced together, acknowledgements apart. */
+export type DiscordLane = 'send' | 'answer';
+/** What a failed call was, chosen from fixed codes (`code` of Discord's JSON error, the status); the text is dropped. */
+export type DiscordFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CANNOT_DM_USER' | 'MISSING_ACCESS' | 'NO_PERMISSION' | 'FORBIDDEN' | 'CHANNEL_NOT_FOUND' | 'MESSAGE_GONE' | 'USER_NOT_FOUND' | 'INTERACTION_EXPIRED' | 'NOT_FOUND' | 'NO_TEXT' | 'BAD_PAYLOAD' | 'BAD_RECIPIENT' | 'MESSAGE_LOCKED' | 'UNAVAILABLE' | 'OTHER';
+export interface DiscordFailure {
+    readonly ok: false;
+    /** HTTP status (0 = no answer, then `transport` says why). */
+    readonly status: number;
+    readonly kind: DiscordFailureKind;
+    readonly transport?: HttpErrorCode;
+    /** The `Retry-After` header (seconds), when Discord sent one. */
+    readonly retryAfterHeader?: string;
+    /** The `retry_after` of a 429 body (seconds, a float), when it had one. */
+    readonly retryAfterSeconds?: number;
+}
+/** A successful call: the decoded JSON object of the answer (`id`, `channel_id`…), `{}` for an empty one. */
+export type DiscordOutcome = {
+    readonly ok: true;
+    readonly body: Readonly<Record<string, unknown>>;
+} | DiscordFailure;
+/** The outcome of one HTTP answer: `ok: true` with the body, or the failure it was. Never throws. */
+export declare function outcomeOf(response: HttpResponse, followup?: boolean): DiscordOutcome;
+/** The REST API of one bot. The token is private to the instance (not enumerable, not serialised, not in any error). */
+export declare class DiscordApi {
+    #private;
+    constructor(token: string, application: string, http: HttpClient, userAgent: string);
+    createMessage(channel: string, payload: Readonly<Record<string, unknown>>): Promise<DiscordOutcome>;
+    editMessage(channel: string, message: string, payload: Readonly<Record<string, unknown>>): Promise<DiscordOutcome>;
+    deleteMessage(channel: string, message: string): Promise<DiscordOutcome>;
+    /** Opens (or returns the existing) direct message channel with a user. */
+    openDm(userId: string): Promise<DiscordOutcome>;
+    /** A follow-up message of an interaction (`POST /webhooks/<application>/<interaction token>`): no bot token, its own deadline. */
+    followup(interactionToken: string, payload: Readonly<Record<string, unknown>>, timeoutMs: number): Promise<DiscordOutcome>;
+}

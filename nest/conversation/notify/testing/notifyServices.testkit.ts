@@ -12,8 +12,9 @@
 
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { ConversationNotifyError } from '../notifyErrors';
+import { ConversationWebPush } from '../ConversationWebPush';
 import { type HarnessDatabase } from '../../testing/conversationHarness';
-import { browserSubscription, buildNotifyRig, loadCoreOnce, notice, NOON, openNotifyDatabase, type NotifyRig } from './notifyRig.testkit';
+import { browserSubscription, buildNotifyRig, loadCoreOnce, notice, NOON, openNotifyDatabase, vapidPair, type NotifyRig } from './notifyRig.testkit';
 import type { OpenDatabase } from '../../testing/conversationHarness';
 
 const refusal = (code: string, field?: string) => expect.objectContaining({ code, ...(field === undefined ? {} : { field }) });
@@ -86,7 +87,7 @@ export function describeNotifyServices(name: string, database: () => HarnessData
     describe('web push subscriptions (conv_webpush_subscription)', () => {
       it('stores a valid subscription for the person, turns their webpush channel on once, and answers the VAPID public key', async () => {
         expect(rig.webpush.available()).toBe(true);
-        expect(rig.webpush.publicKey()).toBe(rig.options.webpush?.publicKey);
+        expect(await rig.webpush.publicKey()).toBe(rig.options.webpush?.publicKey);
         expect(await rig.userChannels.get(7, 'webpush')).toBeNull();
         expect(await rig.webpush.subscribe(7, browserSubscription('a'), 1000)).toEqual({ subscriptions: 1 });
         expect(await rig.userChannels.get(7, 'webpush')).toMatchObject({ enabled: true });
@@ -95,6 +96,19 @@ export function describeNotifyServices(name: string, database: () => HarnessData
         expect(await rig.userChannels.get(7, 'webpush')).toMatchObject({ enabled: false });
         expect((await rig.webpush.listFor(7)).map((sub) => sub.endpoint)).toEqual(['https://fcm.googleapis.com/fcm/send/a', 'https://fcm.googleapis.com/fcm/send/b']);
         expect(rig.log.of('conversation.notify.webpush').map((record) => record.fields.action)).toEqual(['subscribed', 'subscribed']);
+      });
+
+      it('with a key source: the public key is the source\'s each time; no pair (or a failing source) = unavailable, nothing stored', async () => {
+        let pair: { publicKey: string; secretRef: string } | null = null;
+        const failing = { current: async () => Promise.reject(new Error('store down')) };
+        const dynamic = new ConversationWebPush(rig.repos.subs, rig.userChannels, rig.log, rig.options, { current: async () => pair });
+        expect(await dynamic.publicKey()).toBeNull();
+        await expect(dynamic.subscribe(7, browserSubscription('a'), 1000)).rejects.toMatchObject({ code: 'CHANNEL_UNAVAILABLE' });
+        expect(await rig.repos.subs.count()).toBe(0);
+        pair = { publicKey: vapidPair().publicKey, secretRef: 'r2' };
+        expect(await dynamic.publicKey()).toBe(pair.publicKey);
+        expect(await dynamic.subscribe(7, browserSubscription('a'), 1000)).toEqual({ subscriptions: 1 });
+        expect(await new ConversationWebPush(rig.repos.subs, rig.userChannels, rig.log, rig.options, failing).publicKey()).toBeNull();
       });
 
       it('takes the keys either flat or under keys (the browser\'s toJSON), and refuses a foreign host, http, bad keys, junk', async () => {

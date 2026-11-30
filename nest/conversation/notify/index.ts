@@ -15,7 +15,7 @@ export { ConvUserPrefEntity } from '../entities/ConvUserPrefEntity';
 export { ConvWebPushSubscriptionEntity } from '../entities/ConvWebPushSubscriptionEntity';
 export { CONVERSATION_NOTIFY_ENTITIES } from './notifyEntities';
 export { CONVERSATION_NOTIFY_EXPORTS, conversationNotifyControllers, conversationNotifyProviders } from './notifyProviders';
-export { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, resolveNotifyOptions } from './notifyOptions';
+export { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, CONVERSATION_VAPID_KEYS, StaticVapidKeys, resolveNotifyOptions } from './notifyOptions';
 export type {
   ConversationNotifyEmailOptions,
   ConversationNotifyEmailSender,
@@ -24,7 +24,9 @@ export type {
   ConversationNotifyRoutesOptions,
   ConversationNotifyWebhookOptions,
   ConversationNotifyWebPushOptions,
+  ConversationVapidKeySource,
   ResolvedNotifyOptions,
+  VapidKeyCoordinates,
 } from './notifyOptions';
 export { ConversationNotifyError, NOTIFY_ERROR_CODES } from './notifyErrors';
 export type { NotifyErrorCode } from './notifyErrors';

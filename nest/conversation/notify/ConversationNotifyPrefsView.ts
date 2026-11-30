@@ -52,6 +52,7 @@ export class ConversationNotifyPrefsView {
   }
 
   async webpushOf(userId: number): Promise<ConversationWebPushDto> {
-    return { available: this.webpush.available(), publicKey: this.webpush.publicKey(), subscriptions: await this.webpush.count(userId) };
+    const publicKey = await this.webpush.publicKey();
+    return { available: publicKey !== null, publicKey, subscriptions: await this.webpush.count(userId) };
   }
 }

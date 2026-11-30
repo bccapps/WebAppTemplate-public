@@ -52,6 +52,37 @@ export function describeUserChannels(name: string, database: () => HarnessDataba
       expect(log.of('conversation.user-channel')[0]).toMatchObject({ outcome: 'info', fields: { code: 'ADMIN_DISABLED' } });
     });
 
+    it('an administrator turns a person\'s channel off and on again: only the administrator\'s flag changes (the person\'s own switch stays), a row created off when none', async () => {
+      await channels.setEnabled(7, 'email', true, 1000);
+      expect(await channels.setAdminDisabled(7, 'email', true, 2000)).toMatchObject({ enabled: true, adminDisabled: true });
+      expect([...(await channels.enabledFor([7], 'email', { defaultEnabled: false }))]).toEqual([]);
+      await expect(channels.setEnabled(7, 'email', true)).rejects.toEqual(new ConversationUserChannelError('ADMIN_DISABLED'));
+      expect(await channels.setAdminDisabled(7, 'email', false, 3000)).toMatchObject({ enabled: true, adminDisabled: false });
+      expect([...(await channels.enabledFor([7], 'email', { defaultEnabled: false }))]).toEqual([7]);
+      // A person who never chose: a row, off, under the administrator's switch-off; lifting it leaves it off.
+      expect(await channels.setAdminDisabled(8, 'webhook', true, 4000)).toEqual({ channel: 'webhook', enabled: false, adminDisabled: true, position: 0 });
+      expect(await channels.setAdminDisabled(8, 'webhook', false, 5000)).toMatchObject({ enabled: false, adminDisabled: false });
+      await expect(channels.setAdminDisabled(0, 'email', true)).rejects.toEqual(new ConversationUserChannelError('INVALID_INPUT'));
+      expect(log.of('conversation.user-channel').map((record) => record.fields.adminDisabled).filter((value) => value !== undefined)).toEqual([true, false, true, false]);
+    });
+
+    it('lists every person\'s switches of the channels asked (metadata), oldest first, by pages, or one person\'s', async () => {
+      await channels.setEnabled(7, 'email', true, 1000);
+      await channels.setEnabled(8, 'webhook', false, 2000);
+      await channels.setEnabled(9, 'messaging', true, 3000);
+      expect(await channels.listAll(['email', 'webhook'])).toEqual([
+        { userId: 7, channel: 'email', enabled: true, adminDisabled: false, position: 0, createdAt: 1000, updatedAt: 1000 },
+        { userId: 8, channel: 'webhook', enabled: false, adminDisabled: false, position: 0, createdAt: 2000, updatedAt: 2000 },
+      ]);
+      expect(await channels.listAll(['email', 'webhook'], { limit: 1 })).toEqual([expect.objectContaining({ userId: 7 })]);
+      // The next page, and one person's only: nothing is out of reach of a list past its page size.
+      expect(await channels.listAll(['email', 'webhook'], { limit: 1, offset: 1 })).toEqual([expect.objectContaining({ userId: 8 })]);
+      expect(await channels.listAll(['email', 'webhook'], { limit: 1, offset: 2 })).toEqual([]);
+      expect(await channels.listAll(['email', 'webhook'], { userId: 8 })).toEqual([expect.objectContaining({ userId: 8, channel: 'webhook' })]);
+      expect(await channels.listAll(['email', 'webhook'], { userId: 0 })).toEqual([]);
+      expect(await channels.listAll(['Bad Channel'])).toEqual([]);
+    });
+
     it('refuses malformed input before any write', async () => {
       for (const [userId, channel, enabled] of [[0, 'messaging', true], [7, 'Bad Channel', true], [7, 'messaging', 'yes']] as const) {
         await expect(channels.setEnabled(userId, channel, enabled as boolean)).rejects.toEqual(new ConversationUserChannelError('INVALID_INPUT'));

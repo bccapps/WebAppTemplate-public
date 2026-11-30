@@ -82,6 +82,25 @@ describe('NotifyConnectors', () => {
     expect(all.connectors.registry.connector('webhook')?.instance).toBe('user');
   });
 
+  it('the VAPID pair comes from the key source each time (the one the browsers subscribed with): its reference and owner are read, nothing without a pair', async () => {
+    const asked: Array<[string, number | null, string]> = [];
+    const store: ConversationSecretStore = {
+      reveal: async (ref, owner, kind) => {
+        asked.push([ref, owner, kind]);
+        return vapid.privateKey;
+      },
+    };
+    const log = new MemoryLog();
+    const options = resolveNotifyOptions({ webpush: { keys: class {} as never, contact: 'mailto:ops@example.org' } });
+    let pair: { publicKey: string; secretRef: string } | null = null;
+    const reader = new NotifySecretReader(new ConversationSecrets(store, log), options, { current: async () => pair });
+    await expect(reader.vapid()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    pair = { publicKey: vapid.publicKey, secretRef: 'rotating-ref' };
+    const keys = await reader.vapid();
+    expect(keys.publicKey).toBe(vapid.publicKey);
+    expect(asked).toEqual([['rotating-ref', null, 'webpush.vapid']]);
+  });
+
   it('refuses a malformed VAPID contact or e-mail domain when the module starts (a setup error, never at delivery)', () => {
     expect(() => wire({ webpush: { ...BASE_WEBPUSH, pushHosts: ['not a host'] } })).toThrow();
     expect(() => wire({ email: { messageIdDomain: 'localhost', fallbackSubject: 'x' } }, 'x', '', new FakeSecretStore(), { sendEmail: async () => ({ success: true }) })).toThrow();
