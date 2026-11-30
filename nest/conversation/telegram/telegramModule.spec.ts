@@ -32,7 +32,7 @@ import { ConversationTelegramTargets } from '../links/ConversationTelegramTarget
 import { CONVERSATION_SECRET_STORE, type ConversationTargetResolver, type ResolvedDelivery } from '../ports';
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from '../tickets/ticketPorts';
 import { FakeBotApi, FakeSecretStore, pressUpdate, seedBot, textUpdate, TELEGRAM_TEST_ENTITIES, telegramDelivery } from '../testing/telegramRig.testkit';
-import { MemoryLog, TEST_MASTER_KEY } from '../testing/conversationHarness';
+import { MemoryLog, useTestKeyEnv } from '../testing/conversationHarness';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegramProviders';
@@ -92,7 +92,7 @@ class TelegramLotModule {}
 
 let current: Awaited<ReturnType<typeof boot>> | undefined;
 async function boot() {
-  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  useTestKeyEnv();
   const module = await Test.createTestingModule({
     imports: [
       TypeOrmModule.forRoot({ type: 'better-sqlite3', database: ':memory:', entities: [...CONVERSATION_ENTITIES, ...TELEGRAM_TEST_ENTITIES.filter((entity) => !(CONVERSATION_ENTITIES as readonly unknown[]).includes(entity))], synchronize: true }),

@@ -39,13 +39,13 @@ import { ConversationTicketMaintenance } from './host/ConversationTicketMaintena
 import { PressBindings } from './host/pressBindings';
 import { plugin } from './plugin';
 import { CONVERSATION_CORE, CONVERSATION_DIRECTORY, CONVERSATION_STEP_UP, type ConversationLog } from './ports';
-import { FakeConnector, MemoryLog, TEST_MASTER_KEY } from './testing/conversationHarness';
+import { FakeConnector, MemoryLog, useTestKeyEnv } from './testing/conversationHarness';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
 import { ConversationTicketService } from './tickets/ConversationTicketService';
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/ticketPorts';
 
 /** The host's own tables: the four of the delivery lot and the four of Telegram. */
-const HOST_TABLES = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref'];
+const HOST_TABLES = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref', 'conv_user_channel'];
 
 /** The kit's resolved options, as far as these specs read them (the handlers the kit was given). */
 interface KitOptionsLike {
@@ -81,7 +81,7 @@ class AppTicketStore implements TicketStore {
 class FakeCommonModule {}
 
 async function boot(options: Parameters<typeof ConversationModule.forRoot>[0], entities: Function[]) {
-  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  useTestKeyEnv();
   const module = await Test.createTestingModule({
     imports: [TypeOrmModule.forRoot({ type: 'better-sqlite3', database: ':memory:', entities, synchronize: true }), ConversationModule.forRoot({ background: false, ...options })],
   })

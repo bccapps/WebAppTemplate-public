@@ -19,6 +19,7 @@ import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
 import { ConvConversationEntity } from '../entities/ConvConversationEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConvUserChannelEntity } from '../entities/ConvUserChannelEntity';
 import { ConversationAccountErasure } from '../host/ConversationAccountErasure';
 import { ConversationAlarms } from '../host/ConversationAlarms';
 import { ConversationErasure } from '../host/ConversationErasure';
@@ -238,7 +239,7 @@ export function describeErasure(name: string, database: () => HarnessDatabase): 
     });
 
     describe('the participant of the account erasure of `user`', () => {
-      const participant = () => new ConversationAccountErasure(db.dataSource.getRepository(ConvDeliveryEntity), db.dataSource.getRepository(ConvCardHandleEntity), erasure);
+      const participant = () => new ConversationAccountErasure(db.dataSource.getRepository(ConvDeliveryEntity), db.dataSource.getRepository(ConvCardHandleEntity), erasure, db.dataSource.getRepository(ConvUserChannelEntity));
 
       it('onAccountErased erases the conversations (the blocker is closed), sweepAccountData catches what was registered since, with counts only', async () => {
         await conversation('q:a:1', [7]);

@@ -14,6 +14,7 @@ import type { EntityManager, Repository } from 'typeorm';
 import { AccountErasureParticipant, AccountPurgeParticipant, type AccountPurgeColumnRule } from '../../common/types/ExtensionPoints';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConvUserChannelEntity } from '../entities/ConvUserChannelEntity';
 import { ConversationErasure } from './ConversationErasure';
 
 /**
@@ -25,6 +26,7 @@ export const CONVERSATION_PURGE_COLUMN_RULES: readonly AccountPurgeColumnRule[] 
   { table: 'conv_delivery', column: 'user_id', action: 'delete' },
   { table: 'conv_card_handle', column: 'user_id', action: 'delete' },
   { table: 'conv_conversation_account', column: 'user_id', action: 'delete' },
+  { table: 'conv_user_channel', column: 'user_id', action: 'delete' },
 ];
 
 /**
@@ -47,11 +49,14 @@ export class ConversationAccountErasure implements AccountErasureParticipant, Ac
     @InjectRepository(ConvDeliveryEntity) private readonly deliveries: Repository<ConvDeliveryEntity>,
     @InjectRepository(ConvCardHandleEntity) private readonly handles: Repository<ConvCardHandleEntity>,
     private readonly erasure: ConversationErasure,
+    // The person's channel switches (`conv_user_channel`, lot C3): the account's own rows.
+    @InjectRepository(ConvUserChannelEntity) private readonly channels: Repository<ConvUserChannelEntity>,
   ) {}
 
   async onAccountErased(userId: number): Promise<void> {
     await this.deliveries.delete({ userId });
     await this.handles.delete({ userId });
+    await this.channels.delete({ userId });
     await this.erasure.eraseAccount(userId);
   }
 

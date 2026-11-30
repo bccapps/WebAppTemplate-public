@@ -15,6 +15,7 @@ import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
 import { ConvConversationEntity } from '../entities/ConvConversationEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConvUserChannelEntity } from '../entities/ConvUserChannelEntity';
 import { ConversationAccountErasure } from '../host/ConversationAccountErasure';
 import { ConversationAlarms } from '../host/ConversationAlarms';
 import { ConversationErasure } from '../host/ConversationErasure';
@@ -108,6 +109,44 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       expect(await tickets().count()).toBe(0);
       expect(await snapshots().count()).toBe(0);
       expect(log.of('conversation.purge')).toMatchObject([{ outcome: 'ok', fields: { conversations: 1, tickets: 2 } }]);
+    });
+
+    describe('forget (the app deleted what the conversations were about)', () => {
+      it('deletes every closed ticket whatever its age, the idle snapshot, its card handles and its index; idempotent; unknown ids ignored', async () => {
+        await seedSnapshot('q:p:1');
+        await seedTicket({ conversationId: 'q:p:1', expiresAt: NOW + DAY });
+        await seedTicket({ conversationId: 'q:p:1', id: 'second', status: 'cancelled' });
+        await db.dataSource.getRepository(ConvConversationEntity).insert({ conversationId: 'q:p:1', retainUntil: null, createdAt: 1 });
+        await db.dataSource.getRepository(ConvConversationAccountEntity).insert({ conversationId: 'q:p:1', userId: 7, createdAt: 1 });
+        await db.dataSource.getRepository(ConvCardHandleEntity).insert({ id: 'h1', handle: 'h1', conversationId: 'q:p:1', kind: 'question', cardRef: 't', partIndex: null, channel: 'test', instance: '', userId: 7, accountRef: 'a', chatRef: 'c', messageRefs: '[]', expiresAt: NOW + DAY, createdAt: 1 });
+        await seedTicket({ conversationId: 'q:other' });
+        expect(await maintenance.forget(['q:p:1', 'q:unknown', ''], NOW)).toEqual({ forgotten: 1, tickets: 2, open: 0 });
+        expect(await tickets().find({ where: { conversationId: 'q:p:1' } })).toEqual([]);
+        expect(await snapshots().count({ where: { conversationId: 'q:p:1' } })).toBe(0);
+        expect(await db.dataSource.getRepository(ConvCardHandleEntity).count()).toBe(0);
+        expect(await db.dataSource.getRepository(ConvConversationEntity).count()).toBe(0);
+        expect(await db.dataSource.getRepository(ConvConversationAccountEntity).count()).toBe(0);
+        // Another conversation is never touched.
+        expect(await tickets().count({ where: { conversationId: 'q:other' } })).toBe(1);
+        expect(await maintenance.forget(['q:p:1'], NOW)).toEqual({ forgotten: 0, tickets: 0, open: 0 });
+        expect(log.of('conversation.forget')).toMatchObject([{ outcome: 'ok', fields: { forgotten: 1, tickets: 2, open: 0 } }, { outcome: 'ok' }]);
+      });
+
+      it('leaves a conversation whole while something in it is live (an open ticket, a dispatch pending, an awake or leased snapshot): counted open', async () => {
+        await seedSnapshot('q:open');
+        await seedTicket({ conversationId: 'q:open', id: 'old' });
+        await seedTicket({ conversationId: 'q:open', id: 'live', status: 'open' });
+        await seedSnapshot('q:pending');
+        await seedTicket({ conversationId: 'q:pending', dispatchState: 'pending' });
+        await seedSnapshot('q:wake', { wakeAt: NOW + DAY });
+        await seedTicket({ conversationId: 'q:wake' });
+        await seedSnapshot('q:lease', { leaseOwner: 'w1', leaseUntil: NOW + 1000 });
+        await seedTicket({ conversationId: 'q:lease' });
+        expect(await maintenance.forget(['q:open', 'q:pending', 'q:wake', 'q:lease'], NOW)).toEqual({ forgotten: 0, tickets: 0, open: 4 });
+        expect(await tickets().count()).toBe(5);
+        expect(await snapshots().count()).toBe(4);
+        expect(log.of('conversation.forget')).toMatchObject([{ outcome: 'info', fields: { open: 4 } }]);
+      });
     });
 
     it('keeps what is not closed: an open ticket, a dispatch pending, a ticket inside the retention, one live ticket among closed ones', async () => {
@@ -237,15 +276,19 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       await deliveries.insert([{ ...mine, id: 'd1', deliveryKey: 'k1', userId: 7 }, { ...mine, id: 'd2', deliveryKey: 'k2', userId: 8 }, { ...mine, id: 'd3', deliveryKey: 'k3', userId: null }]);
       const handle = (id: string, userId: number | null) => ({ id, handle: id, conversationId: 'c', kind: 'question', cardRef: 't', partIndex: null, channel: 'test', instance: '', userId, accountRef: id, chatRef: 'c', messageRefs: '[]', expiresAt: 1, createdAt: 1 });
       await db.dataSource.getRepository(ConvCardHandleEntity).insert([handle('h1', 7), handle('h2', 8)]);
-      const erasure = new ConversationAccountErasure(deliveries, db.dataSource.getRepository(ConvCardHandleEntity), accountErasure());
+      const channels = db.dataSource.getRepository(ConvUserChannelEntity);
+      await channels.insert([7, 8].map((userId) => ({ userId, channel: 'messaging', enabled: true, adminDisabled: false, position: 0, createdAt: 1, updatedAt: 1 })));
+      const erasure = new ConversationAccountErasure(deliveries, db.dataSource.getRepository(ConvCardHandleEntity), accountErasure(), channels);
       await erasure.onAccountErased(7);
       await erasure.onAccountErased(7);
       expect((await deliveries.find()).map((delivery) => delivery.id).sort()).toEqual(['d2', 'd3']);
       expect((await db.dataSource.getRepository(ConvCardHandleEntity).find()).map((row) => row.id)).toEqual(['h2']);
+      expect((await channels.find()).map((row) => row.userId)).toEqual([8]);
       expect(erasure.purgeColumnRules).toEqual([
         { table: 'conv_delivery', column: 'user_id', action: 'delete' },
         { table: 'conv_card_handle', column: 'user_id', action: 'delete' },
         { table: 'conv_conversation_account', column: 'user_id', action: 'delete' },
+        { table: 'conv_user_channel', column: 'user_id', action: 'delete' },
       ]);
     });
   });

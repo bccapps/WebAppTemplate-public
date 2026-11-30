@@ -22,6 +22,10 @@ export { ConversationDeliveryHost, DeliveryInFlightError } from './host/Conversa
 export { ConversationKeyService } from './host/ConversationKeyService';
 export { ConversationSecrets } from './host/ConversationSecrets';
 export { ConversationTicketMaintenance } from './host/ConversationTicketMaintenance';
+export type { ForgetCounts } from './host/ConversationTicketMaintenance';
+export { ConversationUserChannelError, ConversationUserChannels, USER_CHANNEL_PATTERN } from './host/ConversationUserChannels';
+export type { ConversationUserChannelErrorCode, UserChannelImport, UserChannelImportCounts, UserChannelState } from './host/ConversationUserChannels';
+export { ConvUserChannelEntity } from './entities/ConvUserChannelEntity';
 export { ConversationErasure } from './host/ConversationErasure';
 export type { ErasureCounts, ErasureLimits } from './host/ConversationErasure';
 export { ConversationAlarms } from './host/ConversationAlarms';

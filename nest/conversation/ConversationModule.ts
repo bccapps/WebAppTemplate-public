@@ -27,6 +27,7 @@ import { ConversationHealthContributor } from './host/ConversationHealthContribu
 import { ConversationKeyService } from './host/ConversationKeyService';
 import { ConversationSecrets } from './host/ConversationSecrets';
 import { ConversationTicketMaintenance } from './host/ConversationTicketMaintenance';
+import { ConversationUserChannels } from './host/ConversationUserChannels';
 import { ConversationLogSink, VtraceConversationLog } from './host/conversationTrace';
 import { lazyHandlers } from './host/lazyHandlers';
 import { loadConversationCore, type LoadedCore } from './host/loadConversationCore';
@@ -61,6 +62,8 @@ const SERVICES: Provider[] = [
   ConversationConnectors,
   ConversationCardResolver,
   ConversationTicketMaintenance,
+  // The per-person channel switches (`conv_user_channel`), read by the app before it delivers.
+  ConversationUserChannels,
   // The index that makes the kit's tables erasable and retainable (apps register their conversations through it), its retention and its erasure.
   ConversationRegistry,
   ConversationIndexRetention,
@@ -183,6 +186,7 @@ export class ConversationModule {
         ConversationConnectors,
         ConversationCardResolver,
         ConversationTicketMaintenance,
+        ConversationUserChannels,
         ConversationRegistry,
         ConversationErasure,
         ConversationAlarms,

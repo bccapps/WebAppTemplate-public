@@ -560,6 +560,75 @@
       "mustNotHappen": [
         "conversation.telegram.migration:violation"
       ]
+    },
+    {
+      "id": "conversation.forget",
+      "module": "conversation",
+      "title": "Les conversations de billets que l'app oublie (projet supprimé) partent en entier, jamais une conversation vivante",
+      "description": "ConversationTicketMaintenance.forget(conversationIds) : billets clos, instantané inactif, poignées de cartes et index supprimés quel que soit leur âge ; une conversation qui a encore un billet ouvert, une remise en cours ou un instantané éveillé / sous bail est gardée entière et comptée open (l'app annule puis rappelle). Comptes seulement.",
+      "scenario": "Suppression définitive d'un projet dont un agent avait posé des questions (étape tickets de la purge de projet d'AgentHub).",
+      "expect": {
+        "traces": [
+          "conversation.forget"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "forgotten": "number",
+        "tickets": "number",
+        "open": "number"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.user-channel",
+      "module": "conversation",
+      "title": "L'interrupteur d'un canal par personne : jamais rallumé par la personne après un arrêt par un administrateur",
+      "description": "ConversationUserChannels.setEnabled : une seule instruction conditionnelle (admin_disabled = false) pour allumer ; refus ADMIN_DISABLED (info) sinon, rien d'écrit. Canal et état seulement, jamais l'identifiant de la personne.",
+      "scenario": "Une personne active ou coupe un canal (AgentHub : « Questions dans la messagerie » de « Mes canaux », web et Quest).",
+      "expect": {
+        "traces": [
+          "conversation.user-channel"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "low",
+      "since": "2026-11-30",
+      "fields": {
+        "channel": "string",
+        "enabled": "boolean",
+        "code": [
+          "ADMIN_DISABLED"
+        ]
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.user-channel.import",
+      "module": "conversation",
+      "title": "La reprise des interrupteurs de canal d'un ancien module est complète (source = copiées + présentes + écartées)",
+      "description": "ConversationUserChannels.importRows : insertion ou rien (un interrupteur déjà posé n'est jamais écrasé, sauf par l'arrêt d'administrateur de la source, qui gagne toujours : adminApplied, compté dans present), la source n'est jamais modifiée ; violation si les comptes ne tombent pas juste (le marqueur de migration de l'app n'est alors pas posé).",
+      "scenario": "Premier démarrage d'une app qui quitte interaction (AgentHub, lot C3 : interaction_user_channel agenthub_msg → conv_user_channel messaging).",
+      "expect": {
+        "traces": [
+          "conversation.user-channel.import"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "source": "number",
+        "copied": "number",
+        "present": "number",
+        "skipped": "number",
+        "adminApplied": "number"
+      },
+      "mustNotHappen": [
+        "conversation.user-channel.import:violation"
+      ]
     }
   ]
 }

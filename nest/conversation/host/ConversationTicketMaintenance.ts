@@ -33,6 +33,16 @@ export interface PurgeLimits {
   maxBatches: number;
 }
 
+/** What `forget` did: `forgotten` conversations deleted; `open` kept because something in them is still live (retry after cancelling). */
+export interface ForgetCounts {
+  forgotten: number;
+  tickets: number;
+  open: number;
+}
+
+/** A conversation id `forget` accepts (the registry's bound). */
+const FORGET_ID_MAX = 256;
+
 export interface PurgeCounts {
   /** Conversations whose snapshot and tickets were deleted. */
   conversations: number;
@@ -136,6 +146,34 @@ export class ConversationTicketMaintenance implements OnApplicationBootstrap, On
     // `linkCodes` is traced as `expiredLinks`: the sanitizer redacts any field whose name ends in « code(s) » (a count of rows is not a secret).
     const { linkCodes, ...traced } = counts;
     this.log.trace('conversation.purge', 'ok', { ...traced, expiredLinks: linkCodes });
+    return counts;
+  }
+
+  /**
+   * Forgets conversations of tickets for good, by id (the app deleted what they were about, e.g. a project): every CLOSED ticket of each
+   * conversation (question texts and answers), its idle snapshot, its card handles and its index rows go, whatever their age. A conversation
+   * with something still live (an open ticket, an outcome still being handed over, a snapshot awake or under lease) is left whole and counted
+   * in `open`: the app cancels its tickets, then calls again. Conditional statements only (the same as the daily purge); unknown ids are
+   * ignored: idempotent. Traces `conversation.forget` (counts only).
+   */
+  async forget(conversationIds: readonly string[], now = Date.now()): Promise<ForgetCounts> {
+    const counts: ForgetCounts = { forgotten: 0, tickets: 0, open: 0 };
+    const wanted = [...new Set(conversationIds.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= FORGET_ID_MAX))];
+    const { tickets } = this;
+    for (const conversationId of wanted) {
+      // No age limit: every closed ticket is forgettable (the cutoff is past any expiry).
+      const done = tickets ? await this.purgeConversation(tickets, conversationId, Number.MAX_SAFE_INTEGER, now) : { snapshot: false, tickets: 0 };
+      const left = (tickets ? await tickets.count({ where: { conversationId } }) : 0) + (await this.snapshots.count({ where: { conversationId } }));
+      if (left > 0) {
+        counts.open += 1;
+        continue;
+      }
+      await this.handles.delete({ conversationId });
+      await this.index.dropIndex(conversationId);
+      if (done.snapshot || done.tickets > 0) counts.forgotten += 1;
+      counts.tickets += done.tickets;
+    }
+    this.log.trace('conversation.forget', counts.open > 0 ? 'info' : 'ok', { ...counts });
     return counts;
   }
 

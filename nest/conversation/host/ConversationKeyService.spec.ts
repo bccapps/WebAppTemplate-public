@@ -7,12 +7,10 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Logger } from '@nestjs/common';
-import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { createHmac, hkdfSync } from 'node:crypto';
 import { HKDF_LABEL_HANDLES, HKDF_LABEL_REFS, deriveKey, hkdfLabelButtonMac } from '../core/connectors/core/cjs';
-import { STORAGE_SALT_FALLBACK } from '../../common/constants/crypt.constants';
-import { BUTTON_KEY_ID, ConversationKeyService, readDerivationSalt, readMasterKey, scopeMaster } from './ConversationKeyService';
+import { BUTTON_KEY_ID, ConversationKeyService, DERIVATION_SALT_SETUP_ERROR, readDerivationSalt, readMasterKey, scopeMaster } from './ConversationKeyService';
 
 const MASTER_HEX = '0f'.repeat(32);
 const SALT_A = 'salt-a-deployment';
@@ -74,35 +72,36 @@ describe('ConversationKeyService', () => {
     expect(a.refHasher().ref('telegram', '42')).not.toBe(b.refHasher().ref('telegram', '42'));
   });
 
-  it('chooses the salt like CryptService (the variable as it is, else its built-in constant); an empty value counts as absent', () => {
-    expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: ' keep spaces ' })).toEqual({ salt: Buffer.from(' keep spaces '), configured: true });
-    for (const absent of [undefined, '']) expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: absent })).toEqual({ salt: Buffer.from(STORAGE_SALT_FALLBACK), configured: false });
-    process.env.CRYPT_DB_MASTER_KEY = MASTER_HEX;
-    delete process.env.CRYPT_DB_DERIVATION_SALT;
-    expect(hex(new ConversationKeyService().handleKey())).toBe('c38a58e069e9583e75d996ba1383b87763b5e2f9f7d64e9d772e23f443226a0e');
-    process.env.CRYPT_DB_DERIVATION_SALT = '';
-    expect(hex(new ConversationKeyService().handleKey())).toBe('c38a58e069e9583e75d996ba1383b87763b5e2f9f7d64e9d772e23f443226a0e');
+  it('reads the salt as it is (UTF-8 bytes, spaces kept), like CryptService', () => {
+    expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: ' keep spaces ' })).toEqual(Buffer.from(' keep spaces '));
+    expect(readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: SALT_A })).toEqual(Buffer.from(SALT_A));
   });
 
-  it('warns once at startup, in production only, when no salt is set (and never says a key)', () => {
+  it('refuses to start without a salt (absent, empty or whitespace only) and says how to make one, where to put it and what changing it costs', () => {
     process.env.CRYPT_DB_MASTER_KEY = MASTER_HEX;
-    delete process.env.CRYPT_DB_DERIVATION_SALT;
-    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const env = process.env.NODE_ENV;
+    for (const absent of [undefined, '', '   ', '\n\t']) {
+      expect(() => readDerivationSalt({ CRYPT_DB_DERIVATION_SALT: absent })).toThrow(DERIVATION_SALT_SETUP_ERROR);
+      if (absent === undefined) delete process.env.CRYPT_DB_DERIVATION_SALT;
+      else process.env.CRYPT_DB_DERIVATION_SALT = absent;
+      expect(() => new ConversationKeyService()).toThrow('CRYPT_DB_DERIVATION_SALT');
+    }
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain('openssl rand -hex 32');
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain("node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"");
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain('CRYPT_DB_DERIVATION_SALT=<value>');
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain('back/.env');
+    expect(DERIVATION_SALT_SETUP_ERROR).toContain('back/.env.dev');
+    expect(DERIVATION_SALT_SETUP_ERROR).toMatch(/invalidates every conversation key/);
+  });
+
+  it('never puts the master key or the salt in the setup error', () => {
+    process.env.CRYPT_DB_MASTER_KEY = MASTER_HEX;
+    process.env.CRYPT_DB_DERIVATION_SALT = ' ';
     try {
-      process.env.NODE_ENV = 'test';
       new ConversationKeyService();
-      expect(warn).not.toHaveBeenCalled();
-      process.env.NODE_ENV = 'production';
-      new ConversationKeyService();
-      expect(warn).toHaveBeenCalledTimes(1);
-      expect(String(warn.mock.calls[0][0])).toContain('CRYPT_DB_DERIVATION_SALT');
-      process.env.CRYPT_DB_DERIVATION_SALT = SALT_A;
-      new ConversationKeyService();
-      expect(warn).toHaveBeenCalledTimes(1);
-    } finally {
-      process.env.NODE_ENV = env;
-      warn.mockRestore();
+      throw new Error('expected a setup error');
+    } catch (error) {
+      expect(String(error)).not.toContain(MASTER_HEX);
+      expect(String(error)).not.toContain(SALT_A);
     }
   });
 

@@ -7,9 +7,8 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { hkdfSync } from 'node:crypto';
-import { STORAGE_SALT_FALLBACK } from '../../common/constants/crypt.constants';
 import { ChannelRefHasher, HKDF_LABEL_HANDLES, HKDF_LABEL_REFS, deriveKey, hkdfLabelButtonMac } from '../core/connectors/core/cjs';
 import type { MacKey } from '../core/connectors/core/cjs';
 
@@ -30,15 +29,23 @@ export function readMasterKey(env: Record<string, string | undefined> = process.
 /** `info` of the first HKDF step, which mixes the deployment salt into the master secret (the framework's own HKDF has no salt parameter). */
 const DEPLOYMENT_SCOPE_INFO = 'vx.conversation.deployment.v1';
 
+/** The setup error of a missing salt: names the variable, the commands that make one, the file to add it to and the cost of changing it later. Never holds a value. */
+export const DERIVATION_SALT_SETUP_ERROR = [
+  '[conversation] CRYPT_DB_DERIVATION_SALT is missing or empty: the app cannot start without it (the conversation keys are scoped by it).',
+  '  Generate a value:  openssl rand -hex 32',
+  `              or:  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
+  '  Then add the line  CRYPT_DB_DERIVATION_SALT=<value>  to back/.env (dev: back/.env.dev; the desktop app generates it by itself).',
+  '  Keep it: changing it later invalidates every conversation key already issued (signed buttons, card handles, channel references).',
+].join('\n');
+
 /**
- * The deployment salt, chosen as `CryptService` does: `CRYPT_DB_DERIVATION_SALT` (UTF-8 bytes, as it is), else its built-in constant
- * (`STORAGE_SALT_FALLBACK`). An EMPTY value counts as absent (`CryptService` would take it as an empty salt: the template's `.env.example`
- * ships the variable blank). Two apps sharing `CRYPT_DB_MASTER_KEY` but not the salt get unrelated keys; without a salt they get the same keys.
+ * The deployment salt, REQUIRED: `CRYPT_DB_DERIVATION_SALT` as it is (UTF-8 bytes, as `CryptService` reads it). A missing, empty or whitespace-only
+ * value throws a setup error (`DERIVATION_SALT_SETUP_ERROR`), with no fallback: two apps sharing `CRYPT_DB_MASTER_KEY` must never share these keys.
  */
-export function readDerivationSalt(env: Record<string, string | undefined> = process.env): { salt: Buffer; configured: boolean } {
+export function readDerivationSalt(env: Record<string, string | undefined> = process.env): Buffer {
   const value = env.CRYPT_DB_DERIVATION_SALT;
-  const configured = value !== undefined && value !== '';
-  return { salt: Buffer.from(configured ? value : STORAGE_SALT_FALLBACK, 'utf8'), configured };
+  if (value === undefined || value.trim() === '') throw new Error(DERIVATION_SALT_SETUP_ERROR);
+  return Buffer.from(value, 'utf8');
 }
 
 /** The master secret scoped to the deployment: HKDF-SHA256(master, salt, `vx.conversation.deployment.v1`, 32 bytes). */
@@ -63,11 +70,7 @@ export class ConversationKeyService {
   private hasher?: ChannelRefHasher;
 
   constructor() {
-    const { salt, configured } = readDerivationSalt();
-    if (!configured && process.env.NODE_ENV === 'production') {
-      new Logger('ConversationKeys').warn('CRYPT_DB_DERIVATION_SALT is not set: apps sharing this master key share the conversation keys (set a salt per deployment)');
-    }
-    this.master = scopeMaster(readMasterKey(), salt);
+    this.master = scopeMaster(readMasterKey(), readDerivationSalt());
   }
 
   private derive(label: string): Uint8Array {

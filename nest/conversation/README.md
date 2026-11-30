@@ -1,6 +1,6 @@
 # Conversation module (back)
 
-> Plan d'intégration : `docs/conversation/integration-coeur-conversation.md` du projet AgentHub (phase P6, version 2), lots C1, C3a et C4a.
+> Plan d'intégration : `docs/conversation/integration-coeur-conversation.md` du projet AgentHub (phase P6, version 2), lots C1, C3a, C3b et C4a.
 > Côté front : `react/conversation/README.md`. Licence MIT. **Dernière vérification contre les sources : 2026-11-30**
 > (`nest/conversation/` ; cœur vendu `vx-conversation-core` `0.1.0+ecffcf7`, archive `dist/vx-conversation-core-0.1.0-wasm.tgz`).
 
@@ -48,15 +48,16 @@ aucune), chacune livrée par le lot qui en a besoin. Livré : `tickets` (C3a : l
 | `telegram/telegramProviders.ts` | `conversationTelegramProviders(options)`, `CONVERSATION_TELEGRAM_EXPORTS`. |
 | `ports.ts` | Les ports (annuaire, secrets, step-up, journal, préférences), les points d'extension `ConversationTargetResolver` et `ConversationParticipantErasure`, les jetons d'injection, `stepUpPurposeOf(conversationId, ticketId)`, `ConversationSecretError`. |
 | `conversationConfigSchema.ts`, `ConversationConfig.ts` | Schéma de configuration (`conversation_*`) et lecteur typé (valeur hors bornes = défaut). |
-| `conversationEntities.ts`, `entities/` | Les tables : `ConvDeliveryEntity`, `ConvCardHandleEntity`, `ConvConversationEntity`, `ConvConversationAccountEntity`, les quatre de Telegram (`CONVERSATION_TELEGRAM_ENTITIES` : `ConvConnectorStateEntity`, `ConvChannelLinkEntity`, `ConvLinkCodeEntity`, `ConvMessageRefEntity`), et `vccEntities.ts` qui **ré-exporte à dessein** les entités du kit vendu. |
+| `conversationEntities.ts`, `entities/` | Les tables : `ConvDeliveryEntity`, `ConvCardHandleEntity`, `ConvConversationEntity`, `ConvConversationAccountEntity`, `ConvUserChannelEntity` (C3b), les quatre de Telegram (`CONVERSATION_TELEGRAM_ENTITIES` : `ConvConnectorStateEntity`, `ConvChannelLinkEntity`, `ConvLinkCodeEntity`, `ConvMessageRefEntity`), et `vccEntities.ts` qui **ré-exporte à dessein** les entités du kit vendu. |
 | `host/loadConversationCore.ts` | Charge le WASM (`initFromDirectory`) et vérifie `CORE_API` ; échec = refus de démarrer (`ConversationCoreLoadError`). |
 | `host/ConversationKeyService.ts` | Les trois clés dérivées par HKDF de `CRYPT_DB_MASTER_KEY` **salée par `CRYPT_DB_DERIVATION_SALT`** (boutons, poignées, références). |
 | `host/ConversationDeliveryHost.ts` | Le `DeliveryHost` du cadre : réservation atomique, refs envoyées après `sent`, poignées de cartes. |
 | `host/ConversationCardResolver.ts`, `host/pressBindings.ts` | `handle → carte` pour `resolvePress`, liée au compte, à la discussion et au message d'envoi ; règles par canal. |
 | `host/ConversationConnectors.ts` | Le `ConnectorRegistry` du cadre branché sur l'hôte de livraison, le codec de boutons et le journal ; `register(connector, { default? })`, `unregister(canal, instance)`. |
 | `host/ConversationSecrets.ts` | Lecture d'un secret par référence, pour un propriétaire exact et un usage (`kind`), échec fermé. |
-| `host/ConversationTicketMaintenance.ts` | Purge quotidienne (billets clos, instantanés de conversations closes, conversations inactives sans billet, billets orphelins, livraisons, poignées, et par `ConversationLinkMaintenance` les références de messages et codes de liaison). |
-| `host/ConversationAccountErasure.ts` | Participant à l'effacement et à la purge de compte : `user_id` des tables `conv_*`, **et** les conversations du noyau du compte (`ConversationErasure`). |
+| `host/ConversationTicketMaintenance.ts` | Purge quotidienne (billets clos, instantanés de conversations closes, conversations inactives sans billet, billets orphelins, livraisons, poignées, et par `ConversationLinkMaintenance` les références de messages et codes de liaison) ; **`forget(conversationIds)`** (C3b) : l'app oublie des conversations de billets (voir « Rétention »). |
+| `host/ConversationUserChannels.ts` | Les interrupteurs de canal par personne (`conv_user_channel`, C3b) : `get`, `enabledFor(userIds, canal, { defaultEnabled })`, `setEnabled` (une instruction conditionnelle : jamais rallumé par la personne après un arrêt d'administrateur, `ADMIN_DISABLED`), `importRows` (reprise d'un ancien module : insertion ou rien, comptes ; l'arrêt d'administrateur de la source s'applique quand même à une ligne déjà posée — `admin_disabled` allumé, `enabled` éteint, instruction conditionnelle, compté `adminApplied` dans `present`), `forgetUser`. Le module n'en décide rien : l'app les lit avant de livrer. |
+| `host/ConversationAccountErasure.ts` | Participant à l'effacement et à la purge de compte : `user_id` des tables `conv_*` (`conv_user_channel` compris, C3b), **et** les conversations du noyau du compte (`ConversationErasure`). |
 | `host/ConversationHealthContributor.ts` | `checks.conversation = { status, core, coreApi, schema }` de `GET /api/v1/health` (`degraded`, avec les **comptes** `unindexed`, `unregisteredRecipients`, `erasureFailures`, tant qu'une alarme de `ConversationAlarms` est levée dans ce processus) : s'enregistre dans le `HealthContributorRegistry` de `common` à `onModuleInit` (aucun fournisseur de `HEALTH_CONTRIBUTORS` en conflit avec `infra`). |
 | `host/lazyHandlers.ts` | Les gestionnaires de l'app, passés au kit sans être instanciés (voir « Points d'extension »). |
 | `host/conversationTrace.ts` | Journal par défaut (`vtrace`) et relais des enregistrements du cœur, du kit et du cadre en traces de validation. |
@@ -76,7 +77,7 @@ aucune), chacune livrée par le lot qui en a besoin. Livré : `tickets` (C3a : l
 
 ## Intégration dans une app
 
-1. `node scripts/add-module.mjs conversation` (back et front) ; l'app doit déjà avoir `ScheduleModule.forRoot()` et `CRYPT_DB_MASTER_KEY`, et régler `CRYPT_DB_DERIVATION_SALT` **propre à son déploiement** (voir « Clés »).
+1. `node scripts/add-module.mjs conversation` (back et front) ; l'app doit déjà avoir `ScheduleModule.forRoot()` et `CRYPT_DB_MASTER_KEY`, et avoir un `CRYPT_DB_DERIVATION_SALT` **propre à son déploiement, obligatoire** (`openssl rand -hex 32` dans `back/.env` ; sans lui l'app ne démarre pas, `run.sh` et `deploy-full.sh` refusent : voir « Clés »).
 2. Options dans `back/src/config/pluginOptions.ts` (`routes` : voir « Endpoints exposés ») :
 
 ```ts
@@ -94,7 +95,7 @@ conversation: {
 ```
 
 3. **Lier le module = vouloir ses tables** : le glob `entities/` de `database` lit `conversationEntities` par `entities/*.ts` (jamais le dossier `core/`), donc
-   `DB_SCHEMA_MODE=sync` crée `vcc_conversation_snapshot`, `vcc_ticket`, `conv_delivery`, `conv_card_handle`, `conv_conversation`, `conv_conversation_account`, `conv_connector_state`, `conv_channel_link`, `conv_link_code`, `conv_message_ref` ; une app en `migrations` prend `ddl/`.
+   `DB_SCHEMA_MODE=sync` crée `vcc_conversation_snapshot`, `vcc_ticket`, `conv_delivery`, `conv_card_handle`, `conv_conversation`, `conv_conversation_account`, `conv_user_channel`, `conv_connector_state`, `conv_channel_link`, `conv_link_code`, `conv_message_ref` ; une app en `migrations` prend `ddl/`.
    Toutes sont **nouvelles** : aucune table existante n'est touchée. Une app qui garde ses propres tables de billets passe `ticketStore` (un `TicketStore`
    qui passe `describeTicketStoreConformance` du kit) : le module n'enregistre alors pas `vcc_ticket` pour ses dépôts et la purge ne touche pas aux billets.
 4. Le gabarit fait le reste : `tsc` et Jest ignorent le `.js` de `core/` (règle générique `modules_shared/*/core`), le `postbuild` du gabarit copie `core/` dans
@@ -149,7 +150,7 @@ route sert est celle que **la règle** nomme (jamais relue dans `req.user`).
 
 ## Entités
 
-Dix tables, toutes nouvelles (six du noyau et de l'hôte, quatre de Telegram). Instants en `bigint` millisecondes (transformeur `epochMillis` du kit, lu en nombre sur Postgres).
+Onze tables, toutes nouvelles (sept du noyau et de l'hôte, quatre de Telegram). Instants en `bigint` millisecondes (transformeur `epochMillis` du kit, lu en nombre sur Postgres).
 
 | Table | Rôle | Colonnes notables |
 | --- | --- | --- |
@@ -159,6 +160,7 @@ Dix tables, toutes nouvelles (six du noyau et de l'hôte, quatre de Telegram). I
 | `conv_card_handle` | `handle → carte` des boutons signés, avec où la carte a été envoyée, en **références à clé**. | unique `(handle, channel, instance, account_ref, chat_ref)`, `kind`, `card_ref`, `message_refs`, `expires_at`, `user_id`. |
 | `conv_conversation` | **Index des conversations du noyau** enregistrées par l'app (C3a) : la clé (`conversation_id`, celle des deux tables du noyau) et la date de rétention. Aucun contenu, aucun identifiant de participant. | `conversation_id` (clé), `retain_until` (date ferme, null = règle d'inactivité), `created_at`. |
 | `conv_conversation_account` | Les **comptes** qu'une conversation enregistrée concerne (destinataire d'un billet, personne d'une conversation de messages). C'est par `user_id` que l'effacement retrouve les lignes du noyau. | clé `(conversation_id, user_id)`, index `user_id`, `created_at`. |
+| `conv_user_channel` | Interrupteur d'une personne pour un canal de l'app (C3b ; AgentHub : `messaging`). Aucune adresse, aucun secret. | clé `(user_id, channel)`, `enabled`, `admin_disabled` (entiers 0 / 1 : types portables seulement), `position`, `created_at`, `updated_at` ; effacée avec le compte (`user_id`, règle `delete`). |
 | `conv_connector_state` | Bail, offset et santé d'une instance (un robot). Aucune donnée personnelle. | clé `(channel, instance)`, `poll_offset` (pas `offset` : mot réservé), `lease_owner`, `lease_until`, `failures`, `last_code`, `last_polled_at`, `last_update_at` (nullable, **ajoutée** ; voir « Offset périmé »). |
 | `conv_channel_link` | Compte d'une personne sur un canal, lié à un utilisateur par un robot. | unique `(channel, instance, sender_ref)`, `user_id`, `sender_ref` (à clé), `address` (**donnée personnelle en clair**), `label` (idem), `source` (`code`). |
 | `conv_link_code` | Code de liaison (hachage seulement). | unique `code_hash`, `channel`, `instance`, `user_id`, `expires_at`, `used_at`, `outcome`. |
@@ -300,10 +302,13 @@ Chaque port est une **classe fournie par l'app** (Nest injecte ses dépendances)
 **du cadre** (HKDF-SHA256, `info` = `vcc.connectors.<libellé>`, 32 octets, sans sel propre : le cadre n'en offre pas) sur ce secret salé, avec les libellés que le cadre **exporte** (jamais une chaîne écrite ici) : la clé MAC des boutons
 (`hkdfLabelButtonMac('a')` = `buttons.a`), la clé des poignées (`HKDF_LABEL_HANDLES`), la clé des références de canal (`HKDF_LABEL_REFS`). Une clé ne vérifie jamais
 pour une autre et aucune ne peut égaler une clé de stockage de `CryptService` (`info` `web3c:db:<espace>`, avec sel). Gardées en mémoire, jamais stockées ni tracées.
-**Le sel** est choisi **comme `CryptService`** : `CRYPT_DB_DERIVATION_SALT` tel quel (octets UTF-8), sinon la constante intégrée (`STORAGE_SALT_FALLBACK`) ; une valeur **vide**
-compte comme absente (`CryptService` la prendrait pour un sel vide ; le `.env.example` du gabarit livre la variable vide). **Sans sel configuré, deux apps qui partagent
-`CRYPT_DB_MASTER_KEY` ont les mêmes clés** (boutons, poignées, références : une même personne est alors liable d'une app à l'autre) : en production le démarrage
-avertit une fois (`ConversationKeys`) ; régler un sel propre à chaque déploiement.
+**Le sel est OBLIGATOIRE** (décision 2026-11-30) : `CRYPT_DB_DERIVATION_SALT` tel quel (octets UTF-8, comme `CryptService`), **sans repli** sur la constante intégrée
+(`STORAGE_SALT_FALLBACK` ; `CryptService` n'en a plus non plus : le sel est exigé dans toutes les apps, `requiredEnv` de `common`). Une valeur absente, vide ou faite d'espaces fait **échouer le démarrage** (`ConversationKeyService`
+lève `DERIVATION_SALT_SETUP_ERROR` à la construction : le nom de la variable, `openssl rand -hex 32` ou `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
+la ligne `CRYPT_DB_DERIVATION_SALT=<valeur>` à ajouter à `back/.env` (dev : `back/.env.dev` ; bureau : généré tout seul dans `secrets.json`), et l'avertissement que le changer
+plus tard invalide les clés déjà émises ; jamais la clé maître ni le sel) et le processus sort en code non nul. Le même contrôle, avant tout démarrage, build ou envoi, est fait par
+`scripts/check-required-env.mjs` (déclaré dans le `requiredEnv` du `module.json` de `common`) depuis `run.sh dev` et `deploy-full.sh`. Sans sel propre, deux apps qui partageraient
+`CRYPT_DB_MASTER_KEY` auraient les mêmes clés (une même personne liable d'une app à l'autre) : d'où l'obligation. Les specs posent un sel d'essai (`useTestKeyEnv()` de `testing/conversationHarness.ts`).
 Les vecteurs de référence sont figés dans `ConversationKeyService.spec.ts` (**gelés le 2026-11-30, avant tout bouton émis** : master `0f…0f`, sel `salt-a-deployment` ; un libellé,
 un sel ou un `info` changé invaliderait tous les boutons et références déjà émis).
 **Rotation** : changer `CRYPT_DB_MASTER_KEY` **ou `CRYPT_DB_DERIVATION_SALT`** change les trois (boutons déjà envoyés inactifs, références déjà stockées sans correspondance) ; pour la seule clé des
@@ -349,6 +354,8 @@ Chaque jour, sur un worker, une fois pour la flotte (`CronLockService.runIfDue('
   a pris effet, ses billets avec lui (conditionnellement aussi). Une conversation sans billet (de message) est retirée par `ConversationIndexRetention` ; les billets clos d'une conversation dont
   l'instantané a disparu le sont, et les lignes d'index d'une conversation purgée partent avec elle.
 - livraisons (`delivered`, ou `reserved` au bail échu) et poignées de cartes plus vieilles que `conversation_deliveryRetentionDays`.
+
+**Oubli à la demande (`forget(conversationIds)`, C3b)** : l'app a supprimé ce dont parlaient des conversations de billets (AgentHub : un projet) ; pour chacune, **quel que soit l'âge**, les billets clos, l'instantané inactif (même instruction conditionnelle que la purge), les poignées de cartes et l'index partent ; une conversation qui a encore quelque chose de vivant (billet ouvert, remise d'issue en cours, instantané éveillé ou sous bail) est gardée **entière** et comptée `open` : l'app annule ses billets puis rappelle. Ids inconnus ignorés (idempotent). Rend `{ forgotten, tickets, open }`, trace `conversation.forget` (comptes).
 - tables de liaison (`ConversationLinkMaintenance.purge(now)`, appelée après les poignées, même horloge) : références de messages envoyés de plus de 90 jours et codes de liaison échus. Sans ce fournisseur (maintenance bâtie à la main) : `messageRefs` et `linkCodes` valent 0.
 
 Trace `conversation.purge` (comptes : `conversations`, `tickets`, `deliveries`, `handles`, `messageRefs`, `expiredLinks` (le `linkCodes` du résultat : un champ dont le nom finit par « code » serait masqué), `idle`, `orphanTickets`, `unindexed`, `unregisteredRecipients`), `conversation.unindexed` et `conversation.recipients.unregistered` (ok `count: 0`, violation sinon, avec un `Logger.warn` et un état `degraded` de `/health`). Avec `ticketStore`, les billets ne sont pas touchés.
@@ -421,7 +428,7 @@ Libellés dans `locales/conversation.{fr,en}.json` (`conversation_<clé>` et `_d
 `conversation.core.loaded` (ok avec `version`, violation avec `code`), `conversation.delivery` (ok envoyé, info sauté avec `code` dont `KEPT_UNCERTAIN`, violation `DUPLICATE_SENT`),
 `conversation.poisoned` et `conversation.unhandled` (violations relayées du kit), `conversation.kit`, `conversation.log`, `conversation.connector`,
 `conversation.secret.refused` (**`info`** : un refus est attendu ; portée, usage, code), `conversation.purge`, `conversation.unindexed`, `conversation.registry` (info, `ACCOUNT_INACTIVE`),
-`conversation.erasure` (ok avec les comptes, `revoked` compris ; violation `ERASURE_FAILED` ou `ERASURE_INCOMPLETE` avec `remaining`), `conversation.recipients.unregistered` (ok `count: 0` / violation), `conversation.ticket.answer` (ok / info avec le code du refus / violation `INTERNAL` ; `conversationId` et `ticketId`), `conversation.ticket.stepup` (`required`, `consumed`, `refused` avec son code dont `WRONG_TICKET` et `CLAIM_EXPIRED` ; jamais la preuve), et celles de Telegram (« Traces (Telegram) »). Aucun contenu, jeton, adresse ni identifiant personnel : des identifiants de corrélation (conversation, clé de livraison :
+`conversation.forget` (comptes ; info si `open`), `conversation.user-channel` (ok, info `ADMIN_DISABLED`), `conversation.user-channel.import` (comptes ; violation si incohérents), `conversation.erasure` (ok avec les comptes, `revoked` compris ; violation `ERASURE_FAILED` ou `ERASURE_INCOMPLETE` avec `remaining`), `conversation.recipients.unregistered` (ok `count: 0` / violation), `conversation.ticket.answer` (ok / info avec le code du refus / violation `INTERNAL` ; `conversationId` et `ticketId`), `conversation.ticket.stepup` (`required`, `consumed`, `refused` avec son code dont `WRONG_TICKET` et `CLAIM_EXPIRED` ; jamais la preuve), et celles de Telegram (« Traces (Telegram) »). Aucun contenu, jeton, adresse ni identifiant personnel : des identifiants de corrélation (conversation, clé de livraison :
 empreintes par `vtrace`), des codes, des comptes. Registre : `validation/checks.json` (`validation/checks.spec.ts` : chaque trace émise est déclarée, chaque champ passe l'assainisseur).
 
 ## Sécurité (relecture indépendante demandée)
@@ -441,5 +448,6 @@ Depuis le back d'une app qui lie le module (Jest, `--maxWorkers=2`) : `npx jest 
 **jetable** nommé par `CONVERSATION_TEST_PG_URL` (`postgres://user@127.0.0.1:port/db`, un schéma par test, supprimé à la fin ; ignoré sinon). `node --test scripts/vendor-core.test.mjs`.
 `testing/erasure.testkit.ts` (registre, `ask`, effacement atomique et complet, conversations partagées, plafond dur, orphelins, alarmes, rétention de l'index) et `testing/ticketRoutes.testkit.ts` (la famille `tickets` de bout en bout par HTTP, noyau et WASM réels : poignées, preuve liée à la clé complète, effacement d'une personne d'un billet partagé) tournent sur SQLite **et** Postgres
 (`host/ConversationErasure.{sqlite,postgres}.spec.ts`, `tickets/ConversationTickets.{sqlite,postgres}.spec.ts`).
+`testing/userChannels.testkit.ts` (`conv_user_channel`, C3b) et `maintenance.testkit.ts` (dont `forget`) sur SQLite **et** Postgres (`host/ConversationUserChannels.*.spec.ts`, `host/ConversationTicketMaintenance.*.spec.ts`).
 `testing/links.testkit.ts` (liaisons, codes, annuaire, effacement, règle `participants`), `testing/fleet.testkit.ts` (flotte, bail, offset, gestionnaires, routes `channels`) et `testing/migration.testkit.ts` (reprise) sur le banc `testing/telegramRig.testkit.ts` (faux Bot API, noyau WASM réel) tournent sur SQLite **et** Postgres (`links/ConversationLinkService.*.spec.ts`, `telegram/TelegramFleet.*.spec.ts`, `telegram/ConversationTelegramMigration.*.spec.ts`).
 Le testkit du kit (`describeTicketStoreConformance`, courses sur deux connexions, deux moteurs réels) rejoue sur les tables du module (`TicketStore.{sqlite,postgres}.spec.ts`).

@@ -20,10 +20,10 @@ describe('ConversationAccountErasure (discovery by `user`)', () => {
   });
 
   it('names itself `conversation` and deletes (never nulls) the user_id of every host table on a purge', () => {
-    const erasure = new ConversationAccountErasure(null as never, null as never, null as never);
+    const erasure = new ConversationAccountErasure(null as never, null as never, null as never, null as never);
     expect([erasure.erasureKey, erasure.purgeKey]).toEqual(['conversation', 'conversation']);
     expect(CONVERSATION_PURGE_COLUMN_RULES.every((rule) => rule.action === 'delete' && rule.column === 'user_id')).toBe(true);
-    expect(CONVERSATION_PURGE_COLUMN_RULES.map((rule) => rule.table).sort()).toEqual(['conv_card_handle', 'conv_conversation_account', 'conv_delivery']);
+    expect(CONVERSATION_PURGE_COLUMN_RULES.map((rule) => rule.table).sort()).toEqual(['conv_card_handle', 'conv_conversation_account', 'conv_delivery', 'conv_user_channel']);
   });
 
   // The blocker of the kit tables is closed (C3a): the README no longer carries it, and it says how the erasure and the retention work. The behaviour

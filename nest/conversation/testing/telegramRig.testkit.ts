@@ -44,7 +44,7 @@ import { resolveTelegramOptions, type TelegramBotSource, type TelegramRuntimeOpt
 import { TelegramFleet } from '../telegram/TelegramFleet';
 import { TelegramLinkStartHandler } from '../telegram/TelegramLinkStartHandler';
 import { TelegramUpdateRouter } from '../telegram/TelegramUpdateRouter';
-import { fixedConfig, MemoryLog, openDatabase, TEST_MASTER_KEY, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
+import { fixedConfig, MemoryLog, openDatabase, useTestKeyEnv, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
 
 /** Every table the lot touches (the module's own: the Telegram lot's four are part of the host's). */
 export const TELEGRAM_TEST_ENTITIES = CONVERSATION_ENTITIES;
@@ -235,7 +235,7 @@ export function realCore(): Promise<LoadedCore> {
 
 /** The lot's services on `db`, with the real core and the fake Bot API. A second rig on the same `db` and `api` is another worker (its own registry, fleet, lease owner). */
 export async function buildTelegramRig(db: OpenDatabase, rigOptions: RigOptions = {}): Promise<TelegramRig> {
-  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  useTestKeyEnv();
   const api = rigOptions.api ?? new FakeBotApi();
   const secrets = rigOptions.secrets ?? new FakeSecretStore();
   const log = rigOptions.log ?? new MemoryLog();

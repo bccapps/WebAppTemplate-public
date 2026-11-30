@@ -16,6 +16,8 @@ CREATE TABLE "conv_link_code" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" 
 
 CREATE TABLE "conv_message_ref" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL, "ref" varchar(64) NOT NULL, "conversation_id" varchar(256) NOT NULL, "subject" varchar(256) NOT NULL DEFAULT (''), "user_id" integer, "created_at" bigint NOT NULL);
 
+CREATE TABLE "conv_user_channel" ("user_id" integer NOT NULL, "channel" varchar(32) NOT NULL, "enabled" integer NOT NULL DEFAULT (0), "admin_disabled" integer NOT NULL DEFAULT (0), "position" integer NOT NULL DEFAULT (0), "created_at" bigint NOT NULL, "updated_at" bigint NOT NULL, PRIMARY KEY ("user_id", "channel"));
+
 CREATE TABLE "vcc_conversation_snapshot" ("conversation_id" varchar(256) PRIMARY KEY NOT NULL, "core_api" integer NOT NULL, "core_version" varchar(64) NOT NULL, "snapshot" text NOT NULL, "last_t" bigint NOT NULL, "wake_at" bigint, "lease_owner" varchar(64), "lease_until" bigint, "revision" integer NOT NULL, "updated_at" bigint NOT NULL);
 
 CREATE TABLE "vcc_ticket" ("conversation_id" varchar(256) NOT NULL, "id" varchar(256) NOT NULL, "source" varchar(256) NOT NULL, "correlation_id" varchar(256) NOT NULL, "status" varchar(16) NOT NULL, "expires_at" bigint NOT NULL, "claim_kind" varchar(16), "claim_until" bigint, "dispatch_state" varchar(16) NOT NULL, "dispatch_attempts" integer NOT NULL, "dispatch_next_at" bigint, "body" text NOT NULL, PRIMARY KEY ("conversation_id", "id"));

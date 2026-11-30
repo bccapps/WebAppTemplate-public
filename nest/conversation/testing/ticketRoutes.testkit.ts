@@ -40,7 +40,7 @@ import { ConversationHumanSessionInterceptor } from '../tickets/humanSession';
 import { encodeTicketHandle } from '../tickets/ticketHandle';
 import { ConversationAnswerProofs } from '../tickets/ConversationAnswerProofs';
 import { standardHumanSessionUserId, type ConversationHumanSession, type ConversationRequest } from '../tickets/ticketPorts';
-import { MemoryLog, openDatabase, TEST_MASTER_KEY, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
+import { MemoryLog, openDatabase, useTestKeyEnv, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
 
 const BASE = '/api/v1/conversation/me/tickets';
 const HOUR = 3_600_000;
@@ -114,7 +114,7 @@ interface Booted {
 }
 
 async function boot(database: OpenDatabase, schema: HarnessDatabase, tickets: unknown): Promise<Booted> {
-  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  useTestKeyEnv();
   const options = database.dataSource.options as unknown as { url?: string; schema?: string };
   const connection = schema.type === 'sqlite' ? { type: 'better-sqlite3' as const, database: ':memory:' } : { type: 'postgres' as const, url: options.url, schema: options.schema };
   const module = await Test.createTestingModule({

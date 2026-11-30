@@ -12,7 +12,7 @@ import { ingestPolled, type HttpClient } from '../core/connectors/core/cjs';
 import { messageRawId, TelegramConnector } from '../core/connectors/telegram/cjs';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { FakeBotApi, fakeToken, textUpdate, TELEGRAM_TEST_ENTITIES } from '../testing/telegramRig.testkit';
-import { TEST_MASTER_KEY } from '../testing/conversationHarness';
+import { useTestKeyEnv } from '../testing/conversationHarness';
 import { TELEGRAM_CHANNEL, TELEGRAM_PRESS_RULE, updateIdOf } from './telegramConstants';
 
 describe('updateIdOf', () => {
@@ -28,7 +28,7 @@ describe('updateIdOf', () => {
 
 describe('the Telegram press rule', () => {
   it('names the origin facts the connector writes and hashes message ids as the connector does', async () => {
-    process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+    useTestKeyEnv();
     const refOf = new ConversationKeyService().refHasher().forChannel(TELEGRAM_CHANNEL);
     const api = new FakeBotApi();
     const connector = new TelegramConnector({ token: fakeToken('424242'), http: api as HttpClient });

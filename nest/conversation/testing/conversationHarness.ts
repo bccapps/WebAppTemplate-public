@@ -27,6 +27,14 @@ import type { ConversationLog, ConversationTargetResolver, ConversationTraceOutc
 
 /** A 32-byte test master key (hex). Never a real one. */
 export const TEST_MASTER_KEY = '0f'.repeat(32);
+/** Deployment salt of the specs (`CRYPT_DB_DERIVATION_SALT` is required: `ConversationKeyService` refuses to start without it). */
+export const TEST_DERIVATION_SALT = 'conversation-test-deployment';
+
+/** Sets the two secrets `ConversationKeyService` reads, to the specs' values. Call it before the module or the service is built. */
+export function useTestKeyEnv(): void {
+  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  process.env.CRYPT_DB_DERIVATION_SALT = TEST_DERIVATION_SALT;
+}
 
 export type HarnessDatabase = { type: 'sqlite' } | { type: 'postgres'; url: string; schema: string };
 
@@ -179,7 +187,7 @@ export interface DeliveryRig {
 
 /** The delivery stack on `database`: host, registry with a fake connector, card resolver. A second rig on the same database is another worker. */
 export function buildDeliveryRig(database: OpenDatabase, options: { leaseMs?: number; connector?: FakeConnector; log?: MemoryLog } = {}): DeliveryRig {
-  process.env.CRYPT_DB_MASTER_KEY = TEST_MASTER_KEY;
+  useTestKeyEnv();
   const keys = new ConversationKeyService();
   const bindings = new PressBindings().register('test', TEST_RULE);
   const targets = new FakeTargets();

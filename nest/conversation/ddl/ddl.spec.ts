@@ -43,8 +43,8 @@ describe('conversation reference DDL — Postgres', () => {
   (dataSource as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
   const names = (entities: Function[]): string[] => entities.map((entity) => dataSource.getMetadata(entity).tableName).sort();
 
-  it('ten tables, the kit\'s, the host\'s and Telegram\'s; without the app ticket store, nine', () => {
-    const host = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref'];
+  it('eleven tables, the kit\'s, the host\'s and Telegram\'s; without the app ticket store, ten', () => {
+    const host = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref', 'conv_user_channel'];
     expect(names(CONVERSATION_ENTITIES)).toEqual([...host, 'vcc_conversation_snapshot', 'vcc_ticket']);
     expect(names(CONVERSATION_ENTITIES_WITHOUT_TICKETS)).toEqual([...host, 'vcc_conversation_snapshot']);
   });
