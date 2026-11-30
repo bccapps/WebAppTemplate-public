@@ -19,20 +19,20 @@ describe('ConversationAccountErasure (discovery by `user`)', () => {
     expect(Reflect.getMetadata(ACCOUNT_PURGE_PARTICIPANT, ConversationAccountErasure)).toBe(true);
   });
 
-  it('names itself `conversation` and deletes (never nulls) the user_id of both host tables on a purge', () => {
-    const erasure = new ConversationAccountErasure(null as never, null as never);
+  it('names itself `conversation` and deletes (never nulls) the user_id of every host table on a purge', () => {
+    const erasure = new ConversationAccountErasure(null as never, null as never, null as never);
     expect([erasure.erasureKey, erasure.purgeKey]).toEqual(['conversation', 'conversation']);
     expect(CONVERSATION_PURGE_COLUMN_RULES.every((rule) => rule.action === 'delete' && rule.column === 'user_id')).toBe(true);
-    expect(CONVERSATION_PURGE_COLUMN_RULES.map((rule) => rule.table).sort()).toEqual(['conv_card_handle', 'conv_delivery']);
+    expect(CONVERSATION_PURGE_COLUMN_RULES.map((rule) => rule.table).sort()).toEqual(['conv_card_handle', 'conv_conversation_account', 'conv_delivery']);
   });
 
-  // The erasure does not reach the kit's tables yet (no `user_id` on `vcc_conversation_snapshot` / `vcc_ticket`; the retention purge skips a
-  // conversation with no ticket). It is a BLOCKER for C3/C6, kept visible in the README. This test fails the day the gap is closed (the rules or
-  // the README must then change together), and fails if the README stops saying it while the gap stands.
-  it('keeps the known erasure gap of the kit tables visible: the README names the blocker while the rules do not reach vcc_* tables', () => {
+  // The blocker of the kit tables is closed (C3a): the README no longer carries it, and it says how the erasure and the retention work. The behaviour
+  // itself is proven on both engines by `testing/erasure.testkit.ts`; this guard fails if the blocker note comes back without the rules changing.
+  it('the README no longer carries the erasure blocker and documents the erasure and the retention of the kit tables', () => {
     const readme = readFileSync(join(__dirname, '..', 'README.md'), 'utf8');
-    expect(readme).toMatch(/BLOQUANT avant les vraies conversations de message \(C3 \/ C6\)/);
-    expect(readme).toContain('vcc_conversation_snapshot');
-    expect(CONVERSATION_PURGE_COLUMN_RULES.some((rule) => rule.table.startsWith('vcc_'))).toBe(false);
+    expect(readme).not.toMatch(/BLOQUANT avant les vraies conversations/);
+    expect(readme).toContain('conv_conversation_account');
+    expect(readme).toContain('ConversationRegistry');
+    expect(CONVERSATION_PURGE_COLUMN_RULES.some((rule) => rule.table === 'conv_conversation_account')).toBe(true);
   });
 });

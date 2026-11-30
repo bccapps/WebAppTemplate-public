@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+a8b4308",
+  "stamp": "0.1.0+ecffcf7",
   "coreApi": 1,
   "schemaVersion": "1.5.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "1acc409af991d8e35ac02675430b6ee90a7cca37d54d73dd2ad5a478d975eb90",
+      "sha256": "8de39f0c8064072d4448aa9bccdde8eb3adcb715ae3c41eb112f11e506c49aa1",
       "path": "VERSION"
     },
     {
@@ -732,11 +732,11 @@
       "path": "connectors/telegram/cjs/botApi.js"
     },
     {
-      "sha256": "5906a6ceb6aecab9be07420f593609ee99fb22b2cff28be85a5e7f5d2168fadf",
+      "sha256": "1957be6b53bdcc1575bf45f7528b47e4eea46ad73fa653ca475e59c69d4d1a4a",
       "path": "connectors/telegram/cjs/connector.d.ts"
     },
     {
-      "sha256": "ef49e4fb3dfc4df36911e84de87574b0173234c4aa69525e25ba6863b60553ee",
+      "sha256": "145ee446bf408a2da6534087b5bab0e10b410508adb1e04d35ca5abfcd87dde2",
       "path": "connectors/telegram/cjs/connector.js"
     },
     {
@@ -792,11 +792,11 @@
       "path": "connectors/telegram/cjs/package.json"
     },
     {
-      "sha256": "94695c824309c6259e307cf29347c6bcf08a750c709b88a27410fbdd068e5956",
+      "sha256": "b02b4b8897a4b162fd784aa64c5f23883a78e681e025c4a498fd1f7b1a1960b8",
       "path": "connectors/telegram/cjs/poller.d.ts"
     },
     {
-      "sha256": "6bf57f1397de5cd711061f7dd0cf5fcd7ea1c3fb51f7b67659143859678c7630",
+      "sha256": "acef754f0f18db8ed4c03b4fa05945de086ff3365278a63813285f5f4e24c760",
       "path": "connectors/telegram/cjs/poller.js"
     },
     {
@@ -812,7 +812,7 @@
       "path": "connectors/telegram/cjs/updates.d.ts"
     },
     {
-      "sha256": "888959ee05369290d3f6069a20e1c1db3e3b7d4dd335bdab453abd45135990ec",
+      "sha256": "0eff33471a8d57eb7872c5a3eb965f0a42bb60fb4c14d9ee921256a067baf200",
       "path": "connectors/telegram/cjs/updates.js"
     },
     {
@@ -832,11 +832,11 @@
       "path": "connectors/telegram/esm/botApi.js"
     },
     {
-      "sha256": "9fe08b6e4fbfce115811c4e8c41a9132a5aca9659c97f1a50dc1518595f4c847",
+      "sha256": "523c805cabb3ad1740fb86cded46e7720636fe94cc8d24eecb3180d0090d391f",
       "path": "connectors/telegram/esm/connector.d.ts"
     },
     {
-      "sha256": "eee0f7a55feff69b3378df9929c346cf0433fcec991623d3e2e77da5e802c1df",
+      "sha256": "0bc172423e4496a1f850f07a14dc7f041621e63357bb401db22e2619476ae6a7",
       "path": "connectors/telegram/esm/connector.js"
     },
     {
@@ -892,11 +892,11 @@
       "path": "connectors/telegram/esm/package.json"
     },
     {
-      "sha256": "9a61b65527690b908c50a2408ebef8326689e072ec299261f6b8d973d79654df",
+      "sha256": "3c7341587f135985c7809ba39f3c75d341ab005348c2739d47fca0c2bb2e659c",
       "path": "connectors/telegram/esm/poller.d.ts"
     },
     {
-      "sha256": "70513be2c4760bace3f1308024a4d15fbe7933a3bd1fd22826f99337e14c8e6d",
+      "sha256": "37d408041b7bbd586e5165fcd787c0c8ca4f73b952b333ff5e0b9fd1f9ea3de4",
       "path": "connectors/telegram/esm/poller.js"
     },
     {
@@ -912,7 +912,7 @@
       "path": "connectors/telegram/esm/updates.d.ts"
     },
     {
-      "sha256": "754e2d20a081663ac1bc6f9040191295ea7395752129a3b22d6a7a1301b0b842",
+      "sha256": "8e67ecbf37f661416d5ba238594be1770e1f3439631212995eb28b93f08e3ca7",
       "path": "connectors/telegram/esm/updates.js"
     },
     {

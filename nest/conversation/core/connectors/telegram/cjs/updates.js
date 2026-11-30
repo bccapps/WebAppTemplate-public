@@ -34,7 +34,7 @@ function boundText(text, max = exports.INBOUND_MAX_CHARS) {
     const points = [...clean];
     return points.length <= max ? clean : `${points.slice(0, max - 1).join('')}…`;
 }
-/** The sender and chat of a message of a private chat with a person; otherwise why it is ignored (a fixed code). */
+/** The sender and chat of a message of a private chat with a person (chat id = the person's own id); otherwise why it is ignored (a fixed code). */
 function personOf(message) {
     const { chat, from } = message;
     if (!isRecord(chat) || chat.type !== 'private')
@@ -45,7 +45,11 @@ function personOf(message) {
         return 'BOT_SENDER';
     const userId = idString(from.id);
     const chatId = idString(chat.id);
-    return userId === null || chatId === null ? 'NO_SENDER' : { userId, chatId, from };
+    if (userId === null || chatId === null)
+        return 'NO_SENDER';
+    // In a private chat the chat id IS the person's own id. A host revokes and addresses by either one (link `address`, card account, sender
+    // reference): an update where they differ is not a private chat with that person, whatever `type` says (fail closed).
+    return chatId === userId ? { userId, chatId, from } : 'NOT_PRIVATE';
 }
 function envelopeOf(site, context, updateRef, person) {
     return {

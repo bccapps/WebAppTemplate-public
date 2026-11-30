@@ -10,19 +10,46 @@
 export { ConversationModule } from './ConversationModule';
 export { plugin } from './plugin';
 export type { ConversationPluginOptions } from './plugin';
-export type { ConversationModuleOptions, ConversationRuntimeOptions } from './conversationOptions';
+export type { ConversationChannelRoutesOptions, ConversationModuleOptions, ConversationRuntimeOptions } from './conversationOptions';
 export * from './ports';
 export { ConversationConfig } from './ConversationConfig';
 export { CONVERSATION_ENTITIES, CONVERSATION_ENTITIES_WITHOUT_TICKETS, CONVERSATION_HOST_ENTITIES } from './conversationEntities';
+export { ConvConversationAccountEntity } from './entities/ConvConversationAccountEntity';
+export { ConvConversationEntity } from './entities/ConvConversationEntity';
 export { ConversationConnectors } from './host/ConversationConnectors';
 export { ConversationCardResolver } from './host/ConversationCardResolver';
 export { ConversationDeliveryHost, DeliveryInFlightError } from './host/ConversationDeliveryHost';
 export { ConversationKeyService } from './host/ConversationKeyService';
 export { ConversationSecrets } from './host/ConversationSecrets';
 export { ConversationTicketMaintenance } from './host/ConversationTicketMaintenance';
+export { ConversationErasure } from './host/ConversationErasure';
+export type { ErasureCounts, ErasureLimits } from './host/ConversationErasure';
+export { ConversationAlarms } from './host/ConversationAlarms';
+export type { ConversationAlarmCounts } from './host/ConversationAlarms';
+export { ConversationIndexRetention } from './host/ConversationIndexRetention';
+export { CONVERSATION_ACCOUNTS_MAX, CONVERSATION_ID_MAX, ConversationRegistry, ConversationRegistryError } from './host/ConversationRegistry';
+export type { AskEvent, ConversationRegistryErrorCode, RegisterConversation } from './host/ConversationRegistry';
+export { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
+export { ConversationTicketError } from './tickets/ConversationTicketError';
+export type { ConversationTicketErrorCode } from './tickets/ConversationTicketError';
+export { ConversationTicketService } from './tickets/ConversationTicketService';
+export { encodeTicketHandle, parseTicketHandle } from './tickets/ticketHandle';
+export type { TicketRef } from './tickets/ticketHandle';
+export type { ConversationTicketDto } from './tickets/ticketDto';
+export {
+  CONVERSATION_FRESH_PROOF_METHODS,
+  CONVERSATION_HUMAN_SESSION,
+  DEFAULT_PARTICIPANT_RULE,
+  StandardHumanSession,
+  conversationParticipantId,
+  conversationUserOfParticipant,
+  standardHumanSessionUserId,
+} from './tickets/ticketPorts';
+export type { ConversationHumanSession, ConversationParticipantRule, ConversationRequest, ConversationTicketRoutesOptions, ResolvedTicketRoutes } from './tickets/ticketPorts';
 export type { PurgeCounts, PurgeLimits } from './host/ConversationTicketMaintenance';
 export { ConversationCoreLoadError, loadConversationCore } from './host/loadConversationCore';
 export type { LoadedCore } from './host/loadConversationCore';
 export { PressBindings } from './host/pressBindings';
 export type { PressBindingRule } from './host/pressBindings';
 export { ConversationHost, ConversationStore, TickScheduler } from './core/kits/nest';
+export * from './telegram';

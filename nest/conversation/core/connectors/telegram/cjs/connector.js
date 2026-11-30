@@ -38,6 +38,10 @@ class TelegramConnector {
     get offset() {
         return this.#poller.offset;
     }
+    /** Drops the offset kept here (see `Poller.resetOffset`): the next poll asks for whatever Telegram holds. Between two polls only. */
+    resetOffset() {
+        this.#poller.resetOffset();
+    }
     pollHealth() {
         return this.#poller.health();
     }

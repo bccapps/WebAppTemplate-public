@@ -12,13 +12,21 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { VccConversationSnapshotEntity, VccTicketEntity } from '../core/kits/nest';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
+import { ConvConversationAccountEntity } from '../entities/ConvConversationAccountEntity';
+import { ConvConversationEntity } from '../entities/ConvConversationEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConversationAccountErasure } from '../host/ConversationAccountErasure';
+import { ConversationAlarms } from '../host/ConversationAlarms';
+import { ConversationErasure } from '../host/ConversationErasure';
+import { ConversationIndexRetention } from '../host/ConversationIndexRetention';
 import { ConversationTicketMaintenance } from '../host/ConversationTicketMaintenance';
+import type { ConversationLinkMaintenance } from '../links/ConversationLinkMaintenance';
+import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
 import { fixedConfig, MemoryLog, openDatabase, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
 
 const DAY = 86_400_000;
 const NOW = 1_800_000_000_000;
+const runtime = (kitTickets: boolean) => ({ background: false, kitTickets, tickets: null, participants: DEFAULT_PARTICIPANT_RULE });
 
 interface TicketSeed {
   conversationId: string;
@@ -36,18 +44,33 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
 
     const tickets = () => db.dataSource.getRepository(VccTicketEntity);
     const snapshots = () => db.dataSource.getRepository(VccConversationSnapshotEntity);
-    const build = (withTickets = true): ConversationTicketMaintenance =>
+    const build = (withTickets = true, links: ConversationLinkMaintenance | null = null): ConversationTicketMaintenance =>
       new ConversationTicketMaintenance(
         withTickets ? tickets() : null,
         snapshots(),
         db.dataSource.getRepository(ConvDeliveryEntity),
         db.dataSource.getRepository(ConvCardHandleEntity),
+        indexRetention(withTickets),
         fixedConfig(),
         log,
-        { background: false, kitTickets: withTickets },
+        runtime(withTickets),
         { runIfDue: async (_key: string, _ms: number, run: () => Promise<void>) => { await run(); return true; } } as never,
         { isWorker: () => true } as never,
+        new ConversationAlarms(),
+        links,
       );
+
+    const indexRetention = (withTickets = true): ConversationIndexRetention =>
+      new ConversationIndexRetention(
+        db.dataSource.getRepository(ConvConversationEntity),
+        db.dataSource.getRepository(ConvConversationAccountEntity),
+        snapshots(),
+        withTickets ? tickets() : null,
+        runtime(withTickets),
+      );
+
+    const accountErasure = (withTickets = true): ConversationErasure =>
+      new ConversationErasure(db.dataSource.getRepository(ConvConversationAccountEntity), runtime(withTickets), log, { get: () => ({ submit: async () => ({}) }) } as never, null, new ConversationAlarms());
 
     async function seedTicket(seed: TicketSeed): Promise<void> {
       await tickets().insert({
@@ -81,7 +104,7 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       await seedSnapshot('q:a:1');
       await seedTicket({ conversationId: 'q:a:1' });
       await seedTicket({ conversationId: 'q:a:1', id: 'second', status: 'expired', dispatchState: 'failed' });
-      expect(await maintenance.purge(NOW)).toEqual({ conversations: 1, tickets: 2, deliveries: 0, handles: 0 });
+      expect(await maintenance.purge(NOW)).toEqual({ conversations: 1, tickets: 2, deliveries: 0, handles: 0, messageRefs: 0, linkCodes: 0, idle: 0, orphanTickets: 0, unindexed: 0, unregisteredRecipients: 0 });
       expect(await tickets().count()).toBe(0);
       expect(await snapshots().count()).toBe(0);
       expect(log.of('conversation.purge')).toMatchObject([{ outcome: 'ok', fields: { conversations: 1, tickets: 2 } }]);
@@ -165,7 +188,7 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
 
     it('removes the closed tickets of a conversation whose snapshot is already gone, and only those', async () => {
       await seedTicket({ conversationId: 'q:orphan' });
-      await seedTicket({ conversationId: 'q:orphan-live', status: 'open' });
+      await seedTicket({ conversationId: 'q:orphan-live', status: 'open', expiresAt: NOW + DAY });
       expect(await maintenance.purge(NOW)).toMatchObject({ conversations: 0, tickets: 1 });
       expect((await tickets().find()).map((ticket) => ticket.conversationId)).toEqual(['q:orphan-live']);
     });
@@ -181,15 +204,23 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       ]);
       const handle = (id: string, expiresAt: number) => ({ id, handle: id.slice(0, 12), conversationId: 'c', kind: 'question', cardRef: 't', partIndex: null, channel: 'test', instance: '', userId: null, accountRef: 'a', chatRef: 'c', messageRefs: '[]', expiresAt, createdAt: expiresAt });
       await db.dataSource.getRepository(ConvCardHandleEntity).insert([handle('expired-handle', NOW - 40 * DAY), handle('live-handle', NOW + DAY)]);
-      expect(await maintenance.purge(NOW)).toEqual({ conversations: 0, tickets: 0, deliveries: 2, handles: 1 });
+      expect(await maintenance.purge(NOW)).toEqual({ conversations: 0, tickets: 0, deliveries: 2, handles: 1, messageRefs: 0, linkCodes: 0, idle: 0, orphanTickets: 0, unindexed: 0, unregisteredRecipients: 0 });
       expect((await deliveries.find()).map((delivery) => delivery.id).sort()).toEqual(['new-delivered', 'old-live']);
     });
 
     it('with an app ticket store (no vcc_ticket repository) it purges deliveries and handles and leaves tickets and snapshots alone', async () => {
       await seedSnapshot('q:a:1');
       await seedTicket({ conversationId: 'q:a:1' });
-      expect(await build(false).purge(NOW)).toEqual({ conversations: 0, tickets: 0, deliveries: 0, handles: 0 });
+      expect(await build(false).purge(NOW)).toEqual({ conversations: 0, tickets: 0, deliveries: 0, handles: 0, messageRefs: 0, linkCodes: 0, idle: 0, orphanTickets: 0, unindexed: 1, unregisteredRecipients: 0 });
       expect(await tickets().count()).toBe(1);
+    });
+
+    it('the purge runs the link tables\' retention (message references, link codes) with the same clock and reports its counts', async () => {
+      const purgeLinks = jest.fn(async (_now?: number) => ({ messageRefs: 3, linkCodes: 2 }));
+      const withLinks = build(true, { purge: purgeLinks } as unknown as ConversationLinkMaintenance);
+      expect(await withLinks.purge(NOW)).toMatchObject({ conversations: 0, messageRefs: 3, linkCodes: 2 });
+      expect(purgeLinks).toHaveBeenCalledWith(NOW);
+      expect(log.of('conversation.purge')).toMatchObject([{ outcome: 'ok', fields: { messageRefs: 3, expiredLinks: 2 } }]);
     });
 
     it('tick() runs the purge once and never throws, even when the purge fails', async () => {
@@ -206,7 +237,7 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       await deliveries.insert([{ ...mine, id: 'd1', deliveryKey: 'k1', userId: 7 }, { ...mine, id: 'd2', deliveryKey: 'k2', userId: 8 }, { ...mine, id: 'd3', deliveryKey: 'k3', userId: null }]);
       const handle = (id: string, userId: number | null) => ({ id, handle: id, conversationId: 'c', kind: 'question', cardRef: 't', partIndex: null, channel: 'test', instance: '', userId, accountRef: id, chatRef: 'c', messageRefs: '[]', expiresAt: 1, createdAt: 1 });
       await db.dataSource.getRepository(ConvCardHandleEntity).insert([handle('h1', 7), handle('h2', 8)]);
-      const erasure = new ConversationAccountErasure(deliveries, db.dataSource.getRepository(ConvCardHandleEntity));
+      const erasure = new ConversationAccountErasure(deliveries, db.dataSource.getRepository(ConvCardHandleEntity), accountErasure());
       await erasure.onAccountErased(7);
       await erasure.onAccountErased(7);
       expect((await deliveries.find()).map((delivery) => delivery.id).sort()).toEqual(['d2', 'd3']);
@@ -214,6 +245,7 @@ export function describeMaintenance(name: string, database: () => HarnessDatabas
       expect(erasure.purgeColumnRules).toEqual([
         { table: 'conv_delivery', column: 'user_id', action: 'delete' },
         { table: 'conv_card_handle', column: 'user_id', action: 'delete' },
+        { table: 'conv_conversation_account', column: 'user_id', action: 'delete' },
       ]);
     });
   });

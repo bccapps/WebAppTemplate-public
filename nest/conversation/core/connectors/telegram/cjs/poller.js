@@ -57,6 +57,15 @@ class Poller {
     get offset() {
         return this.#offset;
     }
+    /**
+     * Forgets the offset (and any batch waiting to be confirmed): the next `getUpdates` carries none. For a host that found the stored offset
+     * stale: after a week without updates Telegram restarts its ids at a random number, possibly below the offset, and every update would be dropped.
+     * Call it between two polls, once nothing is pending (an empty poll).
+     */
+    resetOffset() {
+        this.#offset = null;
+        this.#pending = null;
+    }
     health() {
         const nextDelayMs = this.#failures === 0 ? exports.MIN_SPACING_MS : (0, failures_js_1.pollDelayMs)(this.#failures, this.#last);
         return { failures: this.#failures, lastCode: this.#lastCode, nextDelayMs };

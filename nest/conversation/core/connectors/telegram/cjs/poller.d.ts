@@ -40,6 +40,12 @@ export declare class Poller {
     constructor(options: PollerOptions);
     /** The offset of the last `getUpdates` call: every update below it is confirmed to Telegram (the host may persist it). */
     get offset(): number | null;
+    /**
+     * Forgets the offset (and any batch waiting to be confirmed): the next `getUpdates` carries none. For a host that found the stored offset
+     * stale: after a week without updates Telegram restarts its ids at a random number, possibly below the offset, and every update would be dropped.
+     * Call it between two polls, once nothing is pending (an empty poll).
+     */
+    resetOffset(): void;
     health(): PollHealth;
     /** One long poll; the decoded batch (an array of raw updates) or a `TelegramPollError`. Never two at once. */
     poll(): Promise<unknown[]>;

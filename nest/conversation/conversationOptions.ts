@@ -10,14 +10,23 @@
 import type { ModuleMetadata, Type } from '@nestjs/common';
 import type { HostHandlers, TicketStore } from './core/kits/nest';
 import type { HandlerName } from './host/lazyHandlers';
+import type { ConversationTelegramOptions } from './telegram/telegramOptions';
+import { resolveParticipantRule, resolveTicketRoutes, type ConversationHumanSession, type ConversationParticipantRule, type ConversationTicketRoutesOptions, type ResolvedTicketRoutes } from './tickets/ticketPorts';
 import type {
   ConversationDirectory,
   ConversationLog,
+  ConversationParticipantErasure,
   ConversationPrefs,
   ConversationSecretStore,
   ConversationStepUp,
   ConversationTargetResolver,
 } from './ports';
+
+/** `routes.channels` as an app gives it. */
+export interface ConversationChannelRoutesOptions {
+  /** The human-session rule (default `StandardHumanSession`); one rule for every route family: the same class as `routes.tickets.humanSession` when both are on. */
+  humanSession?: Type<ConversationHumanSession>;
+}
 
 /** `ConversationModule.forRoot(options)`. */
 export interface ConversationModuleOptions {
@@ -49,10 +58,32 @@ export interface ConversationModuleOptions {
   /** Resolves the address of a delivery (see `ConversationTargetResolver`). */
   targets?: Type<ConversationTargetResolver>;
   /**
+   * How an account is named in the core and back (default `u:<userId>`): used by the tickets routes, the erasure (the participant to revoke) and
+   * `ConversationRegistry.ask`. `userOf` must undo `idOf` (checked at setup).
+   */
+  participants?: ConversationParticipantRule;
+  /** Called for each SHARED conversation a person is erased from, so the app can redact that person's parts of the shared state (see `ConversationParticipantErasure`). */
+  participantErasure?: Type<ConversationParticipantErasure>;
+  /**
    * An app with its OWN ticket tables passes its `TicketStore` (it must pass `describeTicketStoreConformance` of the vendored kit): the
    * module then does not register `vcc_ticket`. Default: the kit's `TypeOrmTicketStore` on `vcc_ticket`.
    */
   ticketStore?: Type<TicketStore>;
+  /**
+   * HTTP route families, each OFF by default (a module that exposes nothing unasked). `tickets`: `GET /api/v1/conversation/me/tickets`, `GET …/:id`,
+   * `POST …/:id/answer` for the signed-in person (`true`, or its options: human-session rule, surfaces, step-up methods). Needs the
+   * kit's own ticket table: refused together with `ticketStore`. When both families are on they share ONE human-session rule.
+   */
+  routes?: {
+    tickets?: boolean | ConversationTicketRoutesOptions;
+    /**
+     * `GET /api/v1/conversation/me/channels`, `POST …/telegram/link-code`, `DELETE …/telegram/links/:linkId` for the signed-in person (`true`, or its options:
+     * human-session rule). Needs the Telegram services of the module (always registered).
+     */
+    channels?: boolean | ConversationChannelRoutesOptions;
+  };
+  /** The Telegram connector and link services (bot list, files, HTTP client, lease and link limits); every key is optional. */
+  telegram?: ConversationTelegramOptions;
   /** The kit's tick poller and the maintenance loops on worker processes. Default true; tests turn it off and drive the services. */
   background?: boolean;
 }
@@ -62,8 +93,14 @@ export interface ConversationRuntimeOptions {
   background: boolean;
   /** True when the module registers `vcc_ticket` (the app gave no ticket store of its own). */
   kitTickets: boolean;
+  /** `routes.tickets` with its defaults, or null when the family is off. */
+  tickets: ResolvedTicketRoutes | null;
+  /** The account <-> participant id rule. */
+  participants: ConversationParticipantRule;
 }
 
 export function resolveConversationOptions(options: ConversationModuleOptions): ConversationRuntimeOptions {
-  return { background: options.background !== false, kitTickets: options.ticketStore === undefined };
+  const tickets = resolveTicketRoutes(options.routes?.tickets);
+  if (tickets !== null && options.ticketStore !== undefined) throw new Error('[conversation] routes.tickets reads the kit\'s own ticket table (vcc_ticket): it cannot be combined with a ticketStore of the app');
+  return { background: options.background !== false, kitTickets: options.ticketStore === undefined, tickets, participants: resolveParticipantRule(options.participants) };
 }

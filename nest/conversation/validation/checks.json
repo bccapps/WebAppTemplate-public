@@ -170,8 +170,8 @@
     {
       "id": "conversation.purge.retention",
       "module": "conversation",
-      "title": "La purge quotidienne supprime les conversations closes et les livraisons périmées",
-      "description": "ConversationTicketMaintenance.purge (une fois par jour pour toute la flotte) : conversations dont tous les billets sont clos, remise terminée et échéance antérieure à la rétention (suppression conditionnelle de l'instantané), lignes de livraison et poignées de cartes périmées.",
+      "title": "La purge quotidienne supprime les conversations closes, inactives ou au bout de leur durée de vie maximale sans billet, les billets orphelins et les livraisons périmées",
+      "description": "ConversationTicketMaintenance.purge (une fois par jour pour toute la flotte) : conversations dont tous les billets sont clos, remise terminée et échéance antérieure à la rétention (suppression conditionnelle de l'instantané, puis de ses lignes d'index, celles-ci seulement tant qu'aucun instantané n'a été rouvert) ; conversations enregistrées sans billet dont la date ferme est passée, qui ont dépassé conversation_maxRetentionDays depuis leur enregistrement (plafond dur, même actives) ou qui sont inactives depuis conversation_idleRetentionDays (idle) ; billets de tout statut sans instantané ni ligne d'index, échus depuis plus d'un bail de livraison (orphanTickets) ; lignes de livraison et poignées de cartes périmées ; par ConversationLinkMaintenance, références de messages envoyés au-delà de leur rétention (messageRefs) et codes de liaison expirés (expiredLinks, compte de `linkCodes` : un nom de champ en « code » est masqué par l'assainisseur). unindexed compte les instantanés qu'aucun enregistrement ne couvre (jamais supprimés) ; unregisteredRecipients les destinataires de billets ouverts qui sont des comptes mais ne sont pas enregistrés pour leur conversation.",
       "scenario": "Le job quotidien passe sur un hub qui accumule des billets clos.",
       "expect": {
         "traces": [
@@ -185,8 +185,381 @@
         "conversations": "number",
         "tickets": "number",
         "deliveries": "number",
-        "handles": "number"
+        "handles": "number",
+        "messageRefs": "number",
+        "expiredLinks": "number",
+        "idle": "number",
+        "orphanTickets": "number",
+        "unindexed": "number",
+        "unregisteredRecipients": "number"
       }
+    },
+    {
+      "id": "conversation.erasure.done",
+      "module": "conversation",
+      "title": "L'effacement d'un compte supprime ses instantanés et corps de billets du noyau et le retire des conversations partagées",
+      "description": "ConversationErasure (participant à l'effacement et à la purge de compte de user) : chaque conversation enregistrée (conv_conversation_account) est traitée dans UNE transaction derrière une seule porte (DELETE de la ligne d'index sous NOT EXISTS d'un autre compte) ; si la porte cède, ses billets vcc_ticket, son instantané et le lien du compte sont supprimés sans autre condition ; une conversation partagée avec un autre compte est gardée pour lui (shared), mais la personne y est retirée des billets ouverts qui la nomment (événement revoke du cœur, revoked), le crochet participantErasure de l'app s'exécute, puis seulement le lien part. L'effacement va jusqu'au dernier lien (aucun plafond de pages). Trace ok avec les comptes ; violation ERASURE_FAILED si l'effacement échoue (le droit à l'effacement n'est pas honoré), violation ERASURE_INCOMPLETE (remaining) s'il reste des liens ; les deux sont aussi un avertissement du journal (sans identifiant) et un état dégradé de /health.",
+      "scenario": "Une personne clôt son compte (ou l'administrateur le purge) alors qu'elle a reçu des questions ou eu des conversations, dont certaines partagées avec d'autres comptes.",
+      "expect": {
+        "traces": [
+          "conversation.erasure"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-11-30",
+      "fields": {
+        "conversations": "number",
+        "tickets": "number",
+        "shared": "number",
+        "links": "number",
+        "code": [
+          "ERASURE_FAILED",
+          "ERASURE_INCOMPLETE"
+        ],
+        "revoked": "number",
+        "remaining": "number"
+      },
+      "mustNotHappen": [
+        "conversation.erasure:violation"
+      ]
+    },
+    {
+      "id": "conversation.index.complete",
+      "module": "conversation",
+      "title": "Chaque conversation du noyau est enregistrée pour un compte (effaçable) avant d'être ouverte",
+      "description": "ConversationRegistry.open enregistre la conversation et ses comptes avant ConversationHost.open ; la purge quotidienne compte les instantanés sans enregistrement (unindexed) : un instantané non enregistré échappe à l'effacement d'un compte et à la rétention des conversations sans billet. Trace ok (count 0) à chaque passe quand tout est enregistré, violation avec le nombre sinon. Une violation est aussi un avertissement du journal (le nombre seulement) et un état dégradé de /health.",
+      "scenario": "Une app ouvre une conversation sans passer par ConversationRegistry.",
+      "expect": {
+        "traces": [
+          "conversation.unindexed"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "count": "number"
+      },
+      "mustNotHappen": [
+        "conversation.unindexed:violation"
+      ]
+    },
+    {
+      "id": "conversation.recipients.registered",
+      "module": "conversation",
+      "title": "Chaque destinataire d'un billet ouvert qui est un compte est enregistré pour sa conversation (effaçable)",
+      "description": "La purge quotidienne parcourt les billets ouverts et compte les destinataires qui sont des comptes de l'app (règle participants) sans ligne conv_conversation_account pour la conversation du billet : une question posée par ConversationHost.submit au lieu de ConversationRegistry.ask échappe à l'effacement du compte. Trace ok (count 0) quand tout est enregistré, violation avec le nombre sinon ; la violation est aussi un avertissement du journal (le nombre seulement) et un état dégradé de /health.",
+      "scenario": "Une app pose une question en soumettant l'événement ask directement à l'hôte du noyau.",
+      "expect": {
+        "traces": [
+          "conversation.recipients.unregistered"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "count": "number"
+      },
+      "mustNotHappen": [
+        "conversation.recipients.unregistered:violation"
+      ]
+    },
+    {
+      "id": "conversation.registry.refused",
+      "module": "conversation",
+      "title": "Un compte inactif n'est jamais enregistré dans une conversation",
+      "description": "ConversationRegistry.register refuse (rien n'est écrit) un compte que l'annuaire dit inactif (effacé, clos, inconnu) : une conversation n'est pas rouverte pour un compte effacé. Un refus est attendu, tracé en info avec son code.",
+      "scenario": "L'app pose une question à un compte clos entre-temps.",
+      "expect": {
+        "traces": [
+          "conversation.registry"
+        ],
+        "outcome": "info"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "code": [
+          "ACCOUNT_INACTIVE"
+        ]
+      }
+    },
+    {
+      "id": "conversation.ticket.answer",
+      "module": "conversation",
+      "title": "Une réponse à une question n'est acceptée que de son destinataire, une seule fois, et chaque refus a son code",
+      "description": "ConversationTicketService.answer : la réponse d'une session humaine est une entrée du noyau (ConversationHost.submit) ; le noyau refuse un non-destinataire, un billet clos, un canal ou une assurance insuffisants, les gestionnaires de l'app (checkAnswer, applyAnswer) peuvent refuser, la première réponse gagne (écriture conditionnelle). Trace ok quand la réponse est acceptée et appliquée, info avec le code du refus (NOT_FOUND, ALREADY_ANSWERED, EXPIRED, CANCELLED, STEP_UP_REQUIRED, ANSWER_REFUSED, IN_PROGRESS…), violation pour une erreur interne (INTERNAL). Le billet est nommé par sa clé complète (conversationId et ticketId : un id de billet n'est unique que par conversation).",
+      "scenario": "Une personne répond à une question depuis la messagerie ou une fenêtre ; deux destinataires répondent en même temps ; la question a expiré.",
+      "expect": {
+        "traces": [
+          "conversation.ticket.answer"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-11-30",
+      "optionalGroup": "tickets",
+      "fields": {
+        "conversationId": "id",
+        "ticketId": "id",
+        "via": "string",
+        "stepUp": "boolean",
+        "code": [
+          "INVALID_INPUT",
+          "NOT_FOUND",
+          "CHANNEL_NOT_ALLOWED",
+          "STEP_UP_REQUIRED",
+          "ALREADY_ANSWERED",
+          "CANCELLED",
+          "EXPIRED",
+          "ANSWER_REFUSED",
+          "IN_PROGRESS",
+          "INTERNAL"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.ticket.answer:violation"
+      ]
+    },
+    {
+      "id": "conversation.ticket.stepup",
+      "module": "conversation",
+      "title": "Une question qui demande une preuve récente ne se répond qu'avec une preuve valide, dépensée une seule fois",
+      "description": "ConversationTicketService et ConversationAnswerProofs : sans preuve, la réponse est refusée avec STEP_UP_REQUIRED (état required, méthodes et finalité) ; avec une preuve, le noyau demande de la dépenser (consumeProof) seulement une fois sa réservation du billet confirmée, jamais pour le perdant d'une course : preuve valide dépensée (consumed), sinon refusée (refused avec NO_PROOF, NO_STEP_UP_PORT, WRONG_TICKET (preuve envoyée pour le billet d'une autre conversation de même id), WRONG_PARTICIPANT, CLAIM_EXPIRED (la réservation du cœur est presque échue : la preuve n'est pas demandée au port), INVALID_PROOF). Jamais la preuve elle-même dans une trace.",
+      "scenario": "Une personne approuve une action sensible : l'application lui demande de signer ou de saisir son code TOTP, puis renvoie la réponse.",
+      "expect": {
+        "traces": [
+          "conversation.ticket.stepup"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "optionalGroup": "tickets",
+      "fields": {
+        "conversationId": "id",
+        "ticketId": "id",
+        "state": [
+          "required",
+          "consumed",
+          "refused"
+        ],
+        "code": [
+          "NO_PROOF",
+          "NO_STEP_UP_PORT",
+          "WRONG_TICKET",
+          "WRONG_PARTICIPANT",
+          "CLAIM_EXPIRED",
+          "INVALID_PROOF"
+        ]
+      }
+    },
+    {
+      "id": "conversation.telegram.poll-single",
+      "module": "conversation",
+      "title": "Chaque robot Telegram est relevé par un seul processus, ses mises à jour traitées dans l'ordre",
+      "description": "TelegramFleet : un bail en base (conv_connector_state) fait relever chaque robot par un processus à la fois, l'offset est enregistré après chaque mise à jour, l'échec d'une relève se dit par un code fixe. LEASE_LOST (bail perdu pendant un lot : deux processus ont pu se chevaucher) et un jeton refusé du robot de l'opérateur (TOKEN_INVALID) sont des violations ; un jeton refusé d'un robot personnel est une info. OFFSET_STALE (info) : après une semaine de silence l'offset enregistré est périmé (Telegram repart d'un update_id au hasard) et est abandonné après une relève vide ; le bail est renouvelé avant chaque gestionnaire.",
+      "scenario": "Le robot de l'opérateur et des robots personnels tournent sur un ou plusieurs processus ; une personne écrit au robot ; un jeton est révoqué ; un processus s'arrête.",
+      "expect": {
+        "traces": [
+          "conversation.connector.poll"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "instance": "string",
+        "scope": [
+          "operator",
+          "user"
+        ],
+        "code": [
+          "LEASE_LOST",
+          "TOKEN_INVALID",
+          "WEBHOOK_SET",
+          "RATE_LIMITED",
+          "TELEGRAM_UNAVAILABLE",
+          "TIMEOUT",
+          "NETWORK",
+          "POLL_FAILED",
+          "POLL_BUSY",
+          "NOT_SUPPORTED",
+          "CYCLE_FAILED",
+          "OFFSET_STALE",
+          "OTHER"
+        ],
+        "failures": "number",
+        "handled": "number",
+        "unhandled": "number",
+        "failed": "number",
+        "ignored": "number",
+        "skipped": "number",
+        "updates": "number"
+      },
+      "mustNotHappen": [
+        "conversation.connector.poll:violation"
+      ]
+    },
+    {
+      "id": "conversation.telegram.bots",
+      "module": "conversation",
+      "title": "Les robots Telegram sont ajoutés et retirés à chaud, bornés, sans jeton en clair",
+      "description": "TelegramFleet.add / remove / sync : le jeton est lu par référence (ConversationSecrets, usage telegram.botToken, propriétaire exact), le robot de l'opérateur est enregistré le premier et par défaut, les robots personnels sont bornés ; un refus se dit par un code (OPERATOR_EXISTS, TOO_MANY_BOTS, ALREADY_RUNNING, TOKEN_UNREADABLE, TOKEN_MALFORMED). REGISTER_FAILED est une violation (le registre a refusé un connecteur valide). OPERATOR_REQUIRED : aucun robot personnel avant celui de l'opérateur ; IDENTITY_REFUSED : un robot personnel dont getMe ne confirme pas le jeton n'est pas enregistré.",
+      "scenario": "Une personne crée ou révoque son robot ; l'opérateur change le sien ; la liste des robots de l'application est relue.",
+      "expect": {
+        "traces": [
+          "conversation.telegram.bot"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-11-30",
+      "fields": {
+        "instance": "string",
+        "scope": [
+          "operator",
+          "user"
+        ],
+        "code": [
+          "ADDED",
+          "REMOVED",
+          "SOURCE_FAILED",
+          "OPERATOR_EXISTS",
+          "TOO_MANY_BOTS",
+          "ALREADY_RUNNING",
+          "TOKEN_UNREADABLE",
+          "TOKEN_MALFORMED",
+          "OPERATOR_REQUIRED",
+          "IDENTITY_REFUSED",
+          "REGISTER_FAILED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.telegram.bot:violation"
+      ]
+    },
+    {
+      "id": "conversation.telegram.handlers",
+      "module": "conversation",
+      "title": "Un gestionnaire de mise à jour Telegram de l'application n'échoue pas",
+      "description": "TelegramUpdateRouter.dispatch isole l'échec d'un gestionnaire (la mise à jour est perdue, au plus une fois, la relève continue) : trace violation HANDLER_FAILED avec le robot, jamais le message ni le contenu. HANDLER_TIMEOUT : un gestionnaire a dépassé le délai (un tiers du bail), la mise à jour compte comme échouée et le lot continue.",
+      "scenario": "Une personne envoie une commande, un message, une note vocale ou appuie sur un bouton ; le gestionnaire de l'application lève.",
+      "expect": {
+        "traces": [
+          "conversation.telegram.update"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "instance": "string",
+        "code": [
+          "HANDLER_FAILED",
+          "HANDLER_TIMEOUT"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.telegram.update:violation"
+      ]
+    },
+    {
+      "id": "conversation.telegram.link",
+      "module": "conversation",
+      "title": "Une liaison de compte Telegram se fait par un code à usage unique, sur le robot du code",
+      "description": "ConversationLinkService : code de 32 octets montré une fois (SHA-256 seul stocké), règles par util linkIssue / linkRedeem du cœur, consommation par UPDATE conditionnel ; issues ISSUED, LINKED, ALREADY_LINKED, CONFLICT, LIMIT, EXPIRED, UNKNOWN, UNLINKED ; LISTENER_FAILED si un écouteur (réponse à la personne, notice de sécurité) a échoué. Jamais le code, la référence, l'identifiant de discussion ni le pseudo. throttled : le budget de réponses aux inconnus (par robot, expéditeur et discussion) est épuisé, la tentative est consommée en silence.",
+      "scenario": "Une personne demande un code dans l'application, l'envoie en /start au robot ; un code expire ; un second compte tente le même code ; elle délie.",
+      "expect": {
+        "traces": [
+          "conversation.link"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "code": [
+          "ISSUED",
+          "LINKED",
+          "ALREADY_LINKED",
+          "CONFLICT",
+          "LIMIT",
+          "EXPIRED",
+          "UNKNOWN",
+          "UNLINKED",
+          "LISTENER_FAILED"
+        ],
+        "instance": "string",
+        "linkId": "id",
+        "dropped": "number",
+        "failed": "number",
+        "throttled": "boolean"
+      },
+      "mustNotHappen": [
+        "conversation.link:violation"
+      ]
+    },
+    {
+      "id": "conversation.telegram.press",
+      "module": "conversation",
+      "title": "Un bouton signé Telegram n'ouvre sa carte que depuis la discussion d'envoi, par le robot d'envoi",
+      "description": "TelegramUpdateContext.resolvePress : signature (audience canal:robot), échéance, compte, discussion et message d'envoi vérifiés ; ok = carte résolue, info avec le code du refus (BAD_MAC, EXPIRED, UNKNOWN_CARD, MALFORMED…).",
+      "scenario": "Une personne appuie sur un bouton d'une carte reçue ; un bouton est rejoué par un autre compte, un autre message, un autre robot ou après son échéance.",
+      "expect": {
+        "traces": [
+          "conversation.press"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "instance": "string",
+        "code": [
+          "MALFORMED",
+          "BAD_MAC",
+          "EXPIRED",
+          "UNKNOWN_CARD",
+          "HANDLE_MISMATCH"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.press:violation"
+      ]
+    },
+    {
+      "id": "conversation.telegram.migration",
+      "module": "conversation",
+      "title": "La reprise des données Telegram compte toutes ses lignes : source = copiées + déjà présentes + écartées",
+      "description": "ConversationTelegramMigration (liaisons de type code, offsets, références de messages) : comptes seulement, jamais un identifiant ; une violation = comptes qui ne tombent pas juste, le marqueur de l'application ne doit pas être posé.",
+      "scenario": "Au premier démarrage qui suit la bascule, l'application passe ses lignes ; elle rejoue la tâche.",
+      "expect": {
+        "traces": [
+          "conversation.telegram.migration"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-11-30",
+      "fields": {
+        "kind": [
+          "links",
+          "offsets",
+          "refs"
+        ],
+        "source": "number",
+        "copied": "number",
+        "present": "number",
+        "skipped": "number",
+        "declined": "number",
+        "conflicts": "number"
+      },
+      "mustNotHappen": [
+        "conversation.telegram.migration:violation"
+      ]
     }
   ]
 }

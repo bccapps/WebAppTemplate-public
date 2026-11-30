@@ -9,7 +9,7 @@
 
 // The plugin factory and the module booted on a real database (SQLite in memory) with the real WASM core, with and without the app's own
 // ticket store: the kit's host, the connector registry and the services are wired and usable; `CommonModule` is replaced by fakes.
-import { afterEach, describe, expect, it } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { Injectable, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getDataSourceToken, TypeOrmModule } from '@nestjs/typeorm';
@@ -20,18 +20,37 @@ import { CronLockService } from '../common/services/CronLockService';
 import { HealthContributorRegistry } from '../common/services/HealthContributorRegistry';
 import { InstanceRoleService } from '../common/services/InstanceRoleService';
 import { ModuleConfigService } from '../common/services/ModuleConfigService';
-import { ConversationHost, ConversationStore, TickScheduler, TypeOrmTicketStore, type TicketStore } from './core/kits/nest';
+import { CONVERSATION_KIT_OPTIONS, ConversationHost, ConversationStore, TickScheduler, TypeOrmTicketStore, type TicketStore } from './core/kits/nest';
+import { ConversationChannelsController } from './channels/ConversationChannelsController';
 import { ConversationConfig } from './ConversationConfig';
 import { ConversationModule } from './ConversationModule';
 import { CONVERSATION_ENTITIES, CONVERSATION_ENTITIES_WITHOUT_TICKETS } from './conversationEntities';
 import { ConversationCardResolver } from './host/ConversationCardResolver';
 import { ConversationConnectors } from './host/ConversationConnectors';
+import { ConversationErasure } from './host/ConversationErasure';
+import { ConversationIndexRetention } from './host/ConversationIndexRetention';
+import { ConversationRegistry } from './host/ConversationRegistry';
 import { ConversationSecrets } from './host/ConversationSecrets';
+import { ConversationLinkMaintenance } from './links/ConversationLinkMaintenance';
+import { ConversationLinkService } from './links/ConversationLinkService';
+import { TelegramFleet } from './telegram/TelegramFleet';
+import { ChannelProviders } from './channels/ChannelProviders';
 import { ConversationTicketMaintenance } from './host/ConversationTicketMaintenance';
 import { PressBindings } from './host/pressBindings';
 import { plugin } from './plugin';
 import { CONVERSATION_CORE, CONVERSATION_DIRECTORY, CONVERSATION_STEP_UP, type ConversationLog } from './ports';
 import { FakeConnector, MemoryLog, TEST_MASTER_KEY } from './testing/conversationHarness';
+import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
+import { ConversationTicketService } from './tickets/ConversationTicketService';
+import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from './tickets/ticketPorts';
+
+/** The host's own tables: the four of the delivery lot and the four of Telegram. */
+const HOST_TABLES = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref'];
+
+/** The kit's resolved options, as far as these specs read them (the handlers the kit was given). */
+interface KitOptionsLike {
+  handlers?: { consumeProof?: (request: unknown, context: unknown) => Promise<boolean> };
+}
 
 @Injectable()
 class Directory {
@@ -117,7 +136,7 @@ describe('ConversationModule booted on SQLite with the real core', () => {
     expect(AppHandlers.built).toBe(1);
     expect(get<AppHandlers>(AppHandlers).host).toBe(get(ConversationHost));
     const tables = (await current.get<DataSource>(getDataSourceToken() as never, { strict: false }).query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) as Array<{ name: string }>;
-    expect(tables.map((table) => table.name).sort()).toEqual(['conv_card_handle', 'conv_delivery', 'vcc_conversation_snapshot', 'vcc_ticket']);
+    expect(tables.map((table) => table.name).sort()).toEqual([...HOST_TABLES, 'vcc_conversation_snapshot', 'vcc_ticket']);
   });
 
   it('a conversation opens and takes an input through the booted host, and the connector registry delivers through the module\'s delivery host', async () => {
@@ -139,12 +158,81 @@ describe('ConversationModule booted on SQLite with the real core', () => {
   it('with the app\'s own ticket store: no vcc_ticket registered, the kit uses the app\'s store, maintenance skips tickets', async () => {
     current = await boot({ directory: Directory, ports: { log: AppLog }, ticketStore: AppTicketStore }, CONVERSATION_ENTITIES_WITHOUT_TICKETS);
     const tables = (await current.get<DataSource>(getDataSourceToken() as never, { strict: false }).query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) as Array<{ name: string }>;
-    expect(tables.map((table) => table.name).sort()).toEqual(['conv_card_handle', 'conv_delivery', 'vcc_conversation_snapshot']);
+    expect(tables.map((table) => table.name).sort()).toEqual([...HOST_TABLES, 'vcc_conversation_snapshot']);
     expect(current.get(ConversationHost, { strict: false })).toBeInstanceOf(ConversationHost);
-    expect(await current.get(ConversationTicketMaintenance, { strict: false }).purge()).toEqual({ conversations: 0, tickets: 0, deliveries: 0, handles: 0 });
+    expect(await current.get(ConversationTicketMaintenance, { strict: false }).purge()).toEqual({ conversations: 0, tickets: 0, deliveries: 0, handles: 0, messageRefs: 0, linkCodes: 0, idle: 0, orphanTickets: 0, unindexed: 0, unregisteredRecipients: 0 });
     const kitStore = (current.get(ConversationHost, { strict: false }) as unknown as { ports: { tickets: unknown } }).ports?.tickets;
     if (kitStore !== undefined) expect(kitStore).toBeInstanceOf(AppTicketStore);
     expect(TypeOrmTicketStore).toBeDefined();
+  });
+
+  it('exposes the registry, the erasure and the retention of the index; the routes family is off by default (no proofs service, no controller)', async () => {
+    current = await boot({ directory: Directory, ports: { log: AppLog } }, CONVERSATION_ENTITIES);
+    const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
+    for (const service of [ConversationRegistry, ConversationErasure, ConversationIndexRetention]) expect(get(service)).toBeInstanceOf(service);
+    expect(() => get(ConversationAnswerProofs)).toThrow();
+  });
+
+  it('with routes.tickets: the proofs service, the ticket service and the human-session rule exist; the kit gets the module\'s consumeProof when the app has none, and keeps the app\'s own', async () => {
+    current = await boot({ directory: Directory, ports: { log: AppLog }, routes: { tickets: true } }, CONVERSATION_ENTITIES);
+    const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
+    expect(get(ConversationTicketService)).toBeInstanceOf(ConversationTicketService);
+    expect(get(CONVERSATION_HUMAN_SESSION)).toBeInstanceOf(StandardHumanSession);
+    const proofs = get<ConversationAnswerProofs>(ConversationAnswerProofs);
+    const consume = jest.spyOn(proofs, 'consume').mockResolvedValue(true);
+    const handlers = get<KitOptionsLike>(CONVERSATION_KIT_OPTIONS).handlers;
+    expect(await handlers?.consumeProof?.({ ticketId: 't', updateRef: 'u', participantId: 'p', until: 1 }, { conversationId: 'c' })).toBe(true);
+    expect(consume).toHaveBeenCalledTimes(1);
+    await current.close();
+    @Injectable()
+    class OwnHandlers {
+      static calls = 0;
+      async consumeProof(): Promise<boolean> { OwnHandlers.calls += 1; return false; }
+    }
+    current = await boot({ directory: Directory, ports: { log: AppLog }, routes: { tickets: true }, handlers: OwnHandlers }, CONVERSATION_ENTITIES);
+    const ownProofs = current.get<ConversationAnswerProofs>(ConversationAnswerProofs, { strict: false });
+    const ownConsume = jest.spyOn(ownProofs, 'consume');
+    const own = current.get<KitOptionsLike>(CONVERSATION_KIT_OPTIONS as never, { strict: false }).handlers;
+    expect(await own?.consumeProof?.({ ticketId: 't', updateRef: 'u', participantId: 'p', until: 1 }, { conversationId: 'c' })).toBe(false);
+    expect([OwnHandlers.calls, ownConsume.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it('a custom human-session rule is the provider of the port, and the routes family cannot be combined with an app ticket store', () => {
+    @Injectable()
+    class Rule { userIdOf(): number | null { return 1; } }
+    const dynamic = ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule } } });
+    const provided = (dynamic.providers ?? []) as Array<{ provide?: unknown; useExisting?: unknown }>;
+    expect(provided.some((provider) => provider.provide === CONVERSATION_HUMAN_SESSION && provider.useExisting === Rule)).toBe(true);
+    expect(dynamic.controllers).toHaveLength(1);
+    expect(ConversationModule.forRoot({ directory: Directory }).controllers).toEqual([]);
+    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { tickets: true }, ticketStore: AppTicketStore })).toThrow(/ticketStore/);
+  });
+
+  it('the Telegram services are wired in the module (the link service, the fleet, the channel registry), and the daily maintenance calls the link tables\' retention', async () => {
+    current = await boot({ directory: Directory, ports: { log: AppLog } }, CONVERSATION_ENTITIES);
+    const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });
+    for (const service of [ConversationLinkService, TelegramFleet, ChannelProviders, ConversationLinkMaintenance]) expect(get(service)).toBeInstanceOf(service);
+    const purgeLinks = jest.spyOn(get<ConversationLinkMaintenance>(ConversationLinkMaintenance), 'purge');
+    await get<ConversationTicketMaintenance>(ConversationTicketMaintenance).purge();
+    expect(purgeLinks).toHaveBeenCalledTimes(1);
+  });
+
+  it('routes.channels: its controller, and ONE human-session rule shared with routes.tickets (two different classes are a configuration error)', () => {
+    @Injectable()
+    class Rule { userIdOf(): number | null { return 1; } }
+    @Injectable()
+    class Other { userIdOf(): number | null { return 2; } }
+    const sessionProviders = (dynamic: ReturnType<typeof ConversationModule.forRoot>) => ((dynamic.providers ?? []) as Array<{ provide?: unknown; useExisting?: unknown }>).filter((provider) => provider.provide === CONVERSATION_HUMAN_SESSION);
+    const channels = ConversationModule.forRoot({ directory: Directory, routes: { channels: { humanSession: Rule } } });
+    expect(channels.controllers).toEqual([ConversationChannelsController]);
+    expect(sessionProviders(channels)).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: Rule }]);
+    expect(sessionProviders(ConversationModule.forRoot({ directory: Directory, routes: { channels: true } }))).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: StandardHumanSession }]);
+    const both = ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, channels: { humanSession: Rule } } });
+    expect(both.controllers).toHaveLength(2);
+    expect(sessionProviders(both)).toHaveLength(1);
+    expect(sessionProviders(ConversationModule.forRoot({ directory: Directory, routes: { tickets: true, channels: { humanSession: Rule } } }))).toEqual([{ provide: CONVERSATION_HUMAN_SESSION, useExisting: Rule }]);
+    expect(sessionProviders(ConversationModule.forRoot({ directory: Directory }))).toEqual([]);
+    expect(() => ConversationModule.forRoot({ directory: Directory, routes: { tickets: { humanSession: Rule }, channels: { humanSession: Other } } })).toThrow(/different classes/);
   });
 
   it('a DataSource without the module\'s tables fails loudly at the first use (the tables come with the link: nothing creates them behind its back)', async () => {

@@ -9,30 +9,31 @@
 
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Repository } from 'typeorm';
+import type { EntityManager, Repository } from 'typeorm';
 // One name, two meanings each: the class decorator (value) and the interface it promises (type).
 import { AccountErasureParticipant, AccountPurgeParticipant, type AccountPurgeColumnRule } from '../../common/types/ExtensionPoints';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConversationErasure } from './ConversationErasure';
 
 /**
- * How the account purge of `user` (physical deletion) treats this module's `user_id` columns: both are nullable (a delivery or a card may
- * belong to no account) and the rows are the account's own (where its cards were sent), so they are DELETED, never nulled.
+ * How the account purge of `user` (physical deletion) treats this module's `user_id` columns: all are the account's own rows (where its cards
+ * were sent, which conversations it is in), so they are DELETED, never nulled. `conv_conversation_account` is also emptied BY the participant
+ * (`purgeAccountRows`, which first deletes the snapshots and tickets it points to): the rule is the safety net, never the first deletion.
  */
 export const CONVERSATION_PURGE_COLUMN_RULES: readonly AccountPurgeColumnRule[] = [
   { table: 'conv_delivery', column: 'user_id', action: 'delete' },
   { table: 'conv_card_handle', column: 'user_id', action: 'delete' },
+  { table: 'conv_conversation_account', column: 'user_id', action: 'delete' },
 ];
 
 /**
  * The account erasure of `user` reaches this module without either importing the other: once an account is closed (and again when the deep
- * sweep reaches an account closed earlier), `onAccountErased` deletes the deliveries (their sent refs hold a channel's message ids) and the
- * card handles (keyed bindings) of the account. Idempotent. Also an account purge participant with column rules only. Without `user`,
- * nothing calls it. The tables of the later lots (links, channels, notices…) add their own deletions here.
- *
- * KNOWN GAP, BLOCKER for the lots C3 / C6 (README, « Bloquant »): the kit's own tables `vcc_conversation_snapshot` and `vcc_ticket` have no
- * `user_id`, so neither this erasure nor the retention purge reaches the snapshots of conversations with no ticket (message conversations) nor
- * the ticket bodies of an erased account. Harmless while no real message conversation exists (C1 stores none); to be solved before C3/C6 go live.
+ * sweep reaches an account closed earlier), `onAccountErased` deletes the deliveries (their sent refs hold a channel's message ids), the card
+ * handles (keyed bindings) AND the kit's conversations of the account: `vcc_conversation_snapshot` and `vcc_ticket` rows of every registered
+ * conversation that involves only that account (`ConversationErasure`; a conversation shared with other accounts is kept for them, but the
+ * person is revoked from its open tickets, the app's `participantErasure` hook runs, and only then does the link go). Idempotent. Also an account purge participant: `purgeAccountRows` does the same inside the purge transaction. Without `user`,
+ * nothing calls it.
  */
 @Injectable()
 @AccountErasureParticipant()
@@ -45,10 +46,24 @@ export class ConversationAccountErasure implements AccountErasureParticipant, Ac
   constructor(
     @InjectRepository(ConvDeliveryEntity) private readonly deliveries: Repository<ConvDeliveryEntity>,
     @InjectRepository(ConvCardHandleEntity) private readonly handles: Repository<ConvCardHandleEntity>,
+    private readonly erasure: ConversationErasure,
   ) {}
 
   async onAccountErased(userId: number): Promise<void> {
     await this.deliveries.delete({ userId });
     await this.handles.delete({ userId });
+    await this.erasure.eraseAccount(userId);
+  }
+
+  /** The deep sweep (after `onAccountErased`): anything registered since (a conversation opened as the account closed) goes too. Counts only. */
+  async sweepAccountData(userId: number): Promise<Record<string, number>> {
+    const { conversations, tickets, links } = await this.erasure.eraseAccount(userId);
+    return { conv_conversation: conversations, vcc_ticket: tickets, conv_conversation_account: links };
+  }
+
+  /** Inside the purge transaction, before the safety net: the account's conversations of the kit and its links (a rollback undoes them all). */
+  async purgeAccountRows(userId: number, manager: EntityManager): Promise<Record<string, number>> {
+    const { conversations, tickets, links } = await this.erasure.eraseAccount(userId, manager);
+    return { conv_conversation: conversations, vcc_ticket: tickets, conv_conversation_account: links };
   }
 }

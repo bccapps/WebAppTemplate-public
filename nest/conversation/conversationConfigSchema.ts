@@ -33,6 +33,12 @@ export const DELIVERY_LEASE_DEFAULT_SECONDS = 180;
 const FIELDS: Field[] = [
   // Closed tickets (and the conversations that hold only closed ones) older than this are deleted by the daily purge.
   { key: 'conversation_ticketRetentionDays', type: 'number', defaultValue: 90, group: 'reliability', validation: { min: 1, max: 3650 } },
+  // A registered conversation with no ticket (a message conversation) idle for longer than this (no save of its snapshot) is deleted by the daily purge, with
+  // its snapshot and its account links; a hard date given at registration (`retainUntil`) wins. Tickets conversations follow the closed-ticket rule above.
+  { key: 'conversation_idleRetentionDays', type: 'number', defaultValue: 365, group: 'reliability', validation: { min: 1, max: 3650 } },
+  // The HARD cap: a registered conversation with no ticket is deleted this long after its registration (or at its own `retainUntil`, whichever is
+  // earlier) even when it is active, so a person's data never outlives it in a conversation kept alive for other people.
+  { key: 'conversation_maxRetentionDays', type: 'number', defaultValue: 730, group: 'reliability', validation: { min: 1, max: 3650 } },
   // Delivery rows (sent refs) and expired card handles older than this are deleted by the daily purge.
   { key: 'conversation_deliveryRetentionDays', type: 'number', defaultValue: 30, group: 'reliability', validation: { min: 1, max: 3650 } },
   // How long a worker holds the right to send one delivery before another may take it over (a worker that died after reserving); also the wait

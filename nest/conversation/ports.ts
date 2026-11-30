@@ -75,7 +75,7 @@ export interface ConversationStepUpContext {
 
 /**
  * The step-up of the app (AgentHub: `UserStepUpService`). `consume` is true ONCE for an unexpired proof of `userId` issued for exactly
- * `purpose` (`stepUpPurposeOf(ticketId)`), false otherwise; it never throws for a bad proof. With `context`, only a proof of one of its methods
+ * `purpose` (`stepUpPurposeOf(conversationId, ticketId)`), false otherwise; it never throws for a bad proof. With `context`, only a proof of one of its methods
  * obtained in the session that sends `context.request`; an implementation that cannot tell that session refuses (fail closed).
  */
 export interface ConversationStepUp {
@@ -125,7 +125,18 @@ export interface ConversationTargetResolver {
   resolve(request: DeliverRequest): Promise<ResolvedDelivery | undefined>;
 }
 
+/**
+ * Optional app hook: called once for each SHARED conversation a person is erased from (the conversation stays for the other accounts, the core keeps
+ * ONE state that cannot be edited per participant), after the person was revoked from the open tickets. A later lot (messaging) redacts the person's
+ * parts of the shared state here. It runs BEFORE the person's link is removed, so a throw leaves the erasure retryable (the sweep tries again): it must
+ * be idempotent.
+ */
+export interface ConversationParticipantErasure {
+  onParticipantErased(conversationId: string, participantId: string): Promise<void> | void;
+}
+
 export const CONVERSATION_DIRECTORY = Symbol('CONVERSATION_DIRECTORY');
+export const CONVERSATION_PARTICIPANT_ERASURE = Symbol('CONVERSATION_PARTICIPANT_ERASURE');
 export const CONVERSATION_SECRET_STORE = Symbol('CONVERSATION_SECRET_STORE');
 export const CONVERSATION_STEP_UP = Symbol('CONVERSATION_STEP_UP');
 export const CONVERSATION_LOG = Symbol('CONVERSATION_LOG');
@@ -138,7 +149,11 @@ export const CONVERSATION_CORE = Symbol('CONVERSATION_CORE');
 /** The app's `HostHandlers` (the kit's gate handlers), when it gave some. */
 export const CONVERSATION_HANDLERS = Symbol('CONVERSATION_HANDLERS');
 
-/** The purpose a step-up proof must carry to answer a ticket. */
-export function stepUpPurposeOf(ticketId: string): string {
-  return `conversation.ticket:${ticketId}`;
+/**
+ * The purpose a step-up proof must carry to answer a ticket: `conversation.ticket:<length of the conversation id>:<conversation id>:<ticket id>`.
+ * A ticket id is only unique per conversation (the kit keys `vcc_ticket` by both), so the purpose names both; the length prefix keeps it
+ * unambiguous even though both ids may contain `:` (`q:a` + `b:c` and `q:a:b` + `c` never share a purpose).
+ */
+export function stepUpPurposeOf(conversationId: string, ticketId: string): string {
+  return `conversation.ticket:${conversationId.length}:${conversationId}:${ticketId}`;
 }

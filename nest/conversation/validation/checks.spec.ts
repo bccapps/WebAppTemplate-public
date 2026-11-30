@@ -86,4 +86,32 @@ describe('validation registry (checks.json)', () => {
     expect(fields[3]).toMatchObject({ conversations: 1, tickets: 2, deliveries: 3, handles: 4 });
     expect(fields[4].conversationId).not.toBe('q:agenthub:abc');
   });
+
+  it('keeps the fields of the tickets, erasure and index traces (the ticket id is fingerprinted, the proof never appears, an undeclared field is dropped)', () => {
+    const lines: Array<Record<string, unknown>> = [];
+    configureValidationTrace({ env: { APP_ENV: 'dev', VALIDATION_TRACE: 'on' }, sink: { write: (line: string) => { lines.push(JSON.parse(line)); return true; } }, log: () => undefined, checkRoots: [dirname(root)] });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { vtrace } = require('../../common/validation') as typeof import('../../common/validation');
+    vtrace('conversation.ticket.answer', 'info', { conversationId: 'q:agenthub:abc', ticketId: 'ticket-42', via: 'inapp', stepUp: true, code: 'ALREADY_ANSWERED', proof: 'must-be-dropped' });
+    vtrace('conversation.ticket.stepup', 'info', { conversationId: 'q:agenthub:abc', ticketId: 'ticket-42', state: 'refused', code: 'WRONG_TICKET' });
+    vtrace('conversation.erasure', 'ok', { conversations: 2, tickets: 3, shared: 1, links: 3, revoked: 2 });
+    vtrace('conversation.erasure', 'violation', { code: 'ERASURE_INCOMPLETE', remaining: 4, conversations: 1 });
+    vtrace('conversation.registry', 'info', { code: 'ACCOUNT_INACTIVE' });
+    vtrace('conversation.unindexed', 'violation', { count: 2 });
+    vtrace('conversation.purge', 'ok', { conversations: 1, tickets: 2, deliveries: 3, handles: 4, messageRefs: 9, expiredLinks: 10, idle: 5, orphanTickets: 6, unindexed: 7, unregisteredRecipients: 8 });
+    vtrace('conversation.recipients.unregistered', 'violation', { count: 3 });
+    expect(lines).toHaveLength(8);
+    const fields = lines.map((line) => line.fields as Record<string, unknown>);
+    expect(fields[0]).toMatchObject({ via: 'inapp', stepUp: true, code: 'ALREADY_ANSWERED' });
+    expect(fields[0].ticketId).not.toBe('ticket-42');
+    expect(fields[0].conversationId).not.toBe('q:agenthub:abc');
+    expect(fields[0]).not.toHaveProperty('proof');
+    expect(fields[1]).toMatchObject({ state: 'refused', code: 'WRONG_TICKET' });
+    expect(fields[2]).toEqual({ conversations: 2, tickets: 3, shared: 1, links: 3, revoked: 2 });
+    expect(fields[3]).toEqual({ code: 'ERASURE_INCOMPLETE', remaining: 4, conversations: 1 });
+    expect(fields[4]).toEqual({ code: 'ACCOUNT_INACTIVE' });
+    expect(fields[5]).toEqual({ count: 2 });
+    expect(fields[6]).toMatchObject({ messageRefs: 9, expiredLinks: 10, idle: 5, orphanTickets: 6, unindexed: 7, unregisteredRecipients: 8 });
+    expect(fields[7]).toEqual({ count: 3 });
+  });
 });

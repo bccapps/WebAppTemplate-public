@@ -1,4 +1,26 @@
 {
   "conversation.error.CORE_NOT_VENDORED": "Le cœur de conversation n'est pas disponible dans cette version.",
-  "conversation.error.CORE_LOAD_FAILED": "Le cœur de conversation n'a pas pu être chargé. Réessayez."
+  "conversation.error.CORE_LOAD_FAILED": "Le cœur de conversation n'a pas pu être chargé. Réessayez.",
+  "conversation.ticket.modal.close": "Fermer",
+  "conversation.ticket.modal.expiresIn": "Expire dans {time}",
+  "conversation.ticket.modal.freshProof": "Cette réponse demande une preuve récente de votre identité : elle vous sera demandée.",
+  "conversation.ticket.modal.stepUpUnavailable": "Cette question demande une preuve d'identité que cette application ne peut pas demander ici.",
+  "conversation.ticket.modal.answerElsewhere": "Répondre depuis : {channels}",
+  "conversation.ticket.modal.sending": "Envoi de votre réponse…",
+  "conversation.ticket.outcome.answered": "Répondu ({via}).",
+  "conversation.ticket.outcome.expired": "Cette question a expiré.",
+  "conversation.ticket.outcome.cancelled": "Cette question a été annulée.",
+  "conversation.ticket.list.empty": "Aucune question ouverte.",
+  "conversation.ticket.list.open": "Répondre",
+  "conversation.ticket.error.INVALID_INPUT": "Cette réponse n'est pas valide.",
+  "conversation.ticket.error.NOT_FOUND": "Cette question n'existe pas ou n'est pas la vôtre.",
+  "conversation.ticket.error.CHANNEL_NOT_ALLOWED": "Cette question ne peut pas être répondue d'ici.",
+  "conversation.ticket.error.STEP_UP_REQUIRED": "Une preuve récente de votre identité est requise et n'a pas été acceptée.",
+  "conversation.ticket.error.ALREADY_ANSWERED": "Cette question a déjà reçu une réponse.",
+  "conversation.ticket.error.CANCELLED": "Cette question a été annulée.",
+  "conversation.ticket.error.EXPIRED": "Cette question a expiré.",
+  "conversation.ticket.error.ANSWER_REFUSED": "Votre réponse a été refusée.",
+  "conversation.ticket.error.IN_PROGRESS": "Une autre réponse à cette question est en cours d'application. Réessayez dans un instant.",
+  "conversation.ticket.error.INTERNAL": "Une erreur est survenue. Réessayez.",
+  "conversation.ticket.error.UNKNOWN": "Une erreur est survenue. Réessayez."
 }

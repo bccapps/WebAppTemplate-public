@@ -88,11 +88,13 @@ export class MemoryLog implements ConversationLog {
 }
 
 /** The values of `ConversationConfig` the services read, fixed. */
-export function fixedConfig(values: { leaseMs?: number; ticketRetentionMs?: number; deliveryRetentionMs?: number } = {}): ConversationConfig {
+export function fixedConfig(values: { leaseMs?: number; ticketRetentionMs?: number; deliveryRetentionMs?: number; idleRetentionMs?: number; maxRetentionMs?: number } = {}): ConversationConfig {
   return {
     deliveryLeaseMs: () => values.leaseMs ?? 60_000,
     ticketRetentionMs: () => values.ticketRetentionMs ?? 90 * 86_400_000,
     deliveryRetentionMs: () => values.deliveryRetentionMs ?? 30 * 86_400_000,
+    idleRetentionMs: () => values.idleRetentionMs ?? 365 * 86_400_000,
+    maxRetentionMs: () => values.maxRetentionMs ?? 730 * 86_400_000,
   } as unknown as ConversationConfig;
 }
 

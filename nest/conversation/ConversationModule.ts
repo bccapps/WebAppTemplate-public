@@ -16,6 +16,10 @@ import { ConversationConfig } from './ConversationConfig';
 import { CONVERSATION_ENTITIES, CONVERSATION_ENTITIES_WITHOUT_TICKETS } from './conversationEntities';
 import { resolveConversationOptions, type ConversationModuleOptions } from './conversationOptions';
 import { ConversationAccountErasure } from './host/ConversationAccountErasure';
+import { ConversationAlarms } from './host/ConversationAlarms';
+import { ConversationErasure } from './host/ConversationErasure';
+import { ConversationIndexRetention } from './host/ConversationIndexRetention';
+import { ConversationRegistry } from './host/ConversationRegistry';
 import { ConversationCardResolver } from './host/ConversationCardResolver';
 import { ConversationConnectors } from './host/ConversationConnectors';
 import { ConversationDeliveryHost } from './host/ConversationDeliveryHost';
@@ -27,11 +31,19 @@ import { ConversationLogSink, VtraceConversationLog } from './host/conversationT
 import { lazyHandlers } from './host/lazyHandlers';
 import { loadConversationCore, type LoadedCore } from './host/loadConversationCore';
 import { PressBindings } from './host/pressBindings';
+import { ConversationChannelsController } from './channels/ConversationChannelsController';
+import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegram/telegramProviders';
+import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
+import { ConversationTicketService } from './tickets/ConversationTicketService';
+import { ConversationTicketsController } from './tickets/ConversationTicketsController';
+import { withProofHandler } from './tickets/proofHandler';
+import { CONVERSATION_HUMAN_SESSION, StandardHumanSession, type ConversationHumanSession } from './tickets/ticketPorts';
 import {
   CONVERSATION_CORE,
   CONVERSATION_DIRECTORY,
   CONVERSATION_LOG,
   CONVERSATION_OPTIONS,
+  CONVERSATION_PARTICIPANT_ERASURE,
   CONVERSATION_PREFS,
   CONVERSATION_SECRET_STORE,
   CONVERSATION_STEP_UP,
@@ -39,7 +51,7 @@ import {
   type ConversationLog,
 } from './ports';
 
-/** The services of the module (no controller, no route in this lot). */
+/** The services of the module. The only routes are the opt-in families (`routes`), added by `ticketProviders` and the `controllers` of `forRoot`. */
 const SERVICES: Provider[] = [
   ConversationConfig,
   ConversationKeyService,
@@ -49,6 +61,12 @@ const SERVICES: Provider[] = [
   ConversationConnectors,
   ConversationCardResolver,
   ConversationTicketMaintenance,
+  // The index that makes the kit's tables erasable and retainable (apps register their conversations through it), its retention and its erasure.
+  ConversationRegistry,
+  ConversationIndexRetention,
+  ConversationErasure,
+  // What is wrong in this process (unindexed snapshots, unregistered recipients, a failed erasure): read by the health contributor.
+  ConversationAlarms,
   // Registers `checks.conversation` of `GET /api/v1/health` in `common`'s `HealthContributorRegistry` at start-up.
   ConversationHealthContributor,
   // Found by `user` at account closure (`@AccountErasureParticipant()`): no import between the two modules.
@@ -58,6 +76,33 @@ const SERVICES: Provider[] = [
 function port<T>(token: symbol, custom: Type<T> | undefined, fallback?: Type<T>): Provider[] {
   const impl = custom ?? fallback;
   return impl === undefined ? [{ provide: token, useValue: null }] : [impl, { provide: token, useExisting: impl }];
+}
+
+/** The providers of the `tickets` route family (only when `routes.tickets` is on): the service and the proofs. */
+function ticketProviders(options: ConversationModuleOptions): Provider[] {
+  return options.routes?.tickets ? [ConversationAnswerProofs, ConversationTicketService] : [];
+}
+
+/**
+ * The ONE human-session rule of the route families that are on (`tickets`, `channels`): the class one of them names (the default `StandardHumanSession`
+ * when none does). Two families naming DIFFERENT classes is a configuration error: a route family that admits another kind of caller than its sibling
+ * is never what an app means, and silently picking one would widen or narrow one of them.
+ */
+function humanSessionProviders(options: ConversationModuleOptions): Provider[] {
+  const { tickets, channels } = options.routes ?? {};
+  if (!tickets && !channels) return [];
+  const ofTickets = typeof tickets === 'object' ? tickets.humanSession : undefined;
+  const ofChannels = typeof channels === 'object' ? channels.humanSession : undefined;
+  if (ofTickets !== undefined && ofChannels !== undefined && ofTickets !== ofChannels) {
+    throw new Error('[conversation] routes.tickets.humanSession and routes.channels.humanSession name different classes: the route families share one human-session rule (name the same class, or only one)');
+  }
+  const custom: Type<ConversationHumanSession> | undefined = ofTickets ?? ofChannels;
+  return port(CONVERSATION_HUMAN_SESSION, custom, StandardHumanSession);
+}
+
+/** The controllers of the route families that are on. */
+function routeControllers(options: ConversationModuleOptions): Type<unknown>[] {
+  return [...(options.routes?.tickets ? [ConversationTicketsController] : []), ...(options.routes?.channels ? [ConversationChannelsController] : [])];
 }
 
 /** Every provider of `forRoot(options)`: options, the five ports, the loaded core, the services. */
@@ -72,11 +117,23 @@ export function conversationProviders(options: ConversationModuleOptions): Provi
     ...port(CONVERSATION_LOG, options.ports?.log, VtraceConversationLog),
     ...port(CONVERSATION_PREFS, options.ports?.prefs),
     ...port(CONVERSATION_TARGET_RESOLVER, options.targets),
+    ...port(CONVERSATION_PARTICIPANT_ERASURE, options.participantErasure),
     ...(options.handlers ? [options.handlers] : []),
     ...(options.ticketStore ? [options.ticketStore] : []),
     { provide: CONVERSATION_CORE, useFactory: (log: ConversationLog): Promise<LoadedCore> => loadConversationCore(log), inject: [CONVERSATION_LOG] },
     ...SERVICES,
+    ...ticketProviders(options),
+    ...humanSessionProviders(options),
+    // The Telegram connector, the link tables' services and the channel registry: always registered (their routes are the opt-in `routes.channels`).
+    ...conversationTelegramProviders(options.telegram),
   ];
+}
+
+/** The kit's `handlers`: the app's (lazily resolved), plus the module's `consumeProof` when the tickets routes are on and the app has none. */
+function handlersOf(options: ConversationModuleOptions, moduleRef: ModuleRef): { handlers?: HostHandlers } {
+  const app = options.handlers === undefined ? undefined : lazyHandlers(options.handlers, () => moduleRef.get<HostHandlers>(options.handlers as Type<HostHandlers>, { strict: false }), options.handlerFields);
+  const handlers = options.routes?.tickets ? withProofHandler(app, () => moduleRef.get(ConversationAnswerProofs, { strict: false })) : app;
+  return handlers === undefined ? {} : { handlers };
 }
 
 /** The kit's module, configured from the module's own providers (resolved from the global module: they are exported below). */
@@ -89,7 +146,7 @@ export function conversationKitModule(options: ConversationModuleOptions): Dynam
     log: new ConversationLogSink(log),
     poller: { enabled: runtime.background },
     ...(tickets === undefined ? {} : { tickets }),
-    ...(options.handlers === undefined ? {} : { handlers: lazyHandlers(options.handlers, () => moduleRef.get<HostHandlers>(options.handlers as Type<HostHandlers>, { strict: false }), options.handlerFields) }),
+    ...handlersOf(options, moduleRef),
   });
   return ConversationKitModule.forRootAsync({ inject, useFactory: useFactory as never });
 }
@@ -110,6 +167,7 @@ export class ConversationModule {
       global: true,
       imports: [CommonModule, TypeOrmModule.forFeature(entities), kit, ...(options.imports ?? [])],
       providers: conversationProviders(options),
+      controllers: routeControllers(options),
       exports: [
         kit,
         CONVERSATION_CORE,
@@ -125,6 +183,11 @@ export class ConversationModule {
         ConversationConnectors,
         ConversationCardResolver,
         ConversationTicketMaintenance,
+        ConversationRegistry,
+        ConversationErasure,
+        ConversationAlarms,
+        ...CONVERSATION_TELEGRAM_EXPORTS,
+        ...(options.routes?.tickets ? [ConversationAnswerProofs] : []),
         ...(options.ticketStore ? [options.ticketStore] : []),
       ],
     };

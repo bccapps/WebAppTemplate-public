@@ -1,4 +1,26 @@
 {
   "conversation.error.CORE_NOT_VENDORED": "The conversation core is not available in this build.",
-  "conversation.error.CORE_LOAD_FAILED": "The conversation core could not be loaded. Try again."
+  "conversation.error.CORE_LOAD_FAILED": "The conversation core could not be loaded. Try again.",
+  "conversation.ticket.modal.close": "Close",
+  "conversation.ticket.modal.expiresIn": "Expires in {time}",
+  "conversation.ticket.modal.freshProof": "This answer needs a recent proof of your identity: you will be asked for it.",
+  "conversation.ticket.modal.stepUpUnavailable": "This question needs a proof of identity that this application cannot ask for here.",
+  "conversation.ticket.modal.answerElsewhere": "Answer from: {channels}",
+  "conversation.ticket.modal.sending": "Sending your answer…",
+  "conversation.ticket.outcome.answered": "Answered ({via}).",
+  "conversation.ticket.outcome.expired": "This question has expired.",
+  "conversation.ticket.outcome.cancelled": "This question was cancelled.",
+  "conversation.ticket.list.empty": "No open question.",
+  "conversation.ticket.list.open": "Answer",
+  "conversation.ticket.error.INVALID_INPUT": "This answer is not valid.",
+  "conversation.ticket.error.NOT_FOUND": "This question does not exist or is not yours.",
+  "conversation.ticket.error.CHANNEL_NOT_ALLOWED": "This question cannot be answered from here.",
+  "conversation.ticket.error.STEP_UP_REQUIRED": "A recent proof of your identity is required and was not accepted.",
+  "conversation.ticket.error.ALREADY_ANSWERED": "This question was already answered.",
+  "conversation.ticket.error.CANCELLED": "This question was cancelled.",
+  "conversation.ticket.error.EXPIRED": "This question has expired.",
+  "conversation.ticket.error.ANSWER_REFUSED": "Your answer was refused.",
+  "conversation.ticket.error.IN_PROGRESS": "Another answer to this question is being applied. Try again in a moment.",
+  "conversation.ticket.error.INTERNAL": "Something went wrong. Try again.",
+  "conversation.ticket.error.UNKNOWN": "Something went wrong. Try again."
 }

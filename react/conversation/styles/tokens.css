@@ -68,3 +68,26 @@
   --vcc-frame-border: var(--color-border);
   --vcc-frame-backdrop: var(--common-sharedui-backdrop-bg);
 }
+
+/* Colors of the question modal and list (`--conversation-<component>-<role>`), as tokens a theme may override. Defaults read the shared contract
+   (react/common/theme/tokens.css): no literal here. The modal's backdrop is --common-sharedui-backdrop-bg. */
+:where(:root) {
+  /* Question modal (ConversationQuestionModal) */
+  --conversation-modal-bg: var(--color-surface);
+  --conversation-modal-fg: var(--color-text);
+  --conversation-modal-border: var(--color-border);
+  /* Action buttons, by style */
+  --conversation-action-primary-bg: var(--color-primary);
+  --conversation-action-primary-fg: var(--color-bg);
+  --conversation-action-danger-bg: var(--color-danger);
+  --conversation-action-danger-fg: var(--color-bg);
+  --conversation-action-neutral-bg: var(--color-surface-muted);
+  --conversation-action-neutral-fg: var(--color-text);
+  /* Countdown to the expiry, muted texts, errors */
+  --conversation-countdown-fg: var(--color-text-muted);
+  --conversation-countdown-urgent-fg: var(--color-danger);
+  --conversation-muted-fg: var(--color-text-muted);
+  --conversation-error-fg: var(--color-danger);
+  /* Open questions list (ConversationQuestionList) */
+  --conversation-list-item-bg: var(--color-surface);
+}

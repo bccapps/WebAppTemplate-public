@@ -33,6 +33,16 @@ export class ConversationConfig implements OnApplicationBootstrap {
     return this.number('conversation_ticketRetentionDays', 1, 3650) * 86_400_000;
   }
 
+  /** Idle time after which a registered conversation with no ticket is purged (a hard `retainUntil` wins). */
+  idleRetentionMs(): number {
+    return this.number('conversation_idleRetentionDays', 1, 3650) * 86_400_000;
+  }
+
+  /** Hard cap: a registered conversation with no ticket is deleted this long after its registration, however active it is. */
+  maxRetentionMs(): number {
+    return this.number('conversation_maxRetentionDays', 1, 3650) * 86_400_000;
+  }
+
   deliveryRetentionMs(): number {
     return this.number('conversation_deliveryRetentionDays', 1, 3650) * 86_400_000;
   }

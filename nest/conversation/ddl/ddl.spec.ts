@@ -43,9 +43,10 @@ describe('conversation reference DDL — Postgres', () => {
   (dataSource as unknown as { buildMetadatas(): Promise<void> }).buildMetadatas();
   const names = (entities: Function[]): string[] => entities.map((entity) => dataSource.getMetadata(entity).tableName).sort();
 
-  it('four tables, the kit\'s and the host\'s; without the app ticket store, three', () => {
-    expect(names(CONVERSATION_ENTITIES)).toEqual(['conv_card_handle', 'conv_delivery', 'vcc_conversation_snapshot', 'vcc_ticket']);
-    expect(names(CONVERSATION_ENTITIES_WITHOUT_TICKETS)).toEqual(['conv_card_handle', 'conv_delivery', 'vcc_conversation_snapshot']);
+  it('ten tables, the kit\'s, the host\'s and Telegram\'s; without the app ticket store, nine', () => {
+    const host = ['conv_card_handle', 'conv_channel_link', 'conv_connector_state', 'conv_conversation', 'conv_conversation_account', 'conv_delivery', 'conv_link_code', 'conv_message_ref'];
+    expect(names(CONVERSATION_ENTITIES)).toEqual([...host, 'vcc_conversation_snapshot', 'vcc_ticket']);
+    expect(names(CONVERSATION_ENTITIES_WITHOUT_TICKETS)).toEqual([...host, 'vcc_conversation_snapshot']);
   });
 
   it('uses portable column types only, and instants are bigint milliseconds (no timestamp, no jsonb)', () => {

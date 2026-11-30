@@ -1,0 +1,54 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+/* Classes of the conversation module's question modal and list (colors: tokens of ./tokens.css only). */
+.cq-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--common-sharedui-backdrop-bg);
+  backdrop-filter: blur(3px);
+}
+.cq-modal {
+  width: min(32rem, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 1.25rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--conversation-modal-border);
+  background: var(--conversation-modal-bg);
+  color: var(--conversation-modal-fg);
+}
+.cq-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.cq-modal-header h3 { margin: 0; }
+.cq-modal-close { border: none; background: none; color: inherit; font-size: 1.4rem; cursor: pointer; }
+.cq-modal-close:disabled { cursor: not-allowed; opacity: 0.4; }
+.cq-modal-body { white-space: pre-wrap; }
+.cq-modal-fields { display: grid; gap: 0.25rem; margin: 0.75rem 0; }
+.cq-modal-fields div { display: flex; gap: 0.5rem; }
+.cq-modal-fields dt { font-weight: 600; }
+.cq-modal-fields dd { margin: 0; overflow-wrap: anywhere; }
+.cq-modal-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+.cq-modal-hint, .cq-muted { color: var(--conversation-muted-fg); font-size: 0.9em; }
+.cq-modal-outcome { font-weight: 600; }
+.cq-modal-error { color: var(--conversation-error-fg); }
+.cq-countdown { color: var(--conversation-countdown-fg); font-variant-numeric: tabular-nums; }
+.cq-countdown--urgent { color: var(--conversation-countdown-urgent-fg); font-weight: 600; }
+.cq-action { border: none; border-radius: 0.5rem; padding: 0.45rem 0.9rem; cursor: pointer; font-weight: 600; }
+.cq-action:disabled { cursor: not-allowed; opacity: 0.5; }
+.cq-action--primary { background: var(--conversation-action-primary-bg); color: var(--conversation-action-primary-fg); }
+.cq-action--danger { background: var(--conversation-action-danger-bg); color: var(--conversation-action-danger-fg); }
+.cq-action--neutral { background: var(--conversation-action-neutral-bg); color: var(--conversation-action-neutral-fg); }
+.cq-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.cq-list-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.6rem 0.75rem; border-radius: 0.5rem; background: var(--conversation-list-item-bg); }
+.cq-list-title { flex: 1; overflow-wrap: anywhere; }

@@ -46,6 +46,8 @@ export declare class TelegramConnector implements Connector {
     constructor(options: TelegramConnectorOptions);
     /** The offset of the last `getUpdates` (everything below is confirmed): persist it to resume after a restart. */
     get offset(): number | null;
+    /** Drops the offset kept here (see `Poller.resetOffset`): the next poll asks for whatever Telegram holds. Between two polls only. */
+    resetOffset(): void;
     pollHealth(): PollHealth;
     verifyWebhook(request: WebhookRequest): WebhookVerdict;
     poll(): Promise<unknown>;

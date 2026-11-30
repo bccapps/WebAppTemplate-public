@@ -17,6 +17,9 @@ import { ConversationConfig } from '../ConversationConfig';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
+import { ConversationLinkMaintenance } from '../links/ConversationLinkMaintenance';
+import { ConversationAlarms } from './ConversationAlarms';
+import { ConversationIndexRetention } from './ConversationIndexRetention';
 import { CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationLog } from '../ports';
 
 const DAY_MS = 86_400_000;
@@ -39,6 +42,18 @@ export interface PurgeCounts {
   deliveries: number;
   /** Card handles deleted. */
   handles: number;
+  /** Sent-message references past their retention deleted (the link tables' retention: 0 when the module runs without them). */
+  messageRefs: number;
+  /** Expired link codes deleted. */
+  linkCodes: number;
+  /** Registered conversations with no ticket deleted (hard date passed, or idle). */
+  idle: number;
+  /** Tickets with neither a snapshot nor an index row, expired for more than one lease period, deleted. */
+  orphanTickets: number;
+  /** Snapshots no registration covers (an app opened a conversation without `ConversationRegistry`): reported, never deleted. */
+  unindexed: number;
+  /** Open-ticket recipients that are accounts but not registered for their conversation (an app asked without `ConversationRegistry.ask`): reported. */
+  unregisteredRecipients: number;
 }
 
 /**
@@ -47,8 +62,12 @@ export interface PurgeCounts {
  *    (`dispatch_state` not `pending`) and its expiry is older than `conversation_ticketRetentionDays`; its snapshot is then deleted — by ONE
  *    conditional statement on the revision, with no wake due and no live lease, so a conversation written meanwhile is left alone — and
  *    only when that statement took effect, its tickets with it (each by a conditional statement again). A conversation with no ticket at all
- *    (a message conversation) is never purged here.
+ *    (a message conversation) is retired by `ConversationIndexRetention` (hard date or idle time of its registration). The index rows of a
+ *    deleted conversation go with it.
  *  - delivery rows (`delivered`, or `reserved` with a lapsed lease) and card handles older than `conversation_deliveryRetentionDays`.
+ *  - through `ConversationIndexRetention`: registered conversations with no ticket past their hard date or the cap `conversation_maxRetentionDays`, or idle;
+ *    tickets whose conversation has neither a snapshot nor an index row; and the alarms (unindexed snapshots, open-ticket recipients not registered)
+ *    that are logged, traced and raised on the health state.
  *
  * The candidates are read page by page in `conversation_id` order, by a cursor, and a page holds ONLY conversations that can be purged now (no
  * live ticket, no awake or leased snapshot): a conversation that stays blocked never fills a page, so it cannot stall the purge. A run loops
@@ -65,11 +84,15 @@ export class ConversationTicketMaintenance implements OnApplicationBootstrap, On
     @InjectRepository(VccConversationSnapshotEntity) private readonly snapshots: Repository<VccConversationSnapshotEntity>,
     @InjectRepository(ConvDeliveryEntity) private readonly deliveries: Repository<ConvDeliveryEntity>,
     @InjectRepository(ConvCardHandleEntity) private readonly handles: Repository<ConvCardHandleEntity>,
+    private readonly index: ConversationIndexRetention,
     private readonly config: ConversationConfig,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     @Inject(CONVERSATION_OPTIONS) private readonly options: ConversationRuntimeOptions,
     private readonly cronLock: CronLockService,
     private readonly role: InstanceRoleService,
+    private readonly alarms: ConversationAlarms,
+    // The retention of the link tables (`conv_message_ref`, `conv_link_code`): absent in a hand-built maintenance (the module always provides it).
+    @Optional() private readonly links: ConversationLinkMaintenance | null | undefined,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -102,11 +125,31 @@ export class ConversationTicketMaintenance implements OnApplicationBootstrap, On
     const ticketCutoff = now - this.config.ticketRetentionMs();
     const deliveryCutoff = now - this.config.deliveryRetentionMs();
     const closed = await this.purgeClosedConversations(ticketCutoff, now, limits);
+    const idleCut = { now, ticketCutoff, idleCutoff: now - this.config.idleRetentionMs(), capCutoff: now - this.config.maxRetentionMs() };
+    const idle = await this.index.purgeIdle(idleCut, limits);
+    const orphanTickets = await this.index.purgeOrphanTickets(now - this.config.deliveryLeaseMs());
+    const { unindexed, unregisteredRecipients } = await this.reportIndex(limits);
     const deliveries = await this.purgeDeliveries(deliveryCutoff, now);
     const handles = (await this.handles.delete({ expiresAt: LessThan(deliveryCutoff) })).affected ?? 0;
-    const counts = { ...closed, deliveries, handles };
-    this.log.trace('conversation.purge', 'ok', { ...counts });
+    const linkRows = this.links ? await this.links.purge(now) : { messageRefs: 0, linkCodes: 0 };
+    const counts = { ...closed, deliveries, handles, ...linkRows, idle, orphanTickets, unindexed, unregisteredRecipients };
+    // `linkCodes` is traced as `expiredLinks`: the sanitizer redacts any field whose name ends in « code(s) » (a count of rows is not a secret).
+    const { linkCodes, ...traced } = counts;
+    this.log.trace('conversation.purge', 'ok', { ...traced, expiredLinks: linkCodes });
     return counts;
+  }
+
+  /** What the index cannot find an account for: counted, traced (a violation while any remain), logged (counts only) and raised on the health state. */
+  private async reportIndex(limits: PurgeLimits): Promise<{ unindexed: number; unregisteredRecipients: number }> {
+    const unindexed = await this.index.countUnindexed();
+    const unregisteredRecipients = await this.index.countUnregisteredRecipients(limits);
+    this.alarms.setUnindexed(unindexed);
+    this.alarms.setUnregisteredRecipients(unregisteredRecipients);
+    this.log.trace('conversation.unindexed', unindexed > 0 ? 'violation' : 'ok', { count: unindexed });
+    this.log.trace('conversation.recipients.unregistered', unregisteredRecipients > 0 ? 'violation' : 'ok', { count: unregisteredRecipients });
+    if (unindexed > 0) this.logger.warn(`${unindexed} conversation snapshot(s) are not registered for any account: an erasure cannot find them (open conversations through ConversationRegistry)`);
+    if (unregisteredRecipients > 0) this.logger.warn(`${unregisteredRecipients} open-ticket recipient(s) are not registered for their conversation: an erasure cannot find them (ask through ConversationRegistry.ask)`);
+    return { unindexed, unregisteredRecipients };
   }
 
   private async purgeDeliveries(cutoff: number, now: number): Promise<number> {
@@ -185,6 +228,7 @@ export class ConversationTicketMaintenance implements OnApplicationBootstrap, On
       .delete()
       .where('conversation_id = :conversationId AND status <> :open AND dispatch_state <> :pending AND expires_at < :cutoff', { conversationId, open: 'open', pending: 'pending', cutoff })
       .execute();
+    await this.index.dropIndex(conversationId);
     return { snapshot: deleted, tickets: removed.affected ?? 0 };
   }
 
