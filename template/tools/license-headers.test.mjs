@@ -102,3 +102,16 @@ test('run(): skips node_modules, .d.ts and json; --check writes nothing and exit
   assert.equal(quiet(() => main(['--root', root, '--license', 'mit', '--check'])), 0);
   rmSync(root, { recursive: true });
 });
+
+test('run(): never rewrites a vendored release (a folder with a SHA256SUMS), however its files start', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'lh-vendored-'));
+  const vendored = '"use strict";\nexports.x = 1;\n';
+  for (const [rel, content] of Object.entries({ 'mod/core/facade/index.js': vendored, 'mod/core/SHA256SUMS': 'abc  facade/index.js\n', 'mod/own.ts': 'export {};\n' })) {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), content);
+  }
+  const res = run(root, 'mit');
+  assert.equal(res.total, 1);
+  assert.equal(readFileSync(path.join(root, 'mod/core/facade/index.js'), 'utf8'), vendored);
+  rmSync(root, { recursive: true });
+});

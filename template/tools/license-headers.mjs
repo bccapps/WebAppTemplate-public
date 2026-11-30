@@ -19,7 +19,7 @@
  * writes nothing and exits 1 when any file is not already conformant.
  */
 
-import { lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import path from 'path';
 import process from 'process';
 import { fileURLToPath } from 'url';
@@ -143,6 +143,8 @@ export function processText(text, ext, license) {
 function listFiles(root) {
   const out = [];
   const visit = (dir) => {
+    // A folder holding a `SHA256SUMS` is a vendored release (e.g. `nest/interaction/core/`): its files are byte for byte the upstream's, never rewritten.
+    if (existsSync(path.join(dir, 'SHA256SUMS'))) return;
     for (const name of readdirSync(dir).sort()) {
       if (SKIP_DIRS.has(name)) continue;
       const full = path.join(dir, name);

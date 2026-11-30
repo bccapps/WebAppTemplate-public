@@ -297,6 +297,11 @@ TypeOrmModule.forFeature([TokenEntity], DB)
 - Nouveau moteur SQL : une fonction `build<Moteur>Options` dans `databases.ts` + le dispatch de `buildConnectionOptions`.
 - Nouveau moteur cloud → étendre la liste `isCloud` dans `databases.ts`.
 - Partition d'entités personnalisée → `resolveEntityGlobs`.
+- **Entités des modules partagés** (cas dormant, une seule connexion) : `modules_shared/*/entities/*.{js,ts}` et `modules_shared/*/!(core)/**/entities/*.{js,ts}`, plus
+  `modules/**/entities/*.{js,ts}`. Même résultat que l'ancien `modules_shared/**/entities/*` (vérifié sur les sept apps qui lient `interaction`) à une exception près : le
+  dossier `core/` d'un module (`modules_shared/<id>/core/`) est une **release vendue** (WASM, façade, kit serveur : `interaction/core/` porte les entités du kit de
+  conversation) et n'est jamais lu. Ses entités sont opt-in : une app qui les veut les exporte depuis un de ses propres dossiers `entities/` ; sans cela, toute app qui lie le
+  module aurait leurs tables. Un module ne range donc pas ses propres entités sous `core/`.
 
 ## Contraintes (toute connexion routée)
 

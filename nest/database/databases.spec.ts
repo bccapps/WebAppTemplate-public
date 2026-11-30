@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, existsSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import {
@@ -66,7 +66,8 @@ describe('database options', () => {
         password: '',
         database: 'postgres',
         entities: [
-          join(backDir, 'src/modules_shared/**/entities/*.{js,ts}'),
+          join(backDir, 'src/modules_shared/*/entities/*.{js,ts}'),
+          join(backDir, 'src/modules_shared/*/!(core)/**/entities/*.{js,ts}'),
           join(backDir, 'src/modules/**/entities/*.{js,ts}'),
         ],
         migrations: [join(backDir, 'src/migrations/*.{js,ts}')],
@@ -211,6 +212,35 @@ describe('database options', () => {
     it('requires DB_PATH', () => {
       process.env.DB_ENGINE = 'sqlite';
       expect(() => buildMainDataSourceOptions(ctx())).toThrow('DB_PATH');
+    });
+  });
+
+  describe('entity globs of the shared modules', () => {
+    // TypeORM expands each glob string with tinyglobby (a dependency of typeorm): the same expansion here.
+    const expand = (glob: string): string[] => {
+      const tinyglobby = jest.requireActual(require.resolve('tinyglobby', { paths: [require.resolve('typeorm')] })) as { globSync(pattern: string): string[] };
+      return tinyglobby.globSync(glob);
+    };
+    const touch = (file: string): void => {
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, '');
+    };
+
+    it('reads every entities/ folder of a shared module, symlinked or nested, except the module-level core/ folder (vendored release)', () => {
+      // tinyglobby finds nothing under a path that goes through a symlink (macOS `/var` → `/private/var`): the tree sits under a real path.
+      const root = realpathSync(backDir);
+      const lib = join(root, 'lib-interaction');
+      for (const file of ['entities/A.ts', 'sub/deep/entities/B.ts', 'core/kits/nest/entities/Vendored.js', 'core/entities/AlsoVendored.ts']) touch(join(lib, file));
+      mkdirSync(join(root, 'src/modules_shared'), { recursive: true });
+      symlinkSync(lib, join(root, 'src/modules_shared/interaction'));
+      touch(join(root, 'src/modules/app/feature/entities/App.ts'));
+      const globs = (buildMainDataSourceOptions({ ...ctx(), baseDir: join(root, 'src') }) as unknown as { entities: string[] }).entities;
+      // Symlinked folders come back under their real path (`lib-interaction/…`).
+      const found = globs.flatMap(expand).map((file) => realpathSync(file).slice(root.length)).sort();
+      expect(found).toEqual(['/lib-interaction/entities/A.ts', '/lib-interaction/sub/deep/entities/B.ts', '/src/modules/app/feature/entities/App.ts']);
+      // The previous glob read the vendored folders too: that is what the exclusion prevents.
+      const before = expand(join(root, 'src/modules_shared/**/entities/*.{js,ts}')).map((file) => realpathSync(file).slice(root.length)).sort();
+      expect(before).toEqual(expect.arrayContaining(['/lib-interaction/core/kits/nest/entities/Vendored.js', '/lib-interaction/core/entities/AlsoVendored.ts']));
     });
   });
 

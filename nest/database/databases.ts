@@ -49,9 +49,16 @@ export interface DbContext {
   certBaseDir?: string;
 }
 
-/** Recursive globs used by the dormant single-connection case (legacy behaviour). */
+/**
+ * Recursive globs used by the dormant single-connection case (legacy behaviour). The shared modules' glob is
+ * `modules_shared/**\/entities/*.{js,ts}` minus one thing: the module-level `core/` folder (`modules_shared/<id>/core/`), which
+ * holds a vendored release (WASM, façade, server kit: `interaction/core/` carries the entities of the conversation kit). Those
+ * entities are opt-in: an app that wants them exports them from one of its own `entities/` files; a glob that read them would
+ * create their tables in every app that links the module. Every other `entities/` folder is matched exactly as before.
+ */
 const standardGlobs = (baseDir: string): string[] => [
-  join(baseDir, 'modules_shared/**/entities/*.{js,ts}'),
+  join(baseDir, 'modules_shared/*/entities/*.{js,ts}'),
+  join(baseDir, 'modules_shared/*/!(core)/**/entities/*.{js,ts}'),
   join(baseDir, 'modules/**/entities/*.{js,ts}'),
 ];
 
