@@ -19,6 +19,7 @@ import { ConversationAccountErasure } from './host/ConversationAccountErasure';
 import { ConversationCardResolver } from './host/ConversationCardResolver';
 import { ConversationConnectors } from './host/ConversationConnectors';
 import { ConversationDeliveryHost } from './host/ConversationDeliveryHost';
+import { ConversationHealthContributor } from './host/ConversationHealthContributor';
 import { ConversationKeyService } from './host/ConversationKeyService';
 import { ConversationSecrets } from './host/ConversationSecrets';
 import { ConversationTicketMaintenance } from './host/ConversationTicketMaintenance';
@@ -48,6 +49,8 @@ const SERVICES: Provider[] = [
   ConversationConnectors,
   ConversationCardResolver,
   ConversationTicketMaintenance,
+  // Registers `checks.conversation` of `GET /api/v1/health` in `common`'s `HealthContributorRegistry` at start-up.
+  ConversationHealthContributor,
   // Found by `user` at account closure (`@AccountErasureParticipant()`): no import between the two modules.
   ConversationAccountErasure,
 ];

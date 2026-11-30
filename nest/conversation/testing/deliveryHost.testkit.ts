@@ -123,10 +123,10 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       await new Promise((resolve) => setTimeout(resolve, 20));
       const takeover = deliverRequest();
       expect(await rig.host.resolve(takeover)).toBeDefined();
-      await stale.host.record(request, { result: { status: 'sent' }, sent: ['late'], handles: [] });
+      await stale.host.record(request, { channel: 'test', result: { status: 'sent' }, sent: ['late'], handles: [] });
       expect(stale.log.of('conversation.delivery')).toMatchObject([{ outcome: 'violation', fields: { code: 'DUPLICATE_SENT' } }]);
       expect(await rows()).toMatchObject([{ state: 'reserved', sentRefs: '[]' }]);
-      await rig.host.record(takeover, { result: { status: 'sent' }, sent: ['m1'], handles: [] });
+      await rig.host.record(takeover, { channel: 'test', result: { status: 'sent' }, sent: ['m1'], handles: [] });
       expect(await rows()).toMatchObject([{ state: 'delivered', sentRefs: '["m1"]' }]);
     });
 
@@ -135,7 +135,7 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       await rig.host.resolve(holder);
       const loser = deliverRequest();
       await expect(rig.host.resolve(loser)).rejects.toBeInstanceOf(DeliveryInFlightError);
-      await rig.host.record(loser, { result: { status: 'failed', failure: 'transient', code: 'HOST_RESOLVE_FAILED' }, sent: [], handles: [] });
+      await rig.host.record(loser, { channel: 'test', result: { status: 'failed', failure: 'transient', code: 'HOST_RESOLVE_FAILED' }, sent: [], handles: [] });
       expect(await rows()).toHaveLength(1);
       const stranger = deliverRequest({ recipient: 'nobody' });
       expect(await rig.host.resolve(stranger)).toBeUndefined();
@@ -173,6 +173,36 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       expect(await rig.resolver.forChannel('other', 'bot1').resolve(handle, 0, origin({}))).toBeUndefined();
     });
 
+    it('delivers through the instance the resolver names, or the channel default when it names none, and stores the card handle under the instance that served', async () => {
+      const bot2 = new FakeConnector({ instance: 'bot2' });
+      rig.connectors.unregister('test', 'bot1');
+      rig.connectors.register(rig.connector, { default: true });
+      rig.connectors.register(bot2);
+      rig.targets.set('test', 'named', { account: '5001', target: { address: '9100' }, instance: 'bot2' });
+      rig.targets.set('test', 'undirected', { account: '5002', target: { address: '9200' }, instance: '' });
+      expect((await rig.registry.deliver(deliverRequest({ recipient: 'named', buttons: true }))).status).toBe('sent');
+      expect((await rig.registry.deliver(deliverRequest({ recipient: 'undirected', buttons: true }))).status).toBe('sent');
+      expect(bot2.executed).toHaveLength(1);
+      expect(rig.connector.executed).toHaveLength(1);
+      const stored = await handles();
+      expect(stored.map((row) => row.instance).sort()).toEqual(['bot1', 'bot2']);
+      expect((await rows()).map((row) => row.instance).sort()).toEqual(['', 'bot2']);
+      // A press resolves only through the instance the card was delivered by (the one whose audience signed its buttons).
+      const origin = (account: string, chat: string, message: string) => pressOriginOf({ from: account, chat, message });
+      const onBot2 = stored.find((row) => row.instance === 'bot2')!;
+      const onDefault = stored.find((row) => row.instance === 'bot1')!;
+      expect(await rig.resolver.forChannel('test', 'bot2').resolve(onBot2.handle, 0, origin('5001', '9100', 'm1'))).toBeDefined();
+      expect(await rig.resolver.forChannel('test', 'bot1').resolve(onBot2.handle, 0, origin('5001', '9100', 'm1'))).toBeUndefined();
+      expect(await rig.resolver.forChannel('test', 'bot1').resolve(onDefault.handle, 0, origin('5002', '9200', 'm1'))).toBeDefined();
+    });
+
+    it('a target that names an instance nobody registered fails (never delivered through another bot)', async () => {
+      rig.targets.set('test', 'ghost', { account: '5003', instance: 'nobody' });
+      const result = await rig.registry.deliver(deliverRequest({ recipient: 'ghost' }));
+      expect(result.status).toBe('failed');
+      expect(rig.connector.executed).toHaveLength(0);
+    });
+
     it('a card handle whose row has expired no longer resolves, even before the purge has deleted it (a live one still does)', async () => {
       await rig.registry.deliver(deliverRequest({ buttons: true }));
       const { handle } = (await handles())[0];
@@ -186,14 +216,14 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
     });
 
     it('a channel without a press rule stores no handle (and says so); an edited card keeps its handle and takes the new message', async () => {
-      rig.targets.set('other', 'u1', { account: '4242' });
+      rig.targets.set('other', 'u1', { account: '4242', instance: 'x' });
       rig.connectors.registry.register(new FakeConnector({ channel: 'other', instance: 'x' }));
       expect((await rig.registry.deliver(deliverRequest({ channel: 'other', buttons: true }))).status).toBe('sent');
       expect(await handles()).toHaveLength(0);
       expect(rig.log.of('conversation.delivery').some((trace) => trace.fields.code === 'NO_PRESS_RULE')).toBe(true);
       await rig.registry.deliver(deliverRequest({ buttons: true }));
       const before = (await handles())[0];
-      await rig.host.record(deliverRequest(), { result: { status: 'sent' }, sent: [], handles: [] });
+      await rig.host.record(deliverRequest(), { channel: 'test', result: { status: 'sent' }, sent: [], handles: [] });
       expect((await handles())[0].handle).toBe(before.handle);
     });
   });

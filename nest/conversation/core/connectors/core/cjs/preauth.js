@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PreAuthenticatedDoor = void 0;
-exports.createPreAuthenticatedDoor = createPreAuthenticatedDoor;
+Object.defineProperty(exports, "createPreAuthenticatedDoor", { enumerable: true, get: function () { return createPreAuthenticatedDoor; } });
 const ingest_js_1 = require("./ingest.js");
 /** A source: an id the host chose for what it authenticated (`a2a.<key id>`), never a credential. */
 const SOURCE_SHAPE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/;
@@ -40,7 +40,7 @@ class PreAuthenticatedDoor {
         return (0, ingest_js_1.parseVerified)(connector, body, 'host', options, source);
     }
 }
-exports.PreAuthenticatedDoor = PreAuthenticatedDoor;
+Object.defineProperty(exports, "PreAuthenticatedDoor", { enumerable: true, get: function () { return PreAuthenticatedDoor; } });
 /** Creates the door; throws (setup error) unless `sourcePrefixes` is a non-empty list of well-formed prefixes, each ending in `.` or `:`. */
 function createPreAuthenticatedDoor(options) {
     const { sourcePrefixes } = options;

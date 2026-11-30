@@ -25,9 +25,13 @@ export declare const DEFAULT_MAX_WEBHOOK_BYTES: number;
  * An update whose `answer` (the HTTP answer for the call) or `ignored.reply` is malformed is `PARSE_FAILED`.
  */
 export type IngestRefusal = WebhookRefusal | 'PARSE_FAILED' | 'CONNECTOR_GRANTED_TRUST' | 'POLL_FAILED' | 'BAD_SOURCE';
+/** An update as `ingest*` returns it: `instance` is always there, stamped with the connector instance that received it. */
+export type IngestedUpdate = ParsedUpdate & {
+    readonly instance: string;
+};
 export type IngestResult = {
     readonly ok: true;
-    readonly updates: ParsedUpdate[];
+    readonly updates: IngestedUpdate[];
 } | {
     readonly ok: false;
     readonly code: IngestRefusal;

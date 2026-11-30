@@ -24,9 +24,9 @@
 // `maskKnownSecrets` has the same patterns and the same linearity (docs/connectors.md §5.5).
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SECRET_MASK = void 0;
-exports.maskKnownSecrets = maskKnownSecrets;
-exports.redactDeep = redactDeep;
-exports.fixtureLeaks = fixtureLeaks;
+Object.defineProperty(exports, "maskKnownSecrets", { enumerable: true, get: function () { return maskKnownSecrets; } });
+Object.defineProperty(exports, "redactDeep", { enumerable: true, get: function () { return redactDeep; } });
+Object.defineProperty(exports, "fixtureLeaks", { enumerable: true, get: function () { return fixtureLeaks; } });
 /** What replaces a masked secret (core: `SECRET_MASK`). */
 exports.SECRET_MASK = '[secret hidden]';
 const TOKEN_PATTERNS = [

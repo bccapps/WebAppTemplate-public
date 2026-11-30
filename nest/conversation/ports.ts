@@ -104,7 +104,11 @@ export interface ResolvedDelivery {
   cards: DeliveryCards;
   /** Host ms after which the signed buttons stop verifying (a ticket's `expiresAt`; a message card: the app's choice). */
   buttonsExpireAt: number;
-  /** The connector instance (a bot, a mailbox) the delivery goes through; default ''. */
+  /**
+   * The connector instance (a bot id, a mailbox) the delivery goes through, handed to the registry as `DeliveryTarget.instance`: a reply leaves
+   * through the instance that received the message, so the app keeps it with the conversation. Absent or '' = the channel's default instance
+   * (the one registered with `default: true`, or the only one). Part of the reservation key `(channel, instance, recipient, key)`.
+   */
   instance?: string;
   /** The account the recipient is, or null: personal rows (`conv_delivery`, `conv_card_handle`) are erased with it. */
   userId: number | null;

@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.hkdfLabelButtonMac = exports.HKDF_LABEL_REFS = exports.HKDF_LABEL_HANDLES = exports.HmacMac = exports.MIN_MAC_CHARS = void 0;
-exports.hmacBase64url = hmacBase64url;
-exports.deriveKey = deriveKey;
+Object.defineProperty(exports, "hmacBase64url", { enumerable: true, get: function () { return hmacBase64url; } });
+Object.defineProperty(exports, "deriveKey", { enumerable: true, get: function () { return deriveKey; } });
 /**
  * VXFramework — vx-conversation-core
  *
@@ -50,7 +50,7 @@ class HmacMac {
         return (0, webhook_js_1.constantTimeEqual)(signature.mac, expected);
     }
 }
-exports.HmacMac = HmacMac;
+Object.defineProperty(exports, "HmacMac", { enumerable: true, get: function () { return HmacMac; } });
 /** HMAC-SHA256 of a UTF-8 payload, base64url (43 characters). */
 function hmacBase64url(secret, payload) {
     return (0, node_crypto_1.createHmac)('sha256', secret).update(payload, 'utf8').digest('base64url');
@@ -60,7 +60,7 @@ exports.HKDF_LABEL_HANDLES = 'handles';
 exports.HKDF_LABEL_REFS = 'refs';
 /** The label of the button MAC key whose keyring id is `keyId` (`buttons.a`). */
 const hkdfLabelButtonMac = (keyId) => `buttons.${keyId}`;
-exports.hkdfLabelButtonMac = hkdfLabelButtonMac;
+Object.defineProperty(exports, "hkdfLabelButtonMac", { enumerable: true, get: function () { return hkdfLabelButtonMac; } });
 /**
  * A purpose key derived from one host master secret (HKDF-SHA256, `label` as info): the button MAC keys, the card
  * handle key and the channel-ref key are distinct keys, so one never verifies for another.

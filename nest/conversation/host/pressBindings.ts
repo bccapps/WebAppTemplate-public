@@ -12,7 +12,8 @@ import { Injectable } from '@nestjs/common';
 /**
  * How a channel names where a press comes from, and how its message ids are hashed: the conventions of the connector (a press origin is
  * a bag of channel-specific string facts; `ExecuteOutcome.sent` is the connector's own id of what it sent). Registered, per channel, by
- * the code that registers the connector (the lot that vendors it), never guessed here.
+ * the code that registers the connector (the lot that vendors it), never guessed here. The `instance` the two raw-id methods receive is the
+ * connector instance (`Connector.instance`: a bot id) that sent the card, or received the press: raw ids of two instances never collide.
  */
 export interface PressBindingRule {
   /** Name of the origin fact holding the pressing person's own id on the channel (Telegram `from`). */

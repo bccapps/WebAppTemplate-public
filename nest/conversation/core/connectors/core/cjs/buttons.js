@@ -1,9 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ButtonCodec = exports.MAX_BUTTON_INDEX = exports.MAX_BUTTON_PAYLOAD_BYTES = void 0;
-exports.isAudience = isAudience;
-exports.audienceOf = audienceOf;
-exports.signPlanButtons = signPlanButtons;
+Object.defineProperty(exports, "isAudience", { enumerable: true, get: function () { return isAudience; } });
+Object.defineProperty(exports, "audienceOf", { enumerable: true, get: function () { return audienceOf; } });
+Object.defineProperty(exports, "signPlanButtons", { enumerable: true, get: function () { return signPlanButtons; } });
 const mac_js_1 = require("./mac.js");
 const webhook_js_1 = require("./webhook.js");
 /** The longest payload `encode` writes (asserted by the tests): Telegram allows 64 bytes. */
@@ -83,7 +83,7 @@ class ButtonCodec {
         return { ok: true, handle, index: parseInt(idx, 36) };
     }
 }
-exports.ButtonCodec = ButtonCodec;
+Object.defineProperty(exports, "ButtonCodec", { enumerable: true, get: function () { return ButtonCodec; } });
 function cardOf(button, cards) {
     const { conversationId, ticketId, messageId } = cards;
     if (button.source?.type === 'question')

@@ -4,14 +4,14 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.HTTP_ERROR_CODES = void 0;
-exports.isHttpErrorCode = isHttpErrorCode;
-exports.isRetryableRequest = isRetryableRequest;
-exports.httpFailure = httpFailure;
-exports.safeHttpClient = safeHttpClient;
-exports.fetchHttpClient = fetchHttpClient;
-exports.defaultAddressGuard = defaultAddressGuard;
-exports.guardedLookup = guardedLookup;
-exports.guardedHttpClient = guardedHttpClient;
+Object.defineProperty(exports, "isHttpErrorCode", { enumerable: true, get: function () { return isHttpErrorCode; } });
+Object.defineProperty(exports, "isRetryableRequest", { enumerable: true, get: function () { return isRetryableRequest; } });
+Object.defineProperty(exports, "httpFailure", { enumerable: true, get: function () { return httpFailure; } });
+Object.defineProperty(exports, "safeHttpClient", { enumerable: true, get: function () { return safeHttpClient; } });
+Object.defineProperty(exports, "fetchHttpClient", { enumerable: true, get: function () { return fetchHttpClient; } });
+Object.defineProperty(exports, "defaultAddressGuard", { enumerable: true, get: function () { return defaultAddressGuard; } });
+Object.defineProperty(exports, "guardedLookup", { enumerable: true, get: function () { return guardedLookup; } });
+Object.defineProperty(exports, "guardedHttpClient", { enumerable: true, get: function () { return guardedHttpClient; } });
 /**
  * VXFramework — vx-conversation-core
  *
@@ -68,12 +68,27 @@ function safeHttpClient(client) {
         },
     };
 }
-async function readBounded(response, maxBytes) {
-    const declared = Number(response.headers.get('content-length') ?? '0');
-    if (declared > maxBytes)
+/** The body read chunk by chunk and abandoned the moment it passes `maxBytes` (a large body is never held whole). */
+async function readBoundedBytes(response, maxBytes) {
+    if (Number(response.headers.get('content-length') ?? '0') > maxBytes)
         return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    return bytes.length > maxBytes ? null : new TextDecoder().decode(bytes);
+    const reader = response.body?.getReader();
+    if (reader === undefined)
+        return null;
+    const parts = [];
+    let size = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done)
+            break;
+        size += value.length;
+        if (size > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+        }
+        parts.push(value);
+    }
+    return Buffer.concat(parts);
 }
 function headersOf(headers) {
     const out = {};
@@ -86,32 +101,50 @@ async function fetchOnce(fetchImpl, request, signal) {
     const init = { method: request.method, redirect: 'manual', signal };
     if (request.headers !== undefined)
         init.headers = { ...request.headers };
-    if (request.body !== undefined)
-        init.body = request.body;
+    const payload = request.bodyBytes ?? request.body;
+    if (payload !== undefined)
+        init.body = payload;
     const response = await fetchImpl(request.url, init);
-    const body = await readBounded(response, request.maxBodyBytes ?? DEFAULT_MAX_BODY);
-    if (body === null)
+    const limit = request.maxBodyBytes ?? DEFAULT_MAX_BODY;
+    if (request.responseType === 'bytes' && response.ok) {
+        const bytes = await readBoundedBytes(response, limit);
+        return bytes === null ? httpFailure('BODY_TOO_LARGE') : { status: response.status, body: '', bytes, headers: headersOf(response.headers) };
+    }
+    const text = response.body === null ? new Uint8Array() : await readBoundedBytes(response, limit); // no body (204, 304): empty text
+    if (text === null)
         return httpFailure('BODY_TOO_LARGE');
-    return { status: response.status, body, headers: headersOf(response.headers) };
+    return { status: response.status, body: new TextDecoder().decode(text), headers: headersOf(response.headers) };
 }
 /**
  * `run` under a HARD deadline covering the whole exchange (connection, headers, body): the signal is aborted at the
- * deadline AND the call is abandoned (rejects `TimeoutError`) even when the injected `fetch` ignores the signal.
+ * deadline AND the call is abandoned (rejects `TimeoutError`) even when the injected `fetch` ignores the signal. The caller's own
+ * `HttpRequest.signal` ends it the same way (`AbortError`, already aborted: before anything is sent).
  */
-async function withDeadline(ms, run) {
+async function withDeadline(ms, external, run) {
     const controller = new AbortController();
     let timer;
+    let onAbort;
     const expired = new Promise((_resolve, reject) => {
         timer = setTimeout(() => {
             controller.abort();
             reject(Object.assign(new Error('deadline'), { name: 'TimeoutError' }));
         }, ms);
+        onAbort = () => {
+            controller.abort();
+            reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+        };
+        if (external?.aborted === true)
+            onAbort();
+        else
+            external?.addEventListener('abort', onAbort, { once: true });
     });
     try {
         return await Promise.race([run(controller.signal), expired]);
     }
     finally {
         clearTimeout(timer);
+        if (onAbort !== undefined)
+            external?.removeEventListener('abort', onAbort);
     }
 }
 function failureOf(thrown) {
@@ -127,7 +160,7 @@ function fetchHttpClient(fetchImpl = fetch) {
     return {
         async request(request) {
             try {
-                return await withDeadline(request.timeoutMs ?? DEFAULT_TIMEOUT_MS, (signal) => fetchOnce(fetchImpl, request, signal));
+                return await withDeadline(request.timeoutMs ?? DEFAULT_TIMEOUT_MS, request.signal, (signal) => fetchOnce(fetchImpl, request, signal));
             }
             catch (thrown) {
                 return failureOf(thrown);
@@ -158,7 +191,7 @@ function guardedLookup(guard) {
         });
     };
 }
-function collect(res, maxBytes, done) {
+function collect(res, maxBytes, wantBytes, done) {
     const chunks = [];
     let size = 0;
     res.on('data', (chunk) => {
@@ -179,32 +212,42 @@ function collect(res, maxBytes, done) {
             if (typeof value === 'string')
                 headers[name] = value;
         const status = res.statusCode ?? 0;
-        done(status >= 300 && status < 400 ? httpFailure('REDIRECT_REFUSED') : { status, body: Buffer.concat(chunks).toString('utf8'), headers });
+        if (status >= 300 && status < 400)
+            return done(httpFailure('REDIRECT_REFUSED'));
+        const whole = Buffer.concat(chunks);
+        done(wantBytes && status >= 200 && status < 300 ? { status, body: '', bytes: whole, headers } : { status, body: whole.toString('utf8'), headers });
     });
 }
 function exchange({ url, request, guard }) {
     return new Promise((resolve) => {
         const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
         let deadline;
+        const { signal } = request;
         const finish = (response) => {
             clearTimeout(deadline);
+            signal?.removeEventListener('abort', expire);
             resolve(response);
         };
         const transport = url.protocol === 'https:' ? node_https_1.default : node_http_1.default;
         const headers = { ...(request.headers ?? {}) };
-        if (request.body !== undefined)
-            headers['content-length'] = String(Buffer.byteLength(request.body));
+        const payload = request.bodyBytes ?? request.body;
+        if (payload !== undefined)
+            headers['content-length'] = String(Buffer.byteLength(payload));
         const options = { method: request.method, headers, lookup: guardedLookup(guard), agent: false, timeout: timeoutMs };
-        const req = transport.request(url, options, (res) => collect(res, request.maxBodyBytes ?? DEFAULT_MAX_BODY, finish));
-        // Two clocks: the socket's idle timeout (nothing arrives) and a hard deadline (a body dripped one byte at a time).
-        const expire = () => {
+        const req = transport.request(url, options, (res) => collect(res, request.maxBodyBytes ?? DEFAULT_MAX_BODY, request.responseType === 'bytes', finish));
+        // Two clocks: the socket's idle timeout (nothing arrives) and a hard deadline (a body dripped one byte at a time); and the
+        // caller's own `signal`, which ends the exchange the same way (the connection is destroyed, the body no longer read).
+        function expire() {
             req.destroy();
             finish(httpFailure('TIMEOUT'));
-        };
+        }
         deadline = setTimeout(expire, timeoutMs);
         req.on('timeout', expire);
         req.on('error', (error) => finish(httpFailure(error.code === 'ADDRESS_REFUSED' ? 'ADDRESS_REFUSED' : 'NETWORK')));
-        req.end(request.body);
+        if (signal?.aborted === true)
+            return expire();
+        signal?.addEventListener('abort', expire, { once: true });
+        req.end(payload);
     });
 }
 /**

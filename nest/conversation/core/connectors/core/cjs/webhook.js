@@ -1,14 +1,14 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.brandVerified = brandVerified;
-exports.isVerified = isVerified;
-exports.decodeJsonBody = decodeJsonBody;
-exports.headerOf = headerOf;
-exports.constantTimeEqual = constantTimeEqual;
-exports.hmacSignature = hmacSignature;
-exports.verifyHmacSignature = verifyHmacSignature;
-exports.verifyEd25519 = verifyEd25519;
-exports.withinReplayWindow = withinReplayWindow;
+Object.defineProperty(exports, "brandVerified", { enumerable: true, get: function () { return brandVerified; } });
+Object.defineProperty(exports, "isVerified", { enumerable: true, get: function () { return isVerified; } });
+Object.defineProperty(exports, "decodeJsonBody", { enumerable: true, get: function () { return decodeJsonBody; } });
+Object.defineProperty(exports, "headerOf", { enumerable: true, get: function () { return headerOf; } });
+Object.defineProperty(exports, "constantTimeEqual", { enumerable: true, get: function () { return constantTimeEqual; } });
+Object.defineProperty(exports, "hmacSignature", { enumerable: true, get: function () { return hmacSignature; } });
+Object.defineProperty(exports, "verifyHmacSignature", { enumerable: true, get: function () { return verifyHmacSignature; } });
+Object.defineProperty(exports, "verifyEd25519", { enumerable: true, get: function () { return verifyEd25519; } });
+Object.defineProperty(exports, "withinReplayWindow", { enumerable: true, get: function () { return withinReplayWindow; } });
 /**
  * VXFramework — vx-conversation-core
  *

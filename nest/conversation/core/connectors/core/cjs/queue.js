@@ -46,7 +46,7 @@ class SerialQueue {
         return result;
     }
 }
-exports.SerialQueue = SerialQueue;
+Object.defineProperty(exports, "SerialQueue", { enumerable: true, get: function () { return SerialQueue; } });
 /**
  * One `SerialQueue` per key (Matrix: one per room, so two deliveries to the same room never interleave while two rooms still
  * send in parallel). A key's queue exists only while it has work: an idle key costs nothing, so a long-lived connector does not
@@ -76,4 +76,4 @@ class KeyedSerialQueue {
         }
     }
 }
-exports.KeyedSerialQueue = KeyedSerialQueue;
+Object.defineProperty(exports, "KeyedSerialQueue", { enumerable: true, get: function () { return KeyedSerialQueue; } });

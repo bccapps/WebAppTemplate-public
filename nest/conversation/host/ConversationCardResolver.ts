@@ -53,7 +53,7 @@ export class ConversationCardResolver {
   ) {}
 
   /** The resolver of one connector instance (`resolvePress(connector, press, { resolver })`). */
-  forChannel(channel: string, instance = ''): CardResolver {
+  forChannel(channel: string, instance: string): CardResolver {
     return { resolve: (handle, _index, origin) => this.resolve(channel, instance, handle, origin) };
   }
 

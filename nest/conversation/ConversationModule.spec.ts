@@ -17,6 +17,7 @@ import type { DataSource } from 'typeorm';
 import { CommonModule } from '../common/CommonModule';
 import { PluginOptionsError, pluginModules } from '../common/plugins/resolvePlugins';
 import { CronLockService } from '../common/services/CronLockService';
+import { HealthContributorRegistry } from '../common/services/HealthContributorRegistry';
 import { InstanceRoleService } from '../common/services/InstanceRoleService';
 import { ModuleConfigService } from '../common/services/ModuleConfigService';
 import { ConversationHost, ConversationStore, TickScheduler, TypeOrmTicketStore, type TicketStore } from './core/kits/nest';
@@ -57,7 +58,7 @@ class AppTicketStore implements TicketStore {
   async read(): Promise<null> { return null; }
 }
 
-@Module({ providers: [{ provide: ModuleConfigService, useValue: { register: () => undefined, getResolvedValue: () => undefined } }, { provide: CronLockService, useValue: { runIfDue: async () => true } }, { provide: InstanceRoleService, useValue: { isWorker: () => false } }], exports: [ModuleConfigService, CronLockService, InstanceRoleService] })
+@Module({ providers: [{ provide: ModuleConfigService, useValue: { register: () => undefined, getResolvedValue: () => undefined } }, { provide: CronLockService, useValue: { runIfDue: async () => true } }, { provide: InstanceRoleService, useValue: { isWorker: () => false } }, HealthContributorRegistry], exports: [ModuleConfigService, CronLockService, InstanceRoleService, HealthContributorRegistry] })
 class FakeCommonModule {}
 
 async function boot(options: Parameters<typeof ConversationModule.forRoot>[0], entities: Function[]) {
@@ -109,6 +110,10 @@ describe('ConversationModule booted on SQLite with the real core', () => {
     // The app's own log port got the loaded trace. Its handlers class is built by Nest like any provider, and it injects the very host the kit
     // built from the handlers' own options (no dependency cycle: the kit gets forwarders, resolved at their first call).
     expect(AppLog.log.of('conversation.core.loaded')).toMatchObject([{ outcome: 'ok' }]);
+    // `checks.conversation` of the health route: registered in `common`'s registry at start-up, whatever else provides HEALTH_CONTRIBUTORS.
+    const [health] = get<HealthContributorRegistry>(HealthContributorRegistry).all();
+    expect(health.key).toBe('conversation');
+    expect(health.check()).toMatchObject({ status: 'ok', coreApi: get<{ versions: { coreApi: number } }>(CONVERSATION_CORE).versions.coreApi });
     expect(AppHandlers.built).toBe(1);
     expect(get<AppHandlers>(AppHandlers).host).toBe(get(ConversationHost));
     const tables = (await current.get<DataSource>(getDataSourceToken() as never, { strict: false }).query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) as Array<{ name: string }>;
@@ -124,6 +129,11 @@ describe('ConversationModule booted on SQLite with the real core', () => {
     expect((await connectors.registry.deliver({ requestId: 1, channel: 'test', recipient: 'u1', key: 't:x', edit: false, plan: { markup: 'plain', chunks: ['hi'], buttons: [], fallbackReplies: [], attachments: [] } } as never)).code).toBe('NO_TARGET');
     expect(connector.executed).toHaveLength(0);
     expect(() => connectors.register(new FakeConnector())).toThrow(/already registered/);
+    // Several instances of one channel (the operator's bot and personal ones): the registry is keyed by (channel, instance).
+    connectors.register(new FakeConnector({ instance: 'bot2' }));
+    expect(connectors.registry.instances('test')).toEqual(['bot1', 'bot2']);
+    expect(connectors.unregister('test', 'bot2')).toBe(true);
+    expect(connectors.unregister('test', 'bot2')).toBe(false);
   });
 
   it('with the app\'s own ticket store: no vcc_ticket registered, the kit uses the app\'s store, maintenance skips tickets', async () => {

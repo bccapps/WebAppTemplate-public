@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.resolvePress = resolvePress;
+Object.defineProperty(exports, "resolvePress", { enumerable: true, get: function () { return resolvePress; } });
 /**
  * VXFramework — vx-conversation-core
  *

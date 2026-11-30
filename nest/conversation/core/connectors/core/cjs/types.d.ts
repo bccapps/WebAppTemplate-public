@@ -6,4 +6,4 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-export type { Assurance, DeliverRequest, DeliveryResult, DeliveryStatus, FailureClass, InboundEvent, InboundInput, PressedAction, RenderBlock, RenderButton, RenderPlan, Trust, } from '../../../types/index.js';
+export type { Assurance, DeliverRequest, DeliveryResult, DeliveryStatus, FailureClass, InboundEvent, InboundInput, PressedAction, RenderAttachment, RenderBlock, RenderButton, RenderField, RenderPlan, Trust, } from '../../../types/index.js';

@@ -82,13 +82,17 @@ export interface HttpAnswer {
  * is where an answer to this update would go (a link redeemed by `/start <code>` stores it; on an `ignored` update, where a
  * short notice about the refusal could go: the host words it, Matrix's encrypted-room notice). `ignored.code` has the
  * shape of a delivery code (`^[A-Za-z0-9_.:-]{1,64}$`): it is traced. Any kind may carry `answer`, the HTTP answer the host
- * gives the webhook call (`httpAnswerOf` picks it).
+ * gives the webhook call (`httpAnswerOf` picks it). `instance` is the connector instance that received the update: `ingest*`
+ * stamps it on every update it returns (a connector never sets it, and one it sets is overwritten), so a host that queues
+ * updates keeps the bot that received each one, answers through `registry.connector(channel, instance)` and checks a press
+ * against that instance's audience (`resolvePress`): a payload signed for bot A is refused by bot B.
  */
 export type ParsedUpdate = ({
     readonly type: 'inbound';
     readonly inbound: InboundEvent;
     readonly reply?: ChannelTarget;
     readonly answer?: HttpAnswer;
+    readonly instance?: string;
 } & InboundMeta) | {
     readonly type: 'press';
     readonly envelope: InboundEnvelope;
@@ -96,12 +100,14 @@ export type ParsedUpdate = ({
     readonly origin: PressOrigin;
     readonly reply?: ChannelTarget;
     readonly answer?: HttpAnswer;
+    readonly instance?: string;
 } | {
     readonly type: 'ignored';
     readonly code: string;
     readonly updateRef?: string;
     readonly reply?: ChannelTarget;
     readonly answer?: HttpAnswer;
+    readonly instance?: string;
 }
 /** The channel's own handshake (Slack `url_verification`, Discord `PING`, WhatsApp `GET` verification): the host answers the webhook with `response` (status 200) unless `answer` says otherwise. */
  | {
@@ -109,6 +115,7 @@ export type ParsedUpdate = ({
     readonly response: string;
     readonly contentType: string;
     readonly answer?: HttpAnswer;
+    readonly instance?: string;
 };
 /**
  * A channel connector. `verifyWebhook` sees the raw bytes and headers only and decides in constant time; `parseUpdate`

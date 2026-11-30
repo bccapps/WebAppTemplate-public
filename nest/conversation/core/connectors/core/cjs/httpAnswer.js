@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_ANSWER_BODY = void 0;
-exports.isHttpAnswer = isHttpAnswer;
-exports.httpAnswerOf = httpAnswerOf;
+Object.defineProperty(exports, "isHttpAnswer", { enumerable: true, get: function () { return isHttpAnswer; } });
+Object.defineProperty(exports, "httpAnswerOf", { enumerable: true, get: function () { return httpAnswerOf; } });
 /** Largest answer body accepted, UTF-16 units: an interaction response is a few hundred bytes. */
 exports.MAX_ANSWER_BODY = 64 * 1024;
 /** The media types an answer may carry: JSON (an interaction response) and plain text (a challenge), with at most a UTF-8 charset (RB3 L2). */

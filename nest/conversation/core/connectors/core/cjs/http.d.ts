@@ -12,8 +12,26 @@ export interface HttpRequest {
     readonly url: string;
     readonly headers?: Readonly<Record<string, string>>;
     readonly body?: string;
+    /**
+     * The request body as BYTES (a multipart upload): mutually exclusive with `body`, which it replaces when both are set. A
+     * host adapter that cannot send bytes must not pretend: it answers `error: 'NETWORK'` (never an empty body).
+     */
+    readonly bodyBytes?: Uint8Array;
+    /**
+     * `'bytes'`: the body of a 2xx answer comes back as `HttpResponse.bytes` (binary-safe, `body` is then empty) instead of UTF-8
+     * text, still bounded by `maxBodyBytes` (the read stops at the bound: a larger body is `BODY_TOO_LARGE`, never held in
+     * memory). A non-2xx answer (a JSON error) is text as usual. An adapter that cannot return bytes leaves `bytes` unset: the
+     * caller treats that as a failure, never as an empty file.
+     */
+    readonly responseType?: 'text' | 'bytes';
     /** Hard deadline of the exchange, ms (default 10 000). */
     readonly timeoutMs?: number;
+    /**
+     * The caller's cancellation: once aborted, the client abandons the exchange at once (it closes the connection, stops reading
+     * the body) and answers `error: 'TIMEOUT'`. A caller with its own deadline (`fetchAttachment`) aborts it when that deadline
+     * passes, so a download it gave up on does not keep reading. A host adapter MUST honour it (see `assertHttpClientConformance`).
+     */
+    readonly signal?: AbortSignal;
     /** Bytes of the response body kept (default 1 MiB); beyond, `BODY_TOO_LARGE`. */
     readonly maxBodyBytes?: number;
     /** The source the call is spaced and counted under (`throttledFetch`'s `sourceId`): a channel and an instance, never a token. */
@@ -29,6 +47,8 @@ export interface HttpRequest {
 export interface HttpResponse {
     readonly status: number;
     readonly body: string;
+    /** The body of a 2xx answer to a `responseType: 'bytes'` request. */
+    readonly bytes?: Uint8Array;
     readonly headers: Readonly<Record<string, string>>;
     readonly error?: HttpErrorCode;
 }

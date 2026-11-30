@@ -9,7 +9,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { ButtonCodec, ConnectorRegistry, ConnectorTracer, HmacMac, maskKnownSecrets } from '../core/connectors/core/cjs';
-import type { Connector } from '../core/connectors/core/cjs';
+import type { Connector, RegisterOptions } from '../core/connectors/core/cjs';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
 import { traceOfConnectorRecord } from './conversationTrace';
 import { ConversationDeliveryHost } from './ConversationDeliveryHost';
@@ -18,7 +18,7 @@ import { ConversationKeyService } from './ConversationKeyService';
 /**
  * The connector registry of the process: the framework's `ConnectorRegistry` on this module's `DeliveryHost`, its button codec (a MAC
  * keyring and a handle key derived from the master secret), the framework's `maskKnownSecrets` as redactor, and a tracer on the log port.
- * The kit gets `registry` as its `connectors` option; the lot that vendors a channel connector calls `register(connector)`.
+ * The kit gets `registry` as its `connectors` option; the lot that vendors a channel connector calls `register(connector, { default? })`.
  */
 @Injectable()
 export class ConversationConnectors {
@@ -36,9 +36,18 @@ export class ConversationConnectors {
     this.registry = new ConnectorRegistry({ host: delivery, buttons: this.codec, redactor: maskKnownSecrets, tracer });
   }
 
-  /** Adds a connector under its `channel` (a setup error throws: a second one for the channel, an experimental one not allowed). */
-  register(connector: Connector): this {
-    this.registry.register(connector);
+  /**
+   * Adds a connector under its `(channel, instance)`. A setup error throws: the same pair twice, an experimental one not allowed, a second default for
+   * the channel, more instances than the registry allows. Register the operator's instance FIRST with `{ default: true }` when the channel will hold
+   * several (personal bots): from then on only a live explicit default serves a delivery whose target names no instance.
+   */
+  register(connector: Connector, options?: RegisterOptions): this {
+    this.registry.register(connector, options);
     return this;
+  }
+
+  /** Removes one instance (a personal bot deleted); true when it was there. The channel keeps needing an explicit default (no promotion). */
+  unregister(channel: string, instance: string): boolean {
+    return this.registry.unregister(channel, instance);
   }
 }

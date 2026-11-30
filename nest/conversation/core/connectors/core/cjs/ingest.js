@@ -1,11 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DEFAULT_MAX_WEBHOOK_BYTES = void 0;
-exports.refuse = refuse;
-exports.parseVerified = parseVerified;
-exports.ingestWebhook = ingestWebhook;
-exports.ingestPolled = ingestPolled;
-exports.withIdentity = withIdentity;
+Object.defineProperty(exports, "refuse", { enumerable: true, get: function () { return refuse; } });
+Object.defineProperty(exports, "parseVerified", { enumerable: true, get: function () { return parseVerified; } });
+Object.defineProperty(exports, "ingestWebhook", { enumerable: true, get: function () { return ingestWebhook; } });
+Object.defineProperty(exports, "ingestPolled", { enumerable: true, get: function () { return ingestPolled; } });
+Object.defineProperty(exports, "withIdentity", { enumerable: true, get: function () { return withIdentity; } });
 const delivery_js_1 = require("./delivery.js");
 const httpAnswer_js_1 = require("./httpAnswer.js");
 const inboundMeta_js_1 = require("./inboundMeta.js");
@@ -130,7 +130,7 @@ function parseVerified(connector, body, via, options, source) {
         const redact = options.redactor ?? redaction_js_1.maskKnownSecrets;
         if (!granted)
             parsed.forEach((update) => checkRefsProduced(update, produced));
-        updates = granted ? [] : parsed.map((update) => (0, inboundMeta_js_1.withCheckedMeta)(update, redact));
+        updates = granted ? [] : parsed.map((update) => ({ ...(0, inboundMeta_js_1.withCheckedMeta)(update, redact), instance: connector.instance }));
     }
     catch {
         return refuse(connector, 'PARSE_FAILED', options.tracer);

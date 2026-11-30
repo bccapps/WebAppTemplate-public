@@ -1,11 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.embeddedIpv4 = embeddedIpv4;
-exports.isBlockedAddress = isBlockedAddress;
-exports.isLocalName = isLocalName;
-exports.validateTargetUrl = validateTargetUrl;
-exports.checkResolved = checkResolved;
-exports.checkReachable = checkReachable;
+Object.defineProperty(exports, "embeddedIpv4", { enumerable: true, get: function () { return embeddedIpv4; } });
+Object.defineProperty(exports, "isBlockedAddress", { enumerable: true, get: function () { return isBlockedAddress; } });
+Object.defineProperty(exports, "isLocalName", { enumerable: true, get: function () { return isLocalName; } });
+Object.defineProperty(exports, "validateTargetUrl", { enumerable: true, get: function () { return validateTargetUrl; } });
+Object.defineProperty(exports, "checkResolved", { enumerable: true, get: function () { return checkResolved; } });
+Object.defineProperty(exports, "checkReachable", { enumerable: true, get: function () { return checkReachable; } });
 const node_net_1 = require("node:net");
 const BLOCKED_V4 = [
     ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12],

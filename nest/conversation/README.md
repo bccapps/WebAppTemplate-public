@@ -2,7 +2,7 @@
 
 > Plan d'intégration : `docs/conversation/integration-coeur-conversation.md` du projet AgentHub (phase P6, version 2), lot C1.
 > Côté front : `react/conversation/README.md`. Licence MIT. **Dernière vérification contre les sources : 2026-11-30**
-> (`nest/conversation/` ; cœur vendu `vx-conversation-core` `0.1.0+41f2fb1`, archive `dist/vx-conversation-core-0.1.0-wasm.tgz`).
+> (`nest/conversation/` ; cœur vendu `vx-conversation-core` `0.1.0+a8b4308`, archive `dist/vx-conversation-core-0.1.0-wasm.tgz`).
 
 ## Rôle
 
@@ -31,10 +31,11 @@ préférences) arrivent avec les lots qui en ont besoin, chacune derrière une o
 | `host/ConversationKeyService.ts` | Les trois clés dérivées par HKDF de `CRYPT_DB_MASTER_KEY` **salée par `CRYPT_DB_DERIVATION_SALT`** (boutons, poignées, références). |
 | `host/ConversationDeliveryHost.ts` | Le `DeliveryHost` du cadre : réservation atomique, refs envoyées après `sent`, poignées de cartes. |
 | `host/ConversationCardResolver.ts`, `host/pressBindings.ts` | `handle → carte` pour `resolvePress`, liée au compte, à la discussion et au message d'envoi ; règles par canal. |
-| `host/ConversationConnectors.ts` | Le `ConnectorRegistry` du cadre branché sur l'hôte de livraison, le codec de boutons et le journal ; `register(connector)`. |
+| `host/ConversationConnectors.ts` | Le `ConnectorRegistry` du cadre branché sur l'hôte de livraison, le codec de boutons et le journal ; `register(connector, { default? })`, `unregister(canal, instance)`. |
 | `host/ConversationSecrets.ts` | Lecture d'un secret par référence, pour un propriétaire exact et un usage (`kind`), échec fermé. |
 | `host/ConversationTicketMaintenance.ts` | Purge quotidienne (billets clos, instantanés de conversations closes, livraisons, poignées). |
 | `host/ConversationAccountErasure.ts` | Participant à l'effacement et à la purge de compte (`user_id` des tables `conv_*`). |
+| `host/ConversationHealthContributor.ts` | `checks.conversation = { status, core, coreApi, schema }` de `GET /api/v1/health` : s'enregistre dans le `HealthContributorRegistry` de `common` à `onModuleInit` (aucun fournisseur de `HEALTH_CONTRIBUTORS` en conflit avec `infra`). |
 | `host/lazyHandlers.ts` | Les gestionnaires de l'app, passés au kit sans être instanciés (voir « Points d'extension »). |
 | `host/conversationTrace.ts` | Journal par défaut (`vtrace`) et relais des enregistrements du cœur, du kit et du cadre en traces de validation. |
 | `testing/` | Banc d'essai des specs (base réelle SQLite / Postgres, faux connecteur) ; hors du build. `testing/secretStore.testkit.ts` : `describeSecretStoreConformance(factory)`, **à passer par l'adaptateur de secrets de chaque app**. |
@@ -136,7 +137,7 @@ boutons, ajouter une clé `b` au trousseau (`buttonKeyring`, la première signe,
 `ConversationDeliveryHost` est le `DeliveryHost` du `ConnectorRegistry` du cadre (`registry.deliver(request)` ne lève jamais ; le moteur n'émet pas d'action
 `deliver` : l'app ou le lot qui notifie bâtit le `DeliverRequest`).
 
-1. **`resolve`** : l'adresse vient de `ConversationTargetResolver` ; une ligne `delivered` pour `(canal, instance, destinataire, clé)` rend ses refs (`duplicate`, ou
+1. **`resolve`** : l'adresse vient de `ConversationTargetResolver` (son `instance`, le bot sur lequel vit la conversation, part au registre dans `DeliveryTarget.instance` ; absent ou `''` : l'instance par défaut du canal) ; une ligne `delivered` pour `(canal, instance, destinataire, clé)` rend ses refs (`duplicate`, ou
    `previous` d'un `edit`) ; sinon **réservation atomique** : INSERT qui perd contre l'index unique, puis un seul `UPDATE … WHERE state = 'reserved' AND reserved_until <= :now`
    qui reprend une réservation dont le bail est échu ; le gagnant est la ligne dont `owner` est le jeton de **cet appel**. Un autre processus tient la réservation :
    `DeliveryInFlightError` (le registre répond un échec transitoire, le cœur relance sous la même clé).
@@ -152,7 +153,7 @@ boutons, ajouter une clé `b` au trousseau (`buttonKeyring`, la première signe,
 
 ## Cartes (`ConversationCardResolver`)
 
-`forChannel(canal, instance)` rend le `CardResolver` de `resolvePress`. Après la signature et l'échéance du bouton (vérifiées par le cadre sans rien lire), la carte n'est
+`forChannel(canal, instance)` (l'`instance` du connecteur qui a reçu l'appui, `Connector.instance`, sans valeur par défaut) rend le `CardResolver` de `resolvePress` ; la poignée d'une carte est rangée sous l'instance qui l'a **réellement** envoyée (`DeliveryRecord.instance`, sinon celle du résolveur de cibles) : un appui reçu par un autre bot ne la résout pas. Après la signature et l'échéance du bouton (vérifiées par le cadre sans rien lire), la carte n'est
 rendue que si l'appui vient de **où elle a été envoyée** : même compte, même discussion, l'un des messages envoyés (références à clé, comparées en temps constant), et une ligne **non échue** (`expires_at > maintenant` : le bouton a sa propre
 échéance, mais une ligne que la purge n'a pas encore supprimée n'ouvre pas une carte). Tout
 autre cas, et tout canal sans règle, est `undefined` (un étranger n'apprend pas qu'une carte existe). Les conventions d'un canal (noms des faits de l'origine, identifiant brut
@@ -183,7 +184,7 @@ node scripts/vendor-core.mjs --check                                            
 
 `vendor-core.mjs` vérifie le sha256 de l'archive contre le `SHA256SUMS` voisin, vérifie l'archive dépaquetée contre son `MANIFEST.json` (format 2 seulement ; aucun fichier
 modifié, absent ou en trop ; `coreApi` et `schemaVersion` égaux à `types/index.d.ts`), copie **sans rien transformer** et écrit le `SHA256SUMS` de la copie. Par défaut il saute ce que
-seul un navigateur lit (`web/`, les builds ESM, le kit React : `BACK_SKIP`). `--check` vérifie que chaque fichier est celui du manifeste.
+seul un navigateur lit (`web/`, les builds ESM, le kit React : `BACK_SKIP`). Les connecteurs de canal autres que `core` (`telegram`, `webpush`, `email`, `agent`, `webhook` : `connectors/<canal>/cjs`) ne sont **pas** vendus ici : le module n'importe que `connectors/core/cjs`, le lot qui branche un canal ajoute son préfixe (`--skip` sans lui) et l'enregistre. `--check` vérifie que chaque fichier est celui du manifeste.
 
 Règles génériques du gabarit pour **tout** `modules_shared/<module>/core/` (DC-12 ; elles remplacent la liste par module) :
 
@@ -218,9 +219,9 @@ Libellés dans `locales/conversation.{fr,en}.json` (`conversation_<clé>` et `_d
   méthode que la classe ne définit pas reste absente : le chemin « aucun gestionnaire » du kit (`conversation.unhandled`) est le choix de l'app. **Seules les méthodes du prototype sont visibles
   avant que l'instance existe** : un gestionnaire écrit en **champ de classe** (`checkAnswer = async () => …`, une flèche : propriété de chaque instance) doit être nommé dans l'option
   **`handlerFields`** pour être relayé ; un champ non nommé lève au premier appel d'un gestionnaire (« instance property… add it to the "handlerFields" option »), jamais un silencieux « aucun gestionnaire ».
-- **`targets`** : `ConversationTargetResolver.resolve(request)` rend l'adresse d'une livraison (`target`, `conversationId`, `cards`, `buttonsExpireAt`, `instance`, `userId`,
+- **`targets`** : `ConversationTargetResolver.resolve(request)` rend l'adresse d'une livraison (`target`, `conversationId`, `cards`, `buttonsExpireAt`, `instance` (l'instance de connecteur ; absente ou `''` = l'instance par défaut du canal), `userId`,
   `account`) ; le cœur ne nomme qu'un participant et une clé. Fourni par le lot qui possède les adresses.
-- **`ConversationConnectors.register(connector)`** : ajoute un connecteur de canal (une erreur d'installation lève : un second connecteur pour le canal, un expérimental non autorisé).
+- **`ConversationConnectors.register(connector, options?)`** : ajoute un connecteur sous `(canal, instance)` (une erreur d'installation lève : la même paire deux fois, un expérimental non autorisé, un second défaut pour le canal, plus d'instances que `maxInstancesPerChannel`). Enregistrer l'instance de l'opérateur **d'abord**, avec `{ default: true }`, quand le canal en tiendra plusieurs (bots personnels) : ensuite seule une instance par défaut explicite et vivante sert une livraison dont la cible n'en nomme aucune (`INSTANCE_REQUIRED` sinon). `unregister(canal, instance)` retire une instance (le défaut n'est jamais promu).
   `ConversationConnectors.codec` est le codec de boutons du module (`resolvePress`).
 - **`PressBindings.register(canal, règle)`** : conventions d'un canal pour les appuis.
 - **`ticketStore`** : un `TicketStore` propre à l'app.

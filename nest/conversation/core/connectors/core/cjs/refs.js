@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ChannelRefHasher = void 0;
-exports.isChannelKind = isChannelKind;
-exports.namespacedUpdateRef = namespacedUpdateRef;
+Object.defineProperty(exports, "isChannelKind", { enumerable: true, get: function () { return isChannelKind; } });
+Object.defineProperty(exports, "namespacedUpdateRef", { enumerable: true, get: function () { return namespacedUpdateRef; } });
 /**
  * VXFramework — vx-conversation-core
  *
@@ -41,7 +41,7 @@ class ChannelRefHasher {
         return (rawId) => this.ref(channel, rawId);
     }
 }
-exports.ChannelRefHasher = ChannelRefHasher;
+Object.defineProperty(exports, "ChannelRefHasher", { enumerable: true, get: function () { return ChannelRefHasher; } });
 /**
  * An `updateRef` namespaced by channel and instance (`telegram:bot42:1001`): two bots' `update_id` never collide in the
  * core's dedupe memory. The native id is a counter or an event id of the channel, never a content.

@@ -1,10 +1,10 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.PRESS_SECRET = exports.SecretRef = void 0;
-exports.isSecretRef = isSecretRef;
-exports.revealSecret = revealSecret;
-exports.pressOriginOf = pressOriginOf;
-exports.pressSecretOf = pressSecretOf;
+Object.defineProperty(exports, "isSecretRef", { enumerable: true, get: function () { return isSecretRef; } });
+Object.defineProperty(exports, "revealSecret", { enumerable: true, get: function () { return revealSecret; } });
+Object.defineProperty(exports, "pressOriginOf", { enumerable: true, get: function () { return pressOriginOf; } });
+Object.defineProperty(exports, "pressSecretOf", { enumerable: true, get: function () { return pressSecretOf; } });
 /**
  * VXFramework — vx-conversation-core
  *
@@ -45,7 +45,7 @@ class SecretRef {
         return `SecretRef ${MASK}`;
     }
 }
-exports.SecretRef = SecretRef;
+Object.defineProperty(exports, "SecretRef", { enumerable: true, get: function () { return SecretRef; } });
 /** True for a real `SecretRef` (not a clone, a copy or a look-alike). */
 function isSecretRef(value) {
     return typeof value === 'object' && value !== null && VALUES.has(value);

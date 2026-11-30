@@ -1,8 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ConnectorTracer = void 0;
-exports.looksRandom = looksRandom;
-exports.sanitizeFields = sanitizeFields;
+Object.defineProperty(exports, "looksRandom", { enumerable: true, get: function () { return looksRandom; } });
+Object.defineProperty(exports, "sanitizeFields", { enumerable: true, get: function () { return sanitizeFields; } });
 const redaction_js_1 = require("./redaction.js");
 const KEY_SHAPE = /^[a-z][A-Za-z0-9]{0,31}$/;
 const TAG_SHAPE = /^conv\.connector\.[a-z_]{1,48}$/;
@@ -67,4 +67,4 @@ class ConnectorTracer {
         }
     }
 }
-exports.ConnectorTracer = ConnectorTracer;
+Object.defineProperty(exports, "ConnectorTracer", { enumerable: true, get: function () { return ConnectorTracer; } });

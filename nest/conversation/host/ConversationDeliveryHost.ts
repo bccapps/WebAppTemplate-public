@@ -184,14 +184,17 @@ export class ConversationDeliveryHost implements DeliveryHost {
     }
     const hasher = this.keys.refHasher();
     const { channel } = request;
+    // The instance the registry really used (`DeliveryRecord.instance`): when the resolver named none, the channel's default one served, and a press
+    // comes back through THAT connector. Falls back on the one the resolver named.
+    const instance = record.instance ?? call.instance;
     const chat = call.resolved.target.address;
     const base: HandleBinding = {
       channel,
-      instance: call.instance,
+      instance,
       userId: call.resolved.userId,
       accountRef: hasher.ref(channel, call.resolved.account),
       chatRef: hasher.ref(channel, chat),
-      messageRefs: JSON.stringify(record.sent.map((sent) => hasher.ref(channel, rule.sentRawId(call.instance, chat, sent)))),
+      messageRefs: JSON.stringify(record.sent.map((sent) => hasher.ref(channel, rule.sentRawId(instance, chat, sent)))),
       expiresAt: call.resolved.buttonsExpireAt,
     };
     for (const { handle, card } of record.handles) await this.upsertHandle(handle, card, base);
@@ -222,6 +225,8 @@ export class ConversationDeliveryHost implements DeliveryHost {
 
 function targetOf(resolved: ResolvedDelivery, delivered: readonly string[] | undefined): DeliveryTarget {
   return {
+    // Named by the resolver (the bot the conversation lives on), else absent: the registry then uses the channel's default instance.
+    ...(resolved.instance ? { instance: resolved.instance } : {}),
     target: resolved.target,
     conversationId: resolved.conversationId,
     cards: resolved.cards,

@@ -1,11 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SENDER_LABEL_MAX = void 0;
-exports.isChannelRef = isChannelRef;
-exports.isLangTag = isLangTag;
-exports.normalizeLang = normalizeLang;
-exports.cleanSenderLabel = cleanSenderLabel;
-exports.withCheckedMeta = withCheckedMeta;
+Object.defineProperty(exports, "isChannelRef", { enumerable: true, get: function () { return isChannelRef; } });
+Object.defineProperty(exports, "isLangTag", { enumerable: true, get: function () { return isLangTag; } });
+Object.defineProperty(exports, "normalizeLang", { enumerable: true, get: function () { return normalizeLang; } });
+Object.defineProperty(exports, "cleanSenderLabel", { enumerable: true, get: function () { return cleanSenderLabel; } });
+Object.defineProperty(exports, "withCheckedMeta", { enumerable: true, get: function () { return withCheckedMeta; } });
 const REF_SHAPE = /^[\x21-\x7e]{1,256}$/;
 const LANG_SHAPE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 /** Characters of a sender label kept (code points). */
@@ -44,6 +44,10 @@ function cleanSenderLabel(raw, redact) {
     const label = points.slice(0, exports.SENDER_LABEL_MAX).join('').trim();
     return label === '' ? undefined : label;
 }
+/** A sent time the contract could hold: a positive safe integer of ms (the year 3000 is 3.2e13, far under 2^53). */
+function isSentAt(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
 function required(value, valid) {
     if (value !== undefined && !valid(value))
         throw new Error('malformed inbound metadata');
@@ -55,11 +59,13 @@ function required(value, valid) {
 function withCheckedMeta(update, redact) {
     if (update.type !== 'inbound')
         return update;
-    const { messageRef, replyToRef, lang, senderLabel, ...rest } = update;
+    const { messageRef, replyToRef, lang, senderLabel, forwarded, sentAt, ...rest } = update;
     required(messageRef, isChannelRef);
     required(replyToRef, isChannelRef);
     required(lang, isLangTag);
     required(senderLabel, (label) => typeof label === 'string');
+    required(forwarded, (flag) => flag === true);
+    required(sentAt, isSentAt);
     const label = senderLabel === undefined ? undefined : cleanSenderLabel(senderLabel, redact);
     return {
         ...rest,
@@ -67,5 +73,7 @@ function withCheckedMeta(update, redact) {
         ...(replyToRef === undefined ? {} : { replyToRef }),
         ...(lang === undefined ? {} : { lang }),
         ...(label === undefined ? {} : { senderLabel: label }),
+        ...(forwarded === undefined ? {} : { forwarded }),
+        ...(sentAt === undefined ? {} : { sentAt }),
     };
 }

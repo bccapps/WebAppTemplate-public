@@ -2,7 +2,7 @@
   "name": "@vx/conversation-core-release",
   "version": "0.1.0",
   "private": true,
-  "description": "vx-conversation-core release archive (CORE_API 1): WASM (web ESM, node CommonJS), compiled facade (CommonJS + ESM), types, Nest kit, connector framework",
+  "description": "vx-conversation-core release archive (CORE_API 1): WASM (web ESM, node CommonJS), compiled facade (CommonJS + ESM), types, Nest kit, React kit, connector framework and channel connectors (telegram, email, webhook, agent, webpush)",
   "license": "MIT",
   "main": "./facade/cjs/index.js",
   "types": "./facade/cjs/index.d.ts",
@@ -19,6 +19,30 @@
       "import": { "types": "./connectors/core/esm/index.d.ts", "default": "./connectors/core/esm/index.js" },
       "require": { "types": "./connectors/core/cjs/index.d.ts", "default": "./connectors/core/cjs/index.js" }
     },
+    "./connectors/telegram": {
+      "import": { "types": "./connectors/telegram/esm/index.d.ts", "default": "./connectors/telegram/esm/index.js" },
+      "require": { "types": "./connectors/telegram/cjs/index.d.ts", "default": "./connectors/telegram/cjs/index.js" }
+    },
+    "./connectors/email": {
+      "import": { "types": "./connectors/email/esm/index.d.ts", "default": "./connectors/email/esm/index.js" },
+      "require": { "types": "./connectors/email/cjs/index.d.ts", "default": "./connectors/email/cjs/index.js" }
+    },
+    "./connectors/webhook": {
+      "import": { "types": "./connectors/webhook/esm/index.d.ts", "default": "./connectors/webhook/esm/index.js" },
+      "require": { "types": "./connectors/webhook/cjs/index.d.ts", "default": "./connectors/webhook/cjs/index.js" }
+    },
+    "./connectors/agent": {
+      "import": { "types": "./connectors/agent/esm/index.d.ts", "default": "./connectors/agent/esm/index.js" },
+      "require": { "types": "./connectors/agent/cjs/index.d.ts", "default": "./connectors/agent/cjs/index.js" }
+    },
+    "./connectors/webpush": {
+      "import": { "types": "./connectors/webpush/esm/index.d.ts", "default": "./connectors/webpush/esm/index.js" },
+      "require": { "types": "./connectors/webpush/cjs/index.d.ts", "default": "./connectors/webpush/cjs/index.js" }
+    },
+    "./kits/react": { "types": "./kits/react/index.d.ts", "default": "./kits/react/index.js" },
+    "./kits/react/tokens.css": "./kits/react/styles/tokens.css",
+    "./kits/react/vcc.css": "./kits/react/styles/vcc.css",
+    "./kits/messages/*": "./kits/messages/*",
     "./kits/nest": { "types": "./kits/nest/index.d.ts", "default": "./kits/nest/index.js" },
     "./kits/nest/testing": { "types": "./kits/nest/testing/index.d.ts", "default": "./kits/nest/testing/index.js" },
     "./web": { "types": "./web/index.d.ts", "default": "./web/index.js" },
@@ -28,6 +52,8 @@
     "./schema/*": "./schema/*",
     "./MANIFEST.json": "./MANIFEST.json"
   },
+  "peerDependencies": { "react": "^19.2.0", "react-dom": "^19.2.0" },
+  "peerDependenciesMeta": { "react": { "optional": true }, "react-dom": { "optional": true } },
   "engines": { "node": ">=24" },
   "files": ["web/", "node/", "facade/", "types/", "kits/", "connectors/", "schema/", "VERSION", "MANIFEST.json"]
 }

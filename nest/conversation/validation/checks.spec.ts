@@ -53,6 +53,7 @@ describe('validation registry (checks.json)', () => {
     for (const check of registry.checks) {
       expect(check.module).toBe('conversation');
       expect(check.id.startsWith('conversation.')).toBe(true);
+      expect(check.id).toMatch(/^[a-z0-9.-]+$/); // ASCII only: `validation-report.mjs --check-registry` refuses an accented id
       expect(['critical', 'high', 'medium', 'low']).toContain(check.severity);
       expect(check.fields).toBeDefined();
     }

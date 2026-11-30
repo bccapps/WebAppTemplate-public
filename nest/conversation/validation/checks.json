@@ -168,7 +168,7 @@
       }
     },
     {
-      "id": "conversation.purge.rétention",
+      "id": "conversation.purge.retention",
       "module": "conversation",
       "title": "La purge quotidienne supprime les conversations closes et les livraisons périmées",
       "description": "ConversationTicketMaintenance.purge (une fois par jour pour toute la flotte) : conversations dont tous les billets sont clos, remise terminée et échéance antérieure à la rétention (suppression conditionnelle de l'instantané), lignes de livraison et poignées de cartes périmées.",

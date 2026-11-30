@@ -18,6 +18,14 @@ export interface InboundMeta {
     readonly lang?: string;
     /** A display label for a linking UI (`@handle`): bounded, redacted, personal data, NEVER written in a trace. */
     readonly senderLabel?: string;
+    /**
+     * `true` when the channel says this message was FORWARDED (Telegram `forward_origin`, an automatic forward, or one posted
+     * through an inline bot, `via_bot`: not authored by the sender): its author and time are not the sender's now, so a host's « who spoke, when » guard (a voice note that authorises an action) must not trust it. Absent = the
+     * channel did not say so (never `false`: a connector that cannot tell leaves it out, which a host must read as « unknown »).
+     */
+    readonly forwarded?: true;
+    /** The ms epoch the channel says the message was SENT (Telegram `message.date`): a note waiting in a backlog is old by it. A channel claim, never the receive time (`InboundEvent.t`). */
+    readonly sentAt?: number;
 }
 /** Characters of a sender label kept (code points). */
 export declare const SENDER_LABEL_MAX = 64;

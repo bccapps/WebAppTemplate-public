@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_ACK_TIMEOUT_MS = exports.DEFAULT_ACK_TIMEOUT_MS = void 0;
-exports.acknowledgePress = acknowledgePress;
+Object.defineProperty(exports, "acknowledgePress", { enumerable: true, get: function () { return acknowledgePress; } });
 const delivery_js_1 = require("./delivery.js");
 const redaction_js_1 = require("./redaction.js");
 /** The wait for an acknowledgement, ms: under the 3 s of Slack and Discord with room for the host's own latency. */
