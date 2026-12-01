@@ -143,7 +143,7 @@ export function processText(text, ext, license) {
 function listFiles(root) {
   const out = [];
   const visit = (dir) => {
-    // A folder holding a `SHA256SUMS` is a vendored release (e.g. `nest/interaction/core/`): its files are byte for byte the upstream's, never rewritten.
+    // A folder holding a `SHA256SUMS` is a vendored release (e.g. `nest/conversation/core/`): its files are byte for byte the upstream's, never rewritten.
     if (existsSync(path.join(dir, 'SHA256SUMS'))) return;
     for (const name of readdirSync(dir).sort()) {
       if (SKIP_DIRS.has(name)) continue;

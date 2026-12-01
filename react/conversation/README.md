@@ -84,12 +84,12 @@ Tous les appels passent par `configurationService.getApiUrl('conversation')` + l
 
 Les trois composants de notifications ont les mêmes corps sur le web et dans Quest (`surface="quest"` change le cadre, pas le contenu). **Service worker** : dans le `sw.ts` de l'app, `installConversationPushHandlers(self)` (le `push` montre `{ title, body, tag, url }` avec son `tag` ; le clic n'ouvre qu'un chemin de l'app ou une URL de son origine, jamais un chemin qui commence par `//` une fois normalisé). Le module n'enregistre aucun service worker.
 
-**Pour un module qui ouvre la modale de façon facultative** (`react/mcp-access` de vx-private, comme il le fait de `InteractionQuestionModal`) : le fichier `components/ConversationQuestionModal.tsx` exporte `ConversationQuestionModal` (props
+**Pour un module qui ouvre la modale de façon facultative** (`react/mcp-access` de vx-private ; l'ancienne `InteractionQuestionModal` est supprimée) : le fichier `components/ConversationQuestionModal.tsx` exporte `ConversationQuestionModal` (props
 `{ handle, onClose }` : **pas** le `{ ticketId, onClose }` d'`InteractionQuestionModal`, un id de billet seul ne nomme rien, voir ci-dessous) et le fichier `services/conversationApi.ts` exporte `conversationApi.ticket(handle)` (la lecture d'un billet). Chemins par glob : `/src/modules_shared/conversation/components/ConversationQuestionModal.tsx` et
 `/src/modules_shared/conversation/services/conversationApi.ts`.
 
 **Step-up.** L'interface de preuve (signature, TOTP) est celle de l'app : `registerConversationStepUp(handler)` avec `handler({ handle, purpose, methods }) → Promise<proofId | null>` (même contrat que
-`registerInteractionStepUp`). Le module `user` (vx-private) l'enregistre auprès de `interaction` par glob (`stepUpRegistration.ts`) : il doit faire de même ici, ou l'app l'appelle elle-même. `answerWithStepUp` (envoi sans preuve, puis
+`registerInteractionStepUp`). Le module `user` (vx-private) l'enregistre par glob (`stepUpRegistration.ts`), sinon l'app l'appelle elle-même. `answerWithStepUp` (envoi sans preuve, puis
 `STEP_UP_REQUIRED`, puis la preuve) sert aussi les surfaces de l'app qui répondent par leurs propres composants.
 
 **Identifiant d'une question : la poignée.** Un id de billet n'est unique que par conversation : le serveur nomme une question par une **poignée** opaque (`ConversationTicketDto.id`, `ConversationTicketHandle`,
@@ -125,6 +125,8 @@ Module `common` (`AppPlugin`, contrat de jetons `common/theme/tokens.css`, `Http
 `browserCore.spec.ts` (C8 : le cœur vendu s'initialise depuis des octets, `CORE_API` vérifié, une projection répond). La partie portail et hooks de la modale n'a pas de test DOM (pas de jsdom dans le gabarit) : sa logique est dans `pure/` et dans la vue.
 
 ## Migration `interaction` → `conversation` (front, lots CA1 à CA6)
+
+Le module `interaction` a été **supprimé** au lot CZ (2026-12-01) : la table ci-dessous est l'historique de la migration, l'ancien code se lit dans vx-public `07f5e85` (`git show 07f5e85:react/interaction/...`).
 
 | `interaction` | `conversation` | Note |
 | --- | --- | --- |

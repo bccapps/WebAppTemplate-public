@@ -65,7 +65,7 @@ class ToastServiceImpl {
   }
 
   /**
-   * A notice on the container mounted by `ToastZone` (added for the `interaction` module, 04 §10.3): translated or raw
+   * A notice on the container mounted by `ToastZone` (added for the former `interaction` module, now `conversation`, 04 §10.3): translated or raw
    * texts, a click that runs `onOpen` and closes it, and the same `id` updating the toast on screen.
    */
   notice(input: ToastNotice): void {

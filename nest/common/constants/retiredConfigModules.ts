@@ -16,5 +16,7 @@
  * schema and keeps its rows exactly as before.
  */
 export const RETIRED_CONFIG_MODULES: readonly string[] = [
-  'interaction', // successor: `conversation` (2026-12)
+  // `interaction`: successor `conversation`; the module itself was deleted (lot CZ, 2026-12-01; its code is readable at vx-public `07f5e85`).
+  // The entry stays until no app database holds the `interaction_*` rows (manual drop, after a backup and the owner's confirmation).
+  'interaction',
 ];

@@ -72,7 +72,7 @@ export function reportOf(result: NotifyRecipientResult): ConversationNotifyRepor
 /**
  * The server API of the module for an app's code (lot CX0): notices (`notify`, `notifyMany`, `notifyAdmins`, on `ConversationNotifier`), questions (`ask`,
  * `cancel`, `getTicket`, `onAnswer`, on the kit's tickets: one conversation per question, registered for its accounts so their erasure finds it) and the
- * erasure of an account (`forgetUser`). The intent of the frozen `interaction` module's `UserInteractionService`, with the core's own types. Questions need
+ * erasure of an account (`forgetUser`). The intent of the former `interaction` module (deleted)'s `UserInteractionService`, with the core's own types. Questions need
  * the kit's ticket table (an app `ticketStore` refuses them, `ASK_REFUSED`) and the module's default gate handlers (the app gives no `handlers` class, or
  * delegates its `q:` conversations to `ConversationApiHandlers`).
  */

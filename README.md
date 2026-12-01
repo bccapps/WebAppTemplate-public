@@ -12,7 +12,7 @@ An opinionated full-stack web application template: a **NestJS + TypeORM + Postg
 | `nest/database` | Multi-connection TypeORM helpers |
 | `nest/voice`, `react/voice` | Voice module |
 | `nest/issue-report`, `react/issue-report` | « Report a problem » for signed-in users, relayed to an Agent Hub project (status follow-up, closure e-mail) |
-| `nest/conversation`, `react/conversation` | Host of the shared conversation core (`vx-conversation-core`, vendored release in `core/`): WASM core, Nest kit, connector registry with signed buttons, delivery reservation, card handles, retention; front skeleton. Replaces `interaction` for the apps that migrate |
+| `nest/conversation`, `react/conversation` | Host of the shared conversation core (`vx-conversation-core`, vendored release in `core/`): WASM core, Nest kit, connector registry with signed buttons, delivery reservation, card handles, retention; front skeleton. Replaced the former `interaction` module (deleted, lot CZ; history: vx-public `07f5e85`) |
 | `tools/` | `check-boundaries.mjs`, `license-headers.mjs`, `ci-sandbox.sh`, `ci-git-flow.sh`, `allowed.json` |
 
 ## Quick start

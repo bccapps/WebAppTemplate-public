@@ -11,7 +11,7 @@ import type { Notice, Question, TicketClosure, TicketStatus } from '../core/type
 import type { NotifyRecipientResult } from '../notify/ConversationNotifier';
 
 // The vocabulary of `ConversationApi` (lot CX0): the native types of the core (`Notice`, `Question`) and the module's own reports. The shapes keep the
-// intent of the frozen `interaction` module's `UserInteractionService` so an app's migration is mechanical (README « Migration interaction → conversation »).
+// intent of the former `interaction` module (deleted)'s `UserInteractionService` so an app's migration is mechanical (README « Migration interaction → conversation »).
 
 /** What a refusal of the API says: a code (and, for an invalid input, the field), never a value of the call. */
 export type ConversationApiErrorCode =

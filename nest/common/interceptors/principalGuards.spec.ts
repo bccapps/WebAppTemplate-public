@@ -98,7 +98,7 @@ describe('RequireHumanSessionInterceptor (positive, fail closed)', () => {
     expect(h.handle).not.toHaveBeenCalled();
   });
 
-  it('refuses a human session carrying a machine credential besides, or without a positive id (aligned with the interaction module)', () => {
+  it('refuses a human session carrying a machine credential besides, or without a positive id (the rule of the former interaction module)', () => {
     for (const extra of [{ servicePrincipal: SERVICE }, { mcpPrincipal: { kind: 'mcp' } }, { mcpCredential: { id: 'c-1' } }]) {
       expect(refusal(() => i.intercept(ctx({ user: HUMAN, ...extra }), handler())).body).toMatchObject({ code: 'HUMAN_SESSION_REQUIRED' });
     }

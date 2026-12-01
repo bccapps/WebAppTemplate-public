@@ -61,7 +61,7 @@ test('tsconfig: the three back configs exclude the same generic glob and none na
   for (const file of ['tsconfig.json', 'tsconfig.build.json', 'tsconfig.spec.json']) {
     const exclude = json(file).exclude;
     assert.ok(exclude.includes('**/modules_shared/*/core/**/*.js'), file);
-    assert.ok(!exclude.some((glob) => /interaction|llm-client|voice-live|conversation/.test(glob)), file);
+    assert.ok(!exclude.some((glob) => /llm-client|voice-live|conversation/.test(glob)), file);
   }
 });
 

@@ -15,7 +15,7 @@ import { PrincipalRefusedException } from './PrincipalRefusedException';
  * POSITIVE guard, fail closed: passes only a person's session principal, i.e. `req.user.kind === 'user'` with a positive
  * integer `id` AND `req.user.isHumanSession === true` (strictly the boolean) AND `req.user.isApiToken !== true`, on a
  * request that carries no machine credential besides (`req.servicePrincipal`, `req.mcpPrincipal`, `req.mcpCredential`:
- * the same rule as `isHumanSessionRequest` of the `interaction` module, 2026-11-11). Every other principal (API token,
+ * the rule of `isHumanSessionRequest` of the former `interaction` module, 2026-11-11, now deleted). Every other principal (API token,
  * local-trust, admin-token, service key, a legacy principal without markers, a string `'true'`) gets
  * 403 `HUMAN_SESSION_REQUIRED`.
  *

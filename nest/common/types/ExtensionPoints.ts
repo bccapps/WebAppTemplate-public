@@ -84,7 +84,7 @@ export interface UserContactProvider {
 
 /**
  * Account erasure participants: any number of modules react to the closure of an account without `user` importing them (a public
- * module such as `interaction` forgets the account's channels, notices and tickets). Unlike the single-provider tokens above, this is
+ * module such as `conversation` forgets the account's channels, notices and tickets). Unlike the single-provider tokens above, this is
  * a LIST: each participant is a provider of its own module whose class carries `@AccountErasureParticipant()`; `user`
  * (`AccountErasureParticipants`) finds them through Nest's `DiscoveryService` at call time (never constructor-injected, so a
  * participant may depend on `UserService` without a DI cycle). Absent => nothing happens.
@@ -95,7 +95,7 @@ export interface UserContactProvider {
  */
 export const ACCOUNT_ERASURE_PARTICIPANT = 'vx:account-erasure-participant';
 export interface AccountErasureParticipant {
-  /** Short stable name for the logs and traces (`interaction`): never a user value. */
+  /** Short stable name for the logs and traces (`conversation`): never a user value. */
   readonly erasureKey: string;
   /** Before the account row is anonymized (its e-mail still readable), after the legacy `ACCOUNT_DELETION_HOOK` of `user`. */
   beforeAccountDeletion?(userId: number): Promise<void>;
@@ -196,7 +196,7 @@ export interface AccountPurgePreviewLine {
  * by the preview. Every hook gets {@link AccountPurgeContext} last; a failure after irreversible work: {@link AccountPurgeHookFailure}.
  *
  * A shared module that owns tables keyed by an account ships its own `purgeColumnRules` (a participant with only rules is enough), so every
- * app linking it classifies them the same way (`interaction`, `mcp-access`, `commerce`).
+ * app linking it classifies them the same way (`conversation`, `mcp-access`, `commerce`).
  */
 export const ACCOUNT_PURGE_PARTICIPANT = 'vx:account-purge-participant';
 export interface AccountPurgeParticipant {

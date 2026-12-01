@@ -11,7 +11,7 @@ import type { DeliveryRouting } from '../core/types';
 import { USER_CHANNEL_PATTERN } from '../host/ConversationUserChannels';
 import { ConversationNotifyError } from './notifyErrors';
 
-// The two preference fields of lot CX0 (`conv_user_pref.routing`, `conv_user_pref.inapp_display`): the parity of the frozen `interaction` module's
+// The two preference fields of lot CX0 (`conv_user_pref.routing`, `conv_user_pref.inapp_display`): the parity of the former `interaction` module (deleted)'s
 // preferences (routing of each category to channels, in-app display), so the apps that leave it keep what their people chose. Pure.
 
 /** How a notice shows while the app is open: a toast, or a native notification of the browser (when permitted; the toast otherwise). */
