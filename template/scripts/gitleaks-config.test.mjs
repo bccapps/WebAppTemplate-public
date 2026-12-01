@@ -63,7 +63,7 @@ test('the fake-value allowlist is anchored on a registered prefix and an explici
 
 test('third-party shapes: one rule each (own regex, group 1, entropy, keywords), and a fake-value allowlist entry anchored on fakeAfter', () => {
   const shapes = thirdPartyShapes(registry);
-  assert.deepEqual(shapes.map((s) => s.id), ['discord-bot-token', 'meta-access-token']);
+  assert.deepEqual(shapes.map((s) => s.id), ['discord-bot-token', 'meta-access-token', 'slack-bot-token']);
   const rules = rulesOf(registry);
   for (const shape of shapes) {
     const rule = rules.find((r) => r.id === `vx-${shape.id}`);
@@ -77,7 +77,7 @@ test('third-party shapes: one rule each (own regex, group 1, entropy, keywords),
   assert.doesNotMatch(text.match(/id = "vx-discord-bot-token"[\s\S]*?(?=\[\[)/)[0], /keywords/);
   const fake = new RegExp(fakeShapeRegex(registry));
   for (const marker of registry.fakeMarkers) {
-    assert.ok(fake.test(`EAA${marker}0`) && fake.test(`M${marker}0`) && fake.test(`O${marker}0`), marker);
+    assert.ok(fake.test(`EAA${marker}0`) && fake.test(`M${marker}0`) && fake.test(`O${marker}0`) && fake.test(`xoxb-${marker}-0`), marker);
   }
   assert.ok(!fake.test(`EAAx${registry.fakeMarkers[0]}`) && !fake.test(`xEAAFAKE`));
   assert.equal(fakeShapeRegex({ ...registry, thirdPartyShapes: [] }), null);
@@ -90,7 +90,7 @@ test('the fake-shape allowlist is its OWN block, limited to the shape rules (tar
   assert.equal(blocks.length, 2);
   const [prefixBlock, shapeBlock] = blocks;
   assert.doesNotMatch(prefixBlock, /targetRules|\^\(\?:\[MNO\]/);
-  assert.match(shapeBlock, /targetRules = \["vx-discord-bot-token", "vx-meta-access-token"\]/);
+  assert.match(shapeBlock, /targetRules = \["vx-discord-bot-token", "vx-meta-access-token", "vx-slack-bot-token"\]/);
   assert.match(shapeBlock, /regexTarget = "secret"/);
   assert.ok(shapeBlock.includes(fakeShapeRegex(registry)));
   assert.ok(!prefixBlock.includes(fakeShapeRegex(registry)));
@@ -215,7 +215,10 @@ test('gitleaks: fake-marked values and placeholders pass, by value', { skip: NO_
   assert.deepEqual([...found.entries()].map(([line, rules]) => `${lines[line - 1].split(' ')[1].slice(0, 12)}: ${rules}`), []);
 });
 
-/** Random third-party tokens, built at run time: a Discord bot token and a Meta access token of several lengths. */
+/** `n` random decimal digits. */
+const digitsOf = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');
+
+/** Random third-party tokens, built at run time: a Discord bot token and a Meta access token of several lengths, a Slack bot token. */
 function shapeSamples() {
   const b64 = (n) => randomBody(registry, 'base64url', n);
   return [
@@ -223,6 +226,7 @@ function shapeSamples() {
     { rule: 'vx-discord-bot-token', value: `N${b64(25)}.${b64(6)}.${b64(38)}` },
     { rule: 'vx-meta-access-token', value: `EAA${randomBody(registry, 'base62', 80)}` },
     { rule: 'vx-meta-access-token', value: `EAA${randomBody(registry, 'base62', 180)}` },
+    { rule: 'vx-slack-bot-token', value: `xoxb-${digitsOf(12)}-${digitsOf(13)}-${randomBody(registry, 'base62', 24)}` },
   ];
 }
 

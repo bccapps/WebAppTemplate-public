@@ -92,15 +92,19 @@ describe('secret-formats.json', () => {
   });
 });
 
+/** `n` random decimal digits (the numeric parts of a Slack token). */
+const digits = (n: number): string => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');
+
 describe('thirdPartyShapes (credentials of a third party that a host stores, recognised by shape)', () => {
   /** A random sample of each shape, built at run time (no secret-shaped literal in the repository). */
   const samples: Record<string, () => string> = {
     'discord-bot-token': () => `${'MNO'[Math.floor(Math.random() * 3)]}${randomSecretBody('base64url', 24)}.${randomSecretBody('base64url', 6)}.${randomSecretBody('base64url', 38)}`,
     'meta-access-token': () => `EAA${randomSecretBody('base62', 80 + Math.floor(Math.random() * 170))}`,
+    'slack-bot-token': () => `xoxb-${digits(8 + Math.floor(Math.random() * 6))}-${digits(8 + Math.floor(Math.random() * 6))}-${randomSecretBody('base62', 20 + Math.floor(Math.random() * 21))}`,
   };
 
-  it('lists the Discord bot token and the Meta access token, each id once, none shadowing a format id', () => {
-    expect(SECRET_SHAPES.map((shape) => shape.id)).toEqual(['discord-bot-token', 'meta-access-token']);
+  it('lists the Discord bot token, the Meta access token and the Slack bot token (lot C9.2), each id once, none shadowing a format id', () => {
+    expect(SECRET_SHAPES.map((shape) => shape.id)).toEqual(['discord-bot-token', 'meta-access-token', 'slack-bot-token']);
     for (const shape of SECRET_SHAPES) expect(SECRET_FORMATS.some((format) => format.id === shape.id)).toBe(false);
   });
 
@@ -125,6 +129,11 @@ describe('thirdPartyShapes (credentials of a third party that a host stores, rec
     for (const text of [`EAA${filler(80)}`, `token=EAA${filler(80)}&x`, `x_EAA${filler(100)}`, `"EAA${filler(200)}"`, `EAA${filler(80)}\n`]) expect(meta.exec(text)?.[1]).toMatch(/^EAA/);
     expect(shannon(`EAA${filler(80)}`)).toBeLessThan(SECRET_SHAPES[1].minEntropy);
     expect(shannon(`M${filler(22)}.${'b'.repeat(6)}.${'C'.repeat(27)}`)).toBeLessThan(SECRET_SHAPES[0].minEntropy);
+    // Slack: a fake value (FAKE right after the prefix) and a near miss are not tokens; a placeholder is under the floor.
+    const slack = new RegExp(SECRET_SHAPES[2].regex);
+    for (const text of ['xoxb-FAKE-webhooks-EXAMPLE', 'xoxb-123-456-abc', `xoxp-12345678-12345678-${filler(24)}`, `axoxb-12345678-12345678-${filler(24)}`]) expect(slack.test(text)).toBe(false);
+    expect(slack.exec(`token=xoxb-12345678-12345678-${filler(24)}&x`)?.[1]).toMatch(/^xoxb-/);
+    expect(shannon(`xoxb-11111111-11111111-${filler(24)}`)).toBeLessThan(SECRET_SHAPES[2].minEntropy);
   });
 
   it('a malformed shape fails the load (regex without exactly one group, bad regex, duplicate id, no fakeAfter)', () => {

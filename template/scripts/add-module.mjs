@@ -21,6 +21,12 @@
  * It updates shared-modules.json and project.config.json, regenerates back/.env.example and
  * front/.env.example (generated files, see renderEnvExample), appends the new variables to the .env.dev files and
  * the seeded values to back/src/config/defaultConfig.ts, then re-runs link-shared and build-package.
+ *
+ * It only touches what belongs to the modules added: project.config.json keeps its own content (the explicit `modules`
+ * list, the answers already stored, no `desktop` key added; only the answers of the questions the new modules make
+ * applicable are stored), the .env.dev files receive only the variables the new modules declare (never the variables of
+ * the modules already linked, never a value that is already set), defaultConfig.ts receives only the entries the new
+ * modules bring. A removal appends nothing anywhere.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -29,8 +35,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  BASE_MODULES, applyEnvValues, buildConfigEntries, buildEnvFromAnswers, dependentsOf,
-  envExampleBody, linkedIds, loadCatalog, normalizeAnswers, renderEnvExample, resolveModules, resolveProject, validateAnswers,
+  BASE_MODULES, applicableQuestions, applyEnvValues, buildConfigEntries, buildEnvFromAnswers, dependentsOf, effectModules,
+  envExampleBody, linkedIds, loadCatalog, normalizeAnswers, renderEnvExample, resolveModules, validateAnswers,
   withQuestionDefaults,
 } from './lib/project-engine.mjs';
 import { Prompter, askModuleQuestions, csv, selectFunctionalModules } from './lib/wizard.mjs';
@@ -84,20 +90,83 @@ export function missingEnvLines(example, dev) {
   return out;
 }
 
+/** Config entries `after` brings that `before` did not already have (same name and value): what the added modules seed. */
+export function addedConfigEntries(catalog, before, after) {
+  const known = new Set(buildConfigEntries(catalog, before.answers, before.ids).map((e) => `${e.name}\0${e.value}`));
+  return buildConfigEntries(catalog, after.answers, after.ids).filter((e) => !known.has(`${e.name}\0${e.value}`));
+}
+
+/** Env values (per stack) given by the answers of `after` that `before` did not give: what the added modules set. */
+export function addedEnvValues(catalog, before, after) {
+  const was = buildEnvFromAnswers(catalog, before.answers, before.ids);
+  const now = buildEnvFromAnswers(catalog, after.answers, after.ids);
+  const out = { back: {}, front: {} };
+  for (const stack of Object.keys(out)) {
+    for (const [name, value] of Object.entries(now[stack])) if (was[stack][name] !== value) out[stack][name] = value;
+  }
+  return out;
+}
+
+/** Ids of the questions applicable with `after` and not with `before`. */
+export function addedQuestionIds(catalog, before, after) {
+  const was = new Set(applicableQuestions(catalog, before.answers, before.ids).map((q) => q.id));
+  return applicableQuestions(catalog, after.answers, after.ids).map((q) => q.id).filter((id) => !was.has(id));
+}
+
+/**
+ * Resolution after adding modules: the closure of `requires`, plus the modules the NEW questions (those the added modules
+ * make applicable) bring through their effects. The effects of the questions already applicable are not replayed: the
+ * links of the app are the truth (an unanswered `infra` question must not link `infra` behind the user's back).
+ */
+export function resolveAdded(catalog, before, answers, selected) {
+  let current = selected;
+  let resolved = resolveModules(catalog, current);
+  for (let pass = 0; pass < 4; pass++) {
+    const only = new Set(addedQuestionIds(catalog, before, { answers, ids: resolved.ids }));
+    const extra = effectModules(catalog, answers, resolved.ids, only).filter((m) => !current.includes(m) && !resolved.ids.includes(m));
+    if (!extra.length) break;
+    current = [...current, ...extra];
+    resolved = resolveModules(catalog, current);
+  }
+  return { selected: current, ...resolved };
+}
+
+const isFunctional = (id) => !BASE_MODULES.includes(id) && id !== 'user';
+
+/**
+ * New content of project.config.json: the file as it is, with the explicit `modules` list, `multiUser` (only when it
+ * changes), `resolved`, and (when adding) the answers of the new questions. Nothing else is rewritten or added.
+ */
+export function nextProjectConfig(raw, { ids, remove, multiUser, resolved, questions }) {
+  const modules = remove
+    ? (raw.modules ?? []).filter((id) => !ids.includes(id))
+    : [...new Set([...(raw.modules ?? []), ...ids.filter(isFunctional)])];
+  const next = { ...raw, modules };
+  if (multiUser !== Boolean(raw.multiUser)) next.multiUser = multiUser;
+  if (Object.keys(questions).length) next.questions = { ...(raw.questions ?? {}), ...questions };
+  return { ...next, resolved };
+}
+
 function sh(cmd, args, cwd) {
   const r = spawnSync(cmd, args, { cwd, stdio: 'inherit' });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed (exit ${r.status})`);
 }
 
-/** Regenerate `<stack>/.env.example` (generated file, as build-package.mjs does); returns its body for `.env.dev`. */
-function regenerateEnv(root, stack, resolved, catalog) {
+/** Input of the `<stack>/.env.example` generation for a module resolution, or null without a template example. */
+function envInput(root, stack, resolved, catalog) {
   const source = path.join(root, stack, '.libs', 'apptemplate', stack, '.env.example');
   if (!existsSync(source)) return null;
   const localFile = path.join(root, stack, '.env.example.local');
-  const input = {
+  return {
     template: readFileSync(source, 'utf8'), catalog, resolved, stack,
     local: existsSync(localFile) ? readFileSync(localFile, 'utf8') : '',
   };
+}
+
+/** Regenerate `<stack>/.env.example` (generated file, as build-package.mjs does); returns its body for `.env.dev`. */
+function regenerateEnv(root, stack, resolved, catalog) {
+  const input = envInput(root, stack, resolved, catalog);
+  if (!input) return null;
   const file = path.join(root, stack, '.env.example');
   if (lstatSafe(file)?.isSymbolicLink()) unlinkSync(file);
   writeFileSync(file, renderEnvExample(input));
@@ -112,13 +181,24 @@ const lstatSafe = (file) => {
   }
 };
 
-function updateEnvDev(root, stack, example, values) {
+/**
+ * Append to `.env.dev` the variables `example` declares and `previous` (the example before the change) did not, when
+ * `.env.dev` lacks them, then set `values` only for variables not already set there. Nothing else is read or changed.
+ */
+export function updateEnvText(text, example, previous, values) {
+  let out = text;
+  const missing = missingEnvLines(example, `${previous}\n${text}`);
+  if (missing.length) out = `${out.replace(/\n*$/, '\n')}\n# --- added by add-module ---\n${missing.join('\n')}\n`;
+  const unset = Object.fromEntries(Object.entries(values).filter(([name]) => !new RegExp(`^${name}=`, 'm').test(out)));
+  return applyEnvValues(out, unset);
+}
+
+function updateEnvDev(root, stack, { example, previous }, values) {
   const dev = path.join(root, stack, '.env.dev');
   if (!existsSync(dev) || example === null) return;
-  let text = readFileSync(dev, 'utf8');
-  const missing = missingEnvLines(example, text);
-  if (missing.length) text = `${text.replace(/\n*$/, '\n')}\n# --- added by add-module ---\n${missing.join('\n')}\n`;
-  writeFileSync(dev, applyEnvValues(text, values));
+  const text = readFileSync(dev, 'utf8');
+  const next = updateEnvText(text, example, previous ?? example, values);
+  if (next !== text) writeFileSync(dev, next);
 }
 
 export async function main(argv) {
@@ -150,20 +230,22 @@ export async function main(argv) {
   }
 
   const nextSelected = opts.remove ? removeSelection(catalog, linked, ids) : [...new Set([...linked, ...ids])];
-  const nextAnswers = { ...answers, modules: nextSelected.filter((id) => !BASE_MODULES.includes(id) && id !== 'user'), multiUser: nextSelected.includes('user') };
+  const answersOf = (selected) => ({ ...answers, modules: selected.filter(isFunctional), multiUser: selected.includes('user') });
+  const nextAnswers = answersOf(nextSelected);
   const resolved = resolveModules(catalog, nextSelected);
+  const overrides = {};
   if (opts.remove) {
     // a closure that re-adds a removed module means another linked module needs it
     const back = ids.filter((id) => resolved.ids.includes(id));
     if (back.length) throw new Error(`cannot remove ${back.join(', ')}: still required by ${back.map((id) => dependentsOf(catalog, id, resolved.ids).join('/')).join(', ')}`);
   } else {
-    const full = withQuestionDefaults(catalog, { ...nextAnswers, questions: answers.questions });
+    const full = withQuestionDefaults(catalog, nextAnswers);
     for (const pair of opts.answer) {
       const [id, ...rest] = pair.split('=');
       const raw = rest.join('=');
-      full.questions[id] = /^(true|false)$/.test(raw) ? raw === 'true' : raw.includes(',') ? csv(raw) : raw;
+      overrides[id] = /^(true|false)$/.test(raw) ? raw === 'true' : raw.includes(',') ? csv(raw) : raw;
     }
-    Object.assign(nextAnswers, { questions: full.questions });
+    Object.assign(nextAnswers, { questions: { ...full.questions, ...overrides } });
   }
   const errors = [...resolved.errors, ...validateAnswers({ ...nextAnswers, projectName: answers.projectName, contactEmail: answers.contactEmail }, catalog)];
   if (errors.length) {
@@ -171,7 +253,13 @@ export async function main(argv) {
     return 2;
   }
 
-  const projectResolved = opts.remove ? resolved : resolveProject(catalog, nextAnswers);
+  const before = { answers: withQuestionDefaults(catalog, answersOf(linked)), ids: linked };
+  const projectResolved = opts.remove ? resolved : resolveAdded(catalog, before, nextAnswers, nextSelected);
+  if (!opts.remove) {
+    // defaults for the questions of the modules the effects linked, the explicit answers kept
+    const filled = withQuestionDefaults(catalog, { ...answersOf(projectResolved.selected), questions: nextAnswers.questions });
+    nextAnswers.questions = { ...filled.questions, ...overrides };
+  }
   const added = projectResolved.ids.filter((id) => !linked.includes(id));
   const removed = linked.filter((id) => !projectResolved.ids.includes(id));
   log.info(`Back:  ${projectResolved.perStack.nest.join(', ')}\n         Front: ${projectResolved.perStack.react.join(', ')}`);
@@ -179,16 +267,23 @@ export async function main(argv) {
   if (removed.length) log.info(`Unlinking: ${removed.join(', ')}`);
   if (opts['dry-run']) return 0;
 
+  const after = { answers: nextAnswers, ids: projectResolved.ids };
+  const newQuestions = opts.remove ? {} : Object.fromEntries(addedQuestionIds(catalog, before, after).map((id) => [id, nextAnswers.questions[id]]));
   writeFileSync(sharedFile, `${JSON.stringify({ ...shared, nestcommon: projectResolved.perStack.nest, reactcommon: projectResolved.perStack.react }, null, 2)}\n`);
-  writeFileSync(configFile, `${JSON.stringify({ ...nextAnswers, resolved: projectResolved.perStack }, null, 2)}\n`);
+  writeFileSync(configFile, `${JSON.stringify(nextProjectConfig(readJson(configFile), {
+    ids, remove: opts.remove, multiUser: nextAnswers.multiUser, resolved: projectResolved.perStack, questions: { ...newQuestions, ...overrides },
+  }), null, 2)}\n`);
 
-  const values = buildEnvFromAnswers(catalog, nextAnswers, projectResolved.ids);
-  updateEnvDev(root, 'back', regenerateEnv(root, 'back', projectResolved, catalog), values.back);
-  updateEnvDev(root, 'front', regenerateEnv(root, 'front', projectResolved, catalog), values.front);
+  const previous = resolveModules(catalog, linked);
+  const values = opts.remove ? { back: {}, front: {} } : addedEnvValues(catalog, before, after);
+  for (const stack of ['back', 'front']) {
+    const input = envInput(root, stack, previous, catalog);
+    updateEnvDev(root, stack, { example: regenerateEnv(root, stack, projectResolved, catalog), previous: input ? envExampleBody(input) : null }, values[stack]);
+  }
 
   const defaults = path.join(root, 'back', 'src', 'config', 'defaultConfig.ts');
   if (existsSync(defaults) && !opts.remove) {
-    const result = addConfigEntries(readFileSync(defaults, 'utf8'), buildConfigEntries(catalog, nextAnswers, projectResolved.ids));
+    const result = addConfigEntries(readFileSync(defaults, 'utf8'), addedConfigEntries(catalog, before, after));
     if (result.added.length) {
       writeFileSync(defaults, result.source);
       log.ok(`defaultConfig.ts: seeded ${result.added.map((e) => e.name).join(', ')}`);

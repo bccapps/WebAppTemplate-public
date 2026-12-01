@@ -16,6 +16,7 @@ import { ConfigurationMapper } from '../mappers/ConfigurationMapper';
 import ConfigurationEntity from '../entities/ConfigurationEntity';
 import { FunctionalException } from '../exceptions/FunctionalException';
 import { ConfigFieldSchema } from '../types/ModuleConfigSchema';
+import { RETIRED_CONFIG_MODULES } from '../constants/retiredConfigModules';
 import { validateConfigFieldValue, validatePlainConfigValue } from '../utils/configValueValidation';
 import { defaultConfigEntries } from 'src/config/defaultConfig';
 import { ModuleConfigRegistry } from './ModuleConfigRegistry';
@@ -113,9 +114,19 @@ export class ConfigurationService implements OnApplicationBootstrap {
   }
 
   /**
+   * Key prefixes of the retired modules that are no longer linked (`RETIRED_CONFIG_MODULES`): their rows are hidden from the public and
+   * the admin « General » lists and never changed by `PUT /configurations`. A retired module still linked registers its schema and keeps its rows.
+   */
+  private unlinkedRetiredPrefixes(): string[] {
+    const linked = new Set(this.moduleConfigRegistry.getAllSchemas().map((schema) => schema.moduleId));
+    return RETIRED_CONFIG_MODULES.filter((moduleId) => !linked.has(moduleId)).map((moduleId) => `${moduleId}_`);
+  }
+
+  /**
    * Returns the set of keys that must never appear in the public GET /configurations response.
    * Includes: all module-config fields typed 'secret' + any key whose name contains a
-   * known sensitive pattern (safety net for keys manually added to global config).
+   * known sensitive pattern (safety net for keys manually added to global config) + the rows
+   * of a retired module no longer linked (its schema, hence its secrets, is unknown).
    */
   private getPublicBlockedKeys(): Set<string> {
     const blocked = new Set<string>();
@@ -136,9 +147,10 @@ export class ConfigurationService implements OnApplicationBootstrap {
       'access_token', 'refresh_token', 'master_key',
       'adminwallets', 'admin_wallets',
     ];
+    const retired = this.unlinkedRetiredPrefixes();
     for (const dto of this.configDtos ?? []) {
       const lower = (dto.name as string).toLowerCase();
-      if (SENSITIVE_PATTERNS.some((p) => lower.includes(p))) {
+      if (SENSITIVE_PATTERNS.some((p) => lower.includes(p)) || retired.some((prefix) => dto.name.startsWith(prefix))) {
         blocked.add(dto.name);
       }
     }
@@ -156,12 +168,13 @@ export class ConfigurationService implements OnApplicationBootstrap {
   }
 
   /**
-   * get configuration excluding module-owned keys and api_url_* (for the admin "General" tab)
+   * get configuration excluding module-owned keys, api_url_* and the rows of a retired module no longer linked (for the admin "General" tab)
    */
   async getGlobalConfiguration(): Promise<ConfigurationDto[]> {
     const all = await this.getConfiguration();
     const moduleKeys = this.getModuleOwnedKeys();
-    return all.filter((dto) => !moduleKeys.has(dto.name) && !dto.name.startsWith('api_url_'));
+    const retired = this.unlinkedRetiredPrefixes();
+    return all.filter((dto) => !moduleKeys.has(dto.name) && !dto.name.startsWith('api_url_') && !retired.some((prefix) => dto.name.startsWith(prefix)));
   }
 
   /**
@@ -185,6 +198,8 @@ export class ConfigurationService implements OnApplicationBootstrap {
    * payload (nothing is written when one entry is refused).
    *  - a `name` that is neither stored, nor in `defaultConfigEntries`, nor a registered module field is refused
    *    (`CFG_UNKNOWN_KEY`): this route edits existing keys, it does not create arbitrary ones;
+   *  - a row of a retired module no longer linked (`RETIRED_CONFIG_MODULES`) is never changed: its unchanged value
+   *    (a page loaded before the module was unlinked resends it) is skipped, any other value refused (`CFG_UNKNOWN_KEY`);
    *  - an entry whose value equals the stored one is accepted as is (pages resend the whole list, and stored
    *    values may predate the schema);
    *  - a changed value of a module-schema field is validated against that field; an empty value on a `secret`
@@ -202,12 +217,16 @@ export class ConfigurationService implements OnApplicationBootstrap {
     return this.updateAll(accepted);
   }
 
-  /** Throws when the entry is refused; returns false when it must be skipped (secret left as is). */
+  /** Throws when the entry is refused; returns false when it must be skipped (secret left as is, retired row resent unchanged). */
   private async checkAdminEntry(dto: ConfigurationDto): Promise<boolean> {
     if (typeof dto.name !== 'string') {
       throw new FunctionalException('CFG_INVALID_FORMAT', 'Configuration name must be a string');
     }
     const stored = await this.configurationRepository.findOne({ where: { name: dto.name } });
+    if (this.unlinkedRetiredPrefixes().some((prefix) => dto.name.startsWith(prefix))) {
+      if (stored && String(stored.value) === String(dto.value ?? '')) return false;
+      throw new FunctionalException('CFG_UNKNOWN_KEY', `Configuration key '${dto.name}' belongs to a retired module`);
+    }
     const field = this.findModuleField(dto.name);
     const known = stored || field || defaultConfigEntries.some((entry) => entry.name === dto.name);
     if (!known) throw new FunctionalException('CFG_UNKNOWN_KEY', `Unknown configuration key '${dto.name}'`);

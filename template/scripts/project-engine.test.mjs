@@ -16,7 +16,9 @@ import {
   buildNewProjectConfigEntries, filterEnvExample, loadCatalog, patchDefaultConfig, resolveModules, resolveProject, validateAnswers,
   withQuestionDefaults,
 } from './lib/project-engine.mjs';
-import { addConfigEntries, missingEnvLines } from './add-module.mjs';
+import {
+  addConfigEntries, addedConfigEntries, addedEnvValues, addedQuestionIds, missingEnvLines, nextProjectConfig, updateEnvText,
+} from './add-module.mjs';
 import { makeLibs, manifest } from './lib/fixtures.mjs';
 
 const base = { projectName: 'demo', siteName: 'Demo', entityName: 'Acme', contactEmail: 'a@b.co' };
@@ -214,4 +216,43 @@ test('validation: localTrust is refused when the user module is selected, direct
   assert.match(errors({ localTrust: true, multiUser: true }), /localTrust only applies/);
   assert.match(errors({ localTrust: true, modules: ['commerce'] }), /localTrust only applies/);
   libs.cleanup();
+});
+
+test('add-module: only what the added modules bring (config entries, questions, env values)', () => {
+  const libs = makeLibs();
+  const catalog = loadCatalog({ public: libs.pub, private: libs.priv });
+  const answersOf = (modules, multiUser) => withQuestionDefaults(catalog, { ...base, privateAccess: true, multiUser, modules });
+  const sel = (ids) => ({ answers: answersOf(ids.filter((id) => !['common', 'database', 'user'].includes(id)), ids.includes('user')), ids });
+  const before = sel(['common', 'database', 'voice']);
+  const afterVoice = sel(['common', 'database', 'voice', 'infra']);
+  // a module without question brings nothing, even though the app's questions of other modules have defaults
+  assert.deepEqual(addedConfigEntries(catalog, before, afterVoice), []);
+  assert.deepEqual(addedQuestionIds(catalog, before, afterVoice), []);
+  assert.deepEqual(addedEnvValues(catalog, before, afterVoice), { back: {}, front: {} });
+  // the module that brings the questions seeds ITS entries and values only
+  const withUser = sel(['common', 'database', 'voice', 'user']);
+  assert.deepEqual(addedConfigEntries(catalog, before, withUser).map((e) => e.name).sort(), ['user_authEmailEnabled', 'user_authMethods']);
+  assert.deepEqual(addedQuestionIds(catalog, before, withUser).sort(), ['authMethods', 'registration', 'reownProjectId', 'multiTenant'].sort());
+  // once user is linked, adding another module re-seeds none of the user entries
+  const userThenVoice = sel(['common', 'database', 'user']);
+  assert.deepEqual(addedConfigEntries(catalog, userThenVoice, sel(['common', 'database', 'user', 'voice'])), []);
+  libs.cleanup();
+});
+
+test('add-module: project.config.json is not rewritten, .env.dev only gets the variables of the new modules', () => {
+  const raw = { projectName: 'demo', modules: ['llm'], multiUser: true, questions: { a: 1 }, resolved: { nest: ['common'] } };
+  const next = nextProjectConfig(raw, { ids: ['voice', 'user'], remove: false, multiUser: true, resolved: { nest: ['common', 'voice'], react: [] }, questions: { b: 2 } });
+  assert.deepEqual(next, { projectName: 'demo', modules: ['llm', 'voice'], multiUser: true, questions: { a: 1, b: 2 }, resolved: { nest: ['common', 'voice'], react: [] } });
+  assert.equal('desktop' in next, false);
+  const removed = nextProjectConfig(raw, { ids: ['llm'], remove: true, multiUser: true, resolved: { nest: [], react: [] }, questions: {} });
+  assert.deepEqual(removed.modules, []);
+  assert.deepEqual(removed.questions, { a: 1 });
+  assert.equal('questions' in nextProjectConfig({ modules: [] }, { ids: ['x'], remove: false, multiUser: false, resolved: {}, questions: {} }), false);
+
+  const previous = 'KEEP=1\n# OLD=\nDB_SCHEMA_MODE=\nQONTO_KEY=live\n';
+  const example = `${previous}# NEW_KEY=\nNEW_URL=\n`;
+  const dev = 'KEEP=2\nNEW_URL=set-by-hand\n';
+  const out = updateEnvText(dev, example, previous, { NEW_URL: 'x', NEW_KEY: 'k' });
+  assert.equal(out, 'KEEP=2\nNEW_URL=set-by-hand\n\n# --- added by add-module ---\n# NEW_KEY=\nNEW_KEY=k\n'.replace('# NEW_KEY=\nNEW_KEY=k', 'NEW_KEY=k'));
+  assert.equal(updateEnvText(dev, previous, example, {}), dev, 'a removal appends nothing');
 });

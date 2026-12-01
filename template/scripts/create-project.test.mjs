@@ -16,7 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { answersFromCli, backEnvValues, backPackageLocal, parseCli, renderPlan, sqliteDbPath } from './create-project.mjs';
-import { makeLibs } from './lib/fixtures.mjs';
+import { makeLibs, manifest } from './lib/fixtures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..', '..');
@@ -226,6 +226,62 @@ test('add-module refuses a module that does not support the project database (sq
   assert.equal(okVoice.status, 0, okVoice.stderr);
   const pg = wizard('add-module.mjs', ['--root', project('neon'), '--dry-run', 'user']);
   assert.equal(pg.status, 0, pg.stderr + pg.stdout);
+  libs.cleanup();
+  rmSync(parent, { recursive: true, force: true });
+});
+
+test('add-module on an older app touches only what the added module brings (config, questions, env, no desktop key)', () => {
+  const libs = makeLibs();
+  const parent = mkdtempSync(path.join(tmpdir(), 'cp-'));
+  const answersFile = path.join(parent, 'answers.json');
+  writeFileSync(answersFile, JSON.stringify({
+    projectName: 'old', siteName: 'Old', entityName: 'Acme', contactEmail: 'a@b.co', privateAccess: true, multiUser: true,
+    questions: { authMethods: ['email'], registration: 'open', commerce: false, infra: false },
+  }));
+  assert.equal(create(parent, ['--answers', answersFile], libs.priv).status, 0);
+  const app = path.join(parent, 'old');
+  // an app created before these answers and defaults existed, with a hand-kept .env.dev
+  const configFile = path.join(app, 'project.config.json');
+  const original = json(configFile);
+  delete original.desktop;
+  original.questions = {};
+  writeFileSync(configFile, `${JSON.stringify(original, null, 2)}\n`);
+  const defaults = path.join(app, 'back', 'src', 'config', 'defaultConfig.ts');
+  const defaultsBefore = readFileSync(defaults, 'utf8').replace(/^  \{ name: '(user_|features).*\n/gm, '');
+  writeFileSync(defaults, defaultsBefore);
+  const envBack = path.join(app, 'back', '.env.dev');
+  const envFront = path.join(app, 'front', '.env.dev');
+  writeFileSync(envBack, 'APP_ENV=dev\nNODE_PORT=3000\n');
+  writeFileSync(envFront, 'VITE_API_URL=x\n');
+  // a private module with an env var, a question with a config entry and an env value
+  const dir = path.join(app, 'back', '.libs', 'vx-private', 'nest', 'notify');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'module.json'), JSON.stringify(manifest('notify', {
+    visibility: 'private', requires: ['common'], env: ['NOTIFY_KEY'],
+    questions: [{
+      id: 'notifyMode', prompt: 'Mode', type: 'select', default: 'on', options: [{ value: 'on' }, { value: 'off' }],
+      effects: [{ config: { name: 'notify_mode', value: '$answer' } }, { env: { stack: 'back', name: 'NOTIFY_MODE', value: '$answer' } }],
+    }],
+  })));
+
+  const add = wizard('add-module.mjs', ['--root', app, '--no-install', 'notify', 'voice']);
+  assert.equal(add.status, 0, add.stderr + add.stdout);
+  const config = json(configFile);
+  assert.deepEqual(config.modules, ['notify', 'voice']);
+  assert.equal('desktop' in config, false, 'no desktop key added');
+  assert.deepEqual(config.questions, { notifyMode: 'on' }, 'only the answers of the added module');
+  assert.equal(json(path.join(app, 'shared-modules.json')).nestcommon.includes('infra'), false, 'an unanswered question of another module links nothing');
+  assert.deepEqual(readFileSync(defaults, 'utf8').match(/name: '[^']+'/g), ["name: 'localesLanguages'", "name: 'localeDefault'", "name: 'notify_mode'"]);
+  assert.equal(readFileSync(envBack, 'utf8'), 'APP_ENV=dev\nNODE_PORT=3000\n\n# --- added by add-module ---\n# NOTIFY_KEY=\nNOTIFY_MODE=on\n');
+  assert.equal(readFileSync(envFront, 'utf8'), 'VITE_API_URL=x\n');
+
+  // a second run seeds nothing again; a removal appends nothing anywhere
+  const after = [readFileSync(defaults, 'utf8'), readFileSync(envBack, 'utf8'), json(configFile).questions];
+  assert.equal(wizard('add-module.mjs', ['--root', app, '--no-install', 'tenant']).status, 0);
+  assert.deepEqual([readFileSync(defaults, 'utf8'), readFileSync(envBack, 'utf8'), json(configFile).questions], after);
+  assert.equal(wizard('add-module.mjs', ['--root', app, '--no-install', '--remove', 'voice']).status, 0);
+  assert.deepEqual([readFileSync(defaults, 'utf8'), readFileSync(envBack, 'utf8'), json(configFile).questions], after);
+  assert.deepEqual(json(configFile).modules, ['notify', 'tenant']);
   libs.cleanup();
   rmSync(parent, { recursive: true, force: true });
 });

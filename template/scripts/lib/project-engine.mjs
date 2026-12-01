@@ -537,10 +537,11 @@ function answerValue(effect, value) {
   return effect.value;
 }
 
-/** Modules added by question effects (e.g. `tenant`, `waitlist`). */
-export function effectModules(catalog, answers, resolvedIds) {
+/** Modules added by question effects (e.g. `tenant`, `waitlist`); `only` (a Set of question ids) restricts the questions read. */
+export function effectModules(catalog, answers, resolvedIds, only) {
   const out = new Set();
   for (const q of applicableQuestions(catalog, answers, resolvedIds)) {
+    if (only && !only.has(q.id)) continue;
     for (const e of q.effects ?? []) {
       if (e.modules && effectApplies(e, answers.questions[q.id])) e.modules.forEach((m) => out.add(m));
     }

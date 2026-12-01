@@ -36,6 +36,12 @@ export interface HttpAppOptions {
    * Env `RAW_BODY_PATHS` (comma-separated), default `/webhook,/webhooks`.
    */
   rawBodyPaths?: string[];
+  /**
+   * Path fragments (whole segments, like `rawBodyPaths`) whose POST body is NEVER parsed: only its exact bytes are kept, as `req.rawBody` (any content
+   * type, within `rawBodyLimit`), `req.body` stays empty. For routes that verify a signature BEFORE reading anything (RB3: the `conversation` module's
+   * webhook channels, `/api/v1/conversation/raw-webhooks/…`). Env `RAW_ONLY_BODY_PATHS` (comma-separated), default `/raw-webhooks`.
+   */
+  rawOnlyBodyPaths?: string[];
   /** Body size limit of every other route. Default `5mb` (anti-DoS). */
   jsonLimit?: string;
   /** Body size limit of the raw-body routes. Env `WEBHOOK_BODY_LIMIT`, default `1mb`. */
@@ -93,6 +99,7 @@ export interface ResolvedHttpAppOptions {
   production: boolean;
   trustProxy: boolean | number | string;
   rawBodyPaths: string[];
+  rawOnlyBodyPaths: string[];
   jsonLimit: string;
   rawBodyLimit: string;
   allowedHeaders: string[];
@@ -107,6 +114,8 @@ const BASE_CORS_HEADERS = ['Content-Type', 'Authorization', 'x-crypt-session', '
 const DEFAULT_VALIDATION: ValidationOptions = { whitelist: true, transform: true };
 /** `/webhooks` keeps the routes that the former substring match (`/webhook`) reached, e.g. `wallet-intelligence/webhooks/…`. */
 const DEFAULT_RAW_BODY_PATHS = ['/webhook', '/webhooks'];
+/** Bodies kept as bytes only, never parsed (signature checked before any read): the `conversation` module's webhook channels. */
+const DEFAULT_RAW_ONLY_BODY_PATHS = ['/raw-webhooks'];
 const DEFAULT_WEBHOOK_BODY_LIMIT = '1mb';
 
 /**
@@ -152,11 +161,13 @@ export function resolveHttpAppOptions(options: HttpAppOptions = {}, env: HttpApp
   const allowedOrigins = resolveClientOrigins(options.clientOrigins, env);
   assertSafeOrigins(allowedOrigins, production);
   const envPaths = parseList(env.RAW_BODY_PATHS);
+  const envRawOnly = parseList(env.RAW_ONLY_BODY_PATHS);
   return {
     allowedOrigins,
     production,
     trustProxy: options.trustProxy ?? parseTrustProxy(env.TRUST_PROXY, production),
     rawBodyPaths: options.rawBodyPaths ?? (envPaths.length > 0 ? envPaths : DEFAULT_RAW_BODY_PATHS),
+    rawOnlyBodyPaths: options.rawOnlyBodyPaths ?? (envRawOnly.length > 0 ? envRawOnly : DEFAULT_RAW_ONLY_BODY_PATHS),
     jsonLimit: options.jsonLimit ?? '5mb',
     rawBodyLimit: options.rawBodyLimit ?? (env.WEBHOOK_BODY_LIMIT?.trim() || DEFAULT_WEBHOOK_BODY_LIMIT),
     allowedHeaders: [...new Set([...BASE_CORS_HEADERS, ...(options.extraCorsHeaders ?? []).map((h) => h.trim()).filter(Boolean)])],
@@ -258,6 +269,26 @@ function rawBodyMiddleware(paths: string[], limit: string) {
   };
 }
 
+/**
+ * Keeps the EXACT bytes of a POST to a raw-only path in `req.rawBody` and parses nothing (any content type, within `limit`): `req.body` stays
+ * undefined, so the later JSON and form parsers skip the request (body-parser's `_body` mark) and the route reads the bytes only after it verified
+ * their signature. An oversized body is refused by the parser (413) before routing; a compressed one too (415, `inflate: false`): the signature covers
+ * the bytes as sent, never what a decompressor made of them.
+ */
+function rawOnlyBodyMiddleware(paths: string[], limit: string) {
+  const read = bodyParser.raw({ type: () => true, limit, inflate: false });
+  return (req: RawBodyRequest & { body?: unknown }, res: unknown, next: Next): void => {
+    if (req.method !== 'POST' || paths.length === 0 || !isRawBodyPath(requestPath(req), paths)) return next();
+    (read as unknown as (r: unknown, s: unknown, n: Next) => void)(req, res, (err?: unknown) => {
+      if (err === undefined || err === null) {
+        req.rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        req.body = undefined;
+      }
+      next(err);
+    });
+  };
+}
+
 /** The global pipe for resolved validation options: `ValidateOnlyPipe` in `validateOnly` mode, else the stock pipe. */
 export function createGlobalValidationPipe(options: ValidationOptions): ValidationPipe {
   if (options.validateOnly) return new ValidateOnlyPipe();
@@ -305,6 +336,7 @@ export function configureHttpApp(app: INestApplication, options: HttpAppOptions 
     exposedHeaders: ['x-crypt-encrypted', 'x-crypt-version', 'x-crypt-session'],
   };
   app.enableCors(corsOptions(cors, resolved.publicCorsPaths, resolved.allowedOrigins, resolved.corsOriginPolicy) as CorsOptions);
+  app.use(rawOnlyBodyMiddleware(resolved.rawOnlyBodyPaths, resolved.rawBodyLimit));
   app.use(rawBodyMiddleware(resolved.rawBodyPaths, resolved.rawBodyLimit));
   app.use(bodyParser.json({ limit: resolved.jsonLimit }));
   app.use(bodyParser.urlencoded({ limit: resolved.jsonLimit, extended: true }));

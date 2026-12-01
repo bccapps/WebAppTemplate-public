@@ -378,6 +378,14 @@ node scripts/add-module.mjs voice
 node scripts/add-module.mjs --remove voice      # refused when another linked module requires it
 ```
 
+It only touches what belongs to the modules added (the app's own files are never normalized): `project.config.json` keeps
+its content (explicit `modules` list, stored answers, no `desktop` key added; only the answers of the questions the new
+modules make applicable are stored, plus `--answer`s), `back/.env.dev` / `front/.env.dev` receive only the variables the new
+modules declare (commented, appended when absent; a value is set only when the variable is not already set), `defaultConfig.ts`
+receives only the entries the new modules bring (never those of the modules already linked), and the effects of a question
+already applicable are not replayed (an unanswered `infra` question never links `infra` behind your back). A removal appends
+nothing anywhere. Tests: `node --test scripts/create-project.test.mjs scripts/project-engine.test.mjs`.
+
 ### Desktop application
 
 The desktop option turns the project into a Tauri 2 application (shell in `desktop/`, packaging scripts in `scripts/desktop/`,

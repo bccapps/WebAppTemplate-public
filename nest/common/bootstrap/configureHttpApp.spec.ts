@@ -11,6 +11,7 @@ import { Body, Controller, Get, INestApplication, Logger, Module, Post, Put, Req
 import { APP_FILTER } from '@nestjs/core';
 import { AppExceptionFilter } from '../exceptions/AppExceptionFilter';
 import { Test } from '@nestjs/testing';
+import { gzipSync } from 'node:zlib';
 import { IsString } from 'class-validator';
 import { loopbackRequest as request } from '../testing/privateSocketRequest';
 import {
@@ -55,6 +56,11 @@ class EchoController {
   @Post('/plain')
   plain(@Req() req: { rawBody?: Buffer }, @Body() body: EchoDto) {
     return { raw: req.rawBody?.toString('utf8') ?? null, body };
+  }
+
+  @Post('/x/raw-webhooks/a/b')
+  rawOnly(@Req() req: { rawBody?: Buffer; body?: unknown }) {
+    return { raw: req.rawBody?.toString('utf8') ?? null, parsed: req.body === undefined ? 'none' : typeof req.body };
   }
 
   @Get('/pub/img')
@@ -191,6 +197,27 @@ describe('configureHttpApp', () => {
     expect(hook.body).toEqual({ raw: payload, body: { id: 1 } });
     const plain = await request(app.getHttpServer()).post('/plain').send({ name: 'x' });
     expect(plain.body.raw).toBeNull();
+    await app.close();
+  });
+
+  it('keeps the exact bytes of a raw-only path and parses NOTHING, whatever the content type (lot C9: signature before any read)', async () => {
+    const app = await createApp({ clientOrigins: 'https://a.io' });
+    const server = app.getHttpServer();
+    const json = '{"id":  1}';
+    const asJson = await request(server).post('/x/raw-webhooks/a/b').set('Content-Type', 'application/json').send(json);
+    expect(asJson.body).toEqual({ raw: json, parsed: 'none' });
+    const form = 'payload=%7B%22a%22%3A1%7D&x=1';
+    const asForm = await request(server).post('/x/raw-webhooks/a/b').set('Content-Type', 'application/x-www-form-urlencoded').send(form);
+    expect(asForm.body).toEqual({ raw: form, parsed: 'none' });
+    // A body that is not even JSON is kept, not refused by a parser: the route answers from the signature alone.
+    const broken = await request(server).post('/x/raw-webhooks/a/b').set('Content-Type', 'application/json').send('{not json');
+    expect(broken.body).toEqual({ raw: '{not json', parsed: 'none' });
+    // A compressed body is refused (415), never inflated: the signature covers the exact bytes as sent.
+    const gzipped = await request(server).post('/x/raw-webhooks/a/b').set('Content-Type', 'application/json').set('Content-Encoding', 'gzip').send(gzipSync(json));
+    expect(gzipped.status).toBe(415);
+    expect(gzipped.body).not.toEqual(expect.objectContaining({ raw: expect.anything() }));
+    expect(resolveHttpAppOptions({}, { FRONT_PORT: '1' }).rawOnlyBodyPaths).toEqual(['/raw-webhooks']);
+    expect(resolveHttpAppOptions({}, { FRONT_PORT: '1', RAW_ONLY_BODY_PATHS: '/a, /b' }).rawOnlyBodyPaths).toEqual(['/a', '/b']);
     await app.close();
   });
 
