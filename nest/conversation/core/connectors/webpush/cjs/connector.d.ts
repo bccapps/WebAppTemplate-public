@@ -15,7 +15,10 @@ export type PushUrgency = 'very-low' | 'low' | 'normal' | 'high';
 export interface WebPushConnectorOptions {
     /** The app's VAPID key pair. REUSE the pair the existing subscriptions were made with: a new key makes every push service refuse them. */
     readonly vapid: VapidSource;
-    /** The VAPID `sub` claim: `mailto:` address or `https:` URL of whoever operates the app (some services reject an invalid one). */
+    /**
+     * The VAPID `sub` claim: `mailto:` address or `https:` URL of whoever operates the app (some services reject an invalid one, Apple a
+     * reserved domain such as `.invalid`). The default: a `contact` the vapid function returns with the pair wins (`VapidKeys.contact`).
+     */
     readonly contact: string;
     /**
      * The key of the `Topic` header and of the notification `tag`, 32 bytes or more: `webPushTopicKey(master)` =

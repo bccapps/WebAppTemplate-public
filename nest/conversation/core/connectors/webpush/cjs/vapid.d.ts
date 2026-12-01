@@ -3,6 +3,11 @@ import type { SecretRef } from '../../core/cjs/index.js';
 export interface VapidKeys {
     readonly publicKey: string;
     readonly privateKey: SecretRef;
+    /**
+     * The `sub` claim for this delivery (`mailto:` address or `https:` URL), when the host reads it with the pair (the operator's
+     * address from its settings). It wins over the connector's static `contact`; a value of another shape is ignored (static one used).
+     */
+    readonly contact?: string;
 }
 /** Lifetime of a token (RFC 8292 §2: at most 24 hours from the request; half of it leaves room for a skewed clock). */
 export declare const VAPID_TOKEN_SECONDS: number;

@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+bcd30e4",
+  "stamp": "0.1.0+97f5029",
   "coreApi": 1,
   "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "656c9a2d2ff9c6c519c7bde4702904a4717e8d7aa2ebd171ae33edbe14d06c23",
+      "sha256": "857979af6e73910c06e1a324b71e6b0856d3b9bafc61d4c0b2b4b56fd422ab39",
       "path": "VERSION"
     },
     {
@@ -1796,11 +1796,11 @@
       "path": "connectors/webpush/cjs/classify.js"
     },
     {
-      "sha256": "a92c5a22af1b32459d64923ba17e466ca3b7072d06b12415dc6c0e97f473d29f",
+      "sha256": "da3f44b6ca418bbe7e67be1ac97eeaf30484ce8af1cfae66cfa6f512a5059db0",
       "path": "connectors/webpush/cjs/connector.d.ts"
     },
     {
-      "sha256": "1a41e2e729720e65ffed994df7a877d2bc1b30d02ec6e23eb2fd83234ee9d7fd",
+      "sha256": "425e0ecdce8a199253962fbe21f94359fa223f3f37640baa00ce9457fdeb2919",
       "path": "connectors/webpush/cjs/connector.js"
     },
     {
@@ -1864,7 +1864,7 @@
       "path": "connectors/webpush/cjs/subscription.js"
     },
     {
-      "sha256": "0bd4943dde488f0a8b97eb37a1352885c399a03bd75130227f822bf79fd918ba",
+      "sha256": "e872c4b4289d1ed0239b1b26b8a3386c4865c58e7935267948fd811ffc7eb7ad",
       "path": "connectors/webpush/cjs/vapid.d.ts"
     },
     {
@@ -1888,11 +1888,11 @@
       "path": "connectors/webpush/esm/classify.js"
     },
     {
-      "sha256": "0f3da42e5eae1bc8d96eb9bba112a193ed4ad04a45de5815c4d1447447a592c5",
+      "sha256": "6ef36fd93470f3d35d567c2436a11ca9c06331cf76bcf99843e42433c161be76",
       "path": "connectors/webpush/esm/connector.d.ts"
     },
     {
-      "sha256": "54145ca9c012210df0c9b58f0f2eb2d74a9c21b71b8eb6b6acf5dd6611e08f3c",
+      "sha256": "a7e120bc5e23014f3f6211d7774066caf0fdb3dc0cc795f9c2b13593df0bdede",
       "path": "connectors/webpush/esm/connector.js"
     },
     {
@@ -1956,7 +1956,7 @@
       "path": "connectors/webpush/esm/subscription.js"
     },
     {
-      "sha256": "bb35f7a5375122e4e0082eb3bb7d45b94ad455131a4f2ea26d5dce5524385df2",
+      "sha256": "489d055ee7933938df868f6abcf519349cc2ea8a41bea5509074af250d803683",
       "path": "connectors/webpush/esm/vapid.d.ts"
     },
     {

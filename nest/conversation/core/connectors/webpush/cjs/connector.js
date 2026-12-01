@@ -189,7 +189,8 @@ class WebPushConnector {
             return refused('transient', 'VAPID_STORE_FAILED');
         }
         try {
-            const value = (0, vapid_js_1.vapidAuthorization)(keys, { audience: url.origin, subject: this.#contact, nowSeconds: Math.floor(this.#now() / 1000) });
+            const subject = typeof keys.contact === 'string' && CONTACT_SHAPE.test(keys.contact) ? keys.contact : this.#contact;
+            const value = (0, vapid_js_1.vapidAuthorization)(keys, { audience: url.origin, subject, nowSeconds: Math.floor(this.#now() / 1000) });
             return { ok: true, value };
         }
         catch (thrown) {

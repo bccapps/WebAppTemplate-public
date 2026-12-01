@@ -45,7 +45,7 @@ export class NotifySecretReader {
     const pair = await this.keys.current();
     if (pair === null) throw new ConversationSecretError('NOT_FOUND');
     const value = await this.secrets.reveal(pair.secretRef, pair.secretOwnerUserId ?? null, CONVERSATION_SECRET_KINDS.webPushVapid);
-    return { publicKey: pair.publicKey, privateKey: new SecretRef(value) };
+    return { publicKey: pair.publicKey, privateKey: new SecretRef(value), ...(pair.contact === undefined ? {} : { contact: pair.contact }) };
   }
 
   /** A webhook signing key by reference, for exactly its owner. Fails closed: any problem is a `ConversationSecretError` with a code only. */

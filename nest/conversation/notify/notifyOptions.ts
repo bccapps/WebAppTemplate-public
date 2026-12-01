@@ -28,6 +28,28 @@ export interface VapidKeyCoordinates {
   secretRef: string;
   /** Owner of that secret: `null` (default) = the operator's. Exact match: a number never reaches an operator's secret. */
   secretOwnerUserId?: number | null;
+  /**
+   * The VAPID `sub` of the pushes signed with this pair, read with it from the app's settings (`operatorVapidContact`): wins over the static
+   * `webpush.contact`, so a real operator address replaces a placeholder (Apple's push service may refuse a reserved domain such as `.invalid`).
+   */
+  contact?: string;
+}
+
+const CONTACT_URI = /^(mailto:[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+|https:\/\/[^\s/@]+(\/\S*)?)$/;
+const BARE_ADDRESS = /^[^\s@:/]+@[^\s@:/]+\.[^\s@:/]+$/;
+
+/**
+ * The first usable VAPID contact among `candidates` (settings values, in order of preference): a `mailto:` address or an `https:` URL as
+ * is, a bare e-mail address as `mailto:`; `undefined` when none (the static `webpush.contact` then serves). E.g.
+ * `operatorVapidContact(config.get('interaction_vapidSubject'), config.get('common_email_fromAddress'))`, the resolution `interaction` had.
+ */
+export function operatorVapidContact(...candidates: readonly unknown[]): string | undefined {
+  for (const candidate of candidates) {
+    const value = typeof candidate === 'string' ? candidate.trim() : '';
+    if (CONTACT_URI.test(value)) return value;
+    if (BARE_ADDRESS.test(value)) return `mailto:${value}`;
+  }
+  return undefined;
 }
 
 /**

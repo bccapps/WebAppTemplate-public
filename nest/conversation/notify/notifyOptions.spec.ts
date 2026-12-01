@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from '@jest/globals';
 import { NOTIFY_DEFAULTS, HHMM, isTimeZone, localMinuteOf } from './notifyConstants';
-import { StaticVapidKeys, resolveNotifyOptions } from './notifyOptions';
+import { StaticVapidKeys, operatorVapidContact, resolveNotifyOptions } from './notifyOptions';
 
 describe('notification options', () => {
   it('defaults: no channel, the module\'s caps, an app name', () => {
@@ -48,6 +48,20 @@ describe('VAPID key source', () => {
     expect(await new StaticVapidKeys(null).current()).toBeNull();
     expect(await new StaticVapidKeys({ publicKey: 'k', secretRef: 'r', contact: 'mailto:a@b.c' }).current()).toEqual({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: null });
     expect(await new StaticVapidKeys({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: 4, contact: 'mailto:a@b.c' }).current()).toEqual({ publicKey: 'k', secretRef: 'r', secretOwnerUserId: 4 });
+  });
+});
+
+describe('operatorVapidContact', () => {
+  it('takes the first usable candidate: a mailto: or https: contact as is, a bare address as mailto:', () => {
+    expect(operatorVapidContact('', 'ops@example.org')).toBe('mailto:ops@example.org');
+    expect(operatorVapidContact(' https://ops.example.org/push ', 'ops@example.org')).toBe('https://ops.example.org/push');
+    expect(operatorVapidContact('mailto:a@b.example', 'ops@example.org')).toBe('mailto:a@b.example');
+  });
+
+  it('skips what is not a contact and answers undefined when nothing is usable', () => {
+    expect(operatorVapidContact(null, undefined, 42, 'http://ops.example.org', 'mailto:ops', 'not an address', 'a b@example.org')).toBeUndefined();
+    expect(operatorVapidContact()).toBeUndefined();
+    expect(operatorVapidContact('nope', 'ops@example.org')).toBe('mailto:ops@example.org');
   });
 });
 
