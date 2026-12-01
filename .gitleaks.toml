@@ -247,6 +247,14 @@ secretGroup = 1
 entropy = 3.5
 keywords = ["xoxb-"]
 
+[[rules]]
+id = "vx-synapse-access-token"
+description = "Matrix access token as Synapse mints it (syt_<base64url of the account's localpart>_<20 letters>_<6 characters of checksum>): the token of the bot account an operator gives (AgentHub lot C9.4: ac_secret kind matrix_token, read by reference by the conversation module, sent only in the Authorization: Bearer header); a credential a host stores, not minted by VX. A fake value carries FAKE or EXAMPLE right after syt_ (syt_FAKE_…). Other homeservers (Dendrite, Conduit, the Matrix Authentication Service) mint opaque or differently prefixed tokens that have NO stable shape here: the connector's Authorization-header masking (Bearer + 20 characters) is what covers them in a log. — Synapse synapse/handlers/auth.py (generate_access_token: the syt_ form); AgentHub back/src/modules/agenthub/channels/InboundChannelSettingsService.ts"
+regex = '''\b(syt_[A-Za-z0-9_-]{4,}_[A-Za-z]{20}_[A-Za-z0-9]{6})\b'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["syt_"]
+
 [[allowlists]]
 description = "Deliberately fake VX secrets: FAKE or EXAMPLE right after the prefix (and the OAuth marker), by value, never by path"
 regexTarget = "secret"
@@ -254,9 +262,9 @@ regexes = ['''^(?:ac_live_|whsec_|llmpt_|ctd_|tkp_|mst_|ffg_|pwk_|acs_|ahe_|ahf_
 
 [[allowlists]]
 description = "Deliberately fake third-party tokens: FAKE or EXAMPLE right after the first characters (EAAFAKE…), by value, for the third-party shape rules only"
-targetRules = ["vx-discord-bot-token", "vx-meta-access-token", "vx-slack-bot-token"]
+targetRules = ["vx-discord-bot-token", "vx-meta-access-token", "vx-slack-bot-token", "vx-synapse-access-token"]
 regexTarget = "secret"
-regexes = ['''^(?:[MNO]|EAA|xoxb-)(?:FAKE|EXAMPLE)''']
+regexes = ['''^(?:[MNO]|EAA|xoxb-|syt_)(?:FAKE|EXAMPLE)''']
 
 # ---- .gitleaks.local.toml (project rules, verbatim) ----
 # vx-public's own gitleaks additions, appended to the generated .gitleaks.toml (node template/scripts/gitleaks-config.mjs .).

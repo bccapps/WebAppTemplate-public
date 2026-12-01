@@ -92,6 +92,9 @@ describe('secret-formats.json', () => {
   });
 });
 
+/** `n` random ASCII letters (the random part of a Synapse access token). */
+const letters = (n: number): string => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 52)]).join('');
+
 /** `n` random decimal digits (the numeric parts of a Slack token). */
 const digits = (n: number): string => Array.from({ length: n }, () => Math.floor(Math.random() * 10)).join('');
 
@@ -101,10 +104,11 @@ describe('thirdPartyShapes (credentials of a third party that a host stores, rec
     'discord-bot-token': () => `${'MNO'[Math.floor(Math.random() * 3)]}${randomSecretBody('base64url', 24)}.${randomSecretBody('base64url', 6)}.${randomSecretBody('base64url', 38)}`,
     'meta-access-token': () => `EAA${randomSecretBody('base62', 80 + Math.floor(Math.random() * 170))}`,
     'slack-bot-token': () => `xoxb-${digits(8 + Math.floor(Math.random() * 6))}-${digits(8 + Math.floor(Math.random() * 6))}-${randomSecretBody('base62', 20 + Math.floor(Math.random() * 21))}`,
+    'synapse-access-token': () => `syt_${randomSecretBody('base64url', 4 + Math.floor(Math.random() * 12))}_${letters(20)}_${randomSecretBody('base62', 6)}`,
   };
 
-  it('lists the Discord bot token, the Meta access token and the Slack bot token (lot C9.2), each id once, none shadowing a format id', () => {
-    expect(SECRET_SHAPES.map((shape) => shape.id)).toEqual(['discord-bot-token', 'meta-access-token', 'slack-bot-token']);
+  it('lists the Discord bot token, the Meta access token, the Slack bot token (lot C9.2) and Synapse\'s access token (lot C9.4), each id once, none shadowing a format id', () => {
+    expect(SECRET_SHAPES.map((shape) => shape.id)).toEqual(['discord-bot-token', 'meta-access-token', 'slack-bot-token', 'synapse-access-token']);
     for (const shape of SECRET_SHAPES) expect(SECRET_FORMATS.some((format) => format.id === shape.id)).toBe(false);
   });
 
