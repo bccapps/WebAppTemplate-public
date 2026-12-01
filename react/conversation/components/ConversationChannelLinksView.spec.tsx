@@ -1,0 +1,84 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+// Lots C9.1, C9.2 — the links panel of a channel linked by code, as static markup: Slack and e-mail words, the message to send, the countdown, used and
+// expired codes, unavailable, links and unlink, Quest.
+import { describe, expect, it, vi } from 'vitest';
+import { renderToStaticMarkup } from 'react-dom/server';
+import type { ConversationChannelDto } from '../types/conversationTypes';
+import type { ConversationChannelLinksViewProps } from './ConversationChannelLinksView';
+
+vi.mock('../../common/core/i18n/I18n', () => ({ i18n: { getLang: () => 'en', get: (key: string) => `[${key}]` } }));
+vi.mock('../../common/hooks/useI18nVersion', () => ({ useI18nVersion: () => 0 }));
+const { ConversationChannelLinksView } = await import('./ConversationChannelLinksView');
+const { linkMessageOf, channelLabelKey, channelOf } = await import('../pure/channelsView');
+
+const CODE = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde';
+const NOW = 1_000_000;
+const slack = (extra: Partial<ConversationChannelDto> = {}): ConversationChannelDto => ({
+  channel: 'slack',
+  available: true,
+  bots: [{ instance: 'T0WORK', scope: 'operator', username: 'Work' }],
+  links: [{ id: 'l1', instance: 'T0WORK', label: null, createdAt: 1000 }],
+  ...extra,
+});
+const email = (): ConversationChannelDto => ({ channel: 'email', available: true, bots: [{ instance: 'mail', scope: 'operator', username: null, address: 'reply@hub.example' }], links: [] });
+const render = (props: Partial<ConversationChannelLinksViewProps> = {}) =>
+  renderToStaticMarkup(<ConversationChannelLinksView name="slack" channel={slack()} loading={false} code={null} now={NOW} busy={false} error={null} onLink={() => undefined} onUnlink={() => undefined} {...props} />);
+
+describe('ConversationChannelLinksView', () => {
+  it('the message to send and the words follow the channel', () => {
+    expect(linkMessageOf('slack', CODE)).toBe(`link ${CODE}`);
+    expect(linkMessageOf('email', CODE)).toBe(CODE);
+    expect(channelLabelKey('email', 'links')).toBe('conversation.channels.email.links');
+    expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.slack.links');
+    expect(channelOf([slack(), email()], 'email')?.channel).toBe('email');
+    expect(channelOf(null, 'email')).toBeNull();
+  });
+
+  it('says the channel is unavailable without one or without a running instance', () => {
+    expect(render({ channel: null })).toContain('[conversation.channels.slack.unavailable]');
+    expect(render({ channel: slack({ available: false }) })).toContain('[conversation.channels.slack.unavailable]');
+    expect(render({ channel: null, loading: true })).toContain('[conversation.channels.slack.loading]');
+    expect(render({ name: 'email', channel: null })).toContain('[conversation.channels.email.unavailable]');
+  });
+
+  it('lists the workspaces or the mailbox and the links (label or the channel\'s word, unlink)', () => {
+    const html = render();
+    expect(html).toContain('Work');
+    expect(html).toContain('[conversation.channels.slack.link]');
+    expect(html).toContain('[conversation.channels.slack.noLabel]');
+    expect(html).toContain('[conversation.channels.unlink]');
+    expect(render({ channel: slack({ links: [] }) })).toContain('[conversation.channels.slack.noLink]');
+    expect(render({ surface: 'quest' })).toContain('cq-channels--quest');
+    const mail = render({ name: 'email', channel: email() });
+    expect(mail).toContain('reply@hub.example');
+    expect(mail).toContain('[conversation.channels.email.noLink]');
+  });
+
+  it('a code: the message to send, copied on demand, the countdown; then used or expired', () => {
+    const value = { code: CODE, expiresAt: NOW + 300_000, instance: 'T0WORK', username: 'Work' };
+    const html = render({ code: { value, linksAtRequest: 1 }, onCopy: () => undefined });
+    expect(html).toContain(`link ${CODE}`);
+    expect(html).toContain('[conversation.channels.slack.codeHelp]');
+    expect(html).toContain('[conversation.channels.slack.copy]');
+    expect(html).toContain('cq-countdown"');
+    expect(render({ code: { value: { ...value, expiresAt: NOW + 10_000 }, linksAtRequest: 1 } })).toContain('cq-countdown--urgent');
+    expect(render({ code: { value, linksAtRequest: 0 } })).toContain('[conversation.channels.code.used]');
+    expect(render({ code: { value: { ...value, expiresAt: NOW - 1 }, linksAtRequest: 1 } })).toContain('[conversation.channels.code.new]');
+    const mail = render({ name: 'email', channel: email(), code: { value: { code: CODE, expiresAt: NOW + 300_000, instance: 'mail', username: null, address: 'reply@hub.example' }, linksAtRequest: 0 } });
+    expect(mail).toContain(`>${CODE}<`);
+    expect(mail).toContain('[conversation.channels.email.codeHelp]');
+  });
+
+  it('shows an error by its code only', () => {
+    expect(render({ error: 'NOT_FOUND' })).toContain('[conversation.channels.error.NOT_FOUND]');
+    expect(render({ error: 'weird' })).toContain('[conversation.channels.error.UNKNOWN]');
+  });
+});

@@ -26,6 +26,7 @@ import { ConversationTelegramTargets } from '../links/ConversationTelegramTarget
 import { CONVERSATION_CORE, CONVERSATION_LOG, CONVERSATION_OPTIONS } from '../ports';
 import { buildTelegramRig, openTelegramDatabase, realCore, seedBot, TELEGRAM_TEST_ENTITIES, type TelegramRig } from '../testing/telegramRig.testkit';
 import type { OpenDatabase } from '../testing/conversationHarness';
+import { hasSqliteDriver } from '../testing/sqliteDriver';
 import { TelegramFleet } from './TelegramFleet';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegramProviders';
 import { CONVERSATION_TELEGRAM_BOT_SOURCE, CONVERSATION_TELEGRAM_HTTP, type TelegramBotSource, type TelegramBotSpec } from './telegramOptions';
@@ -33,7 +34,7 @@ import { TELEGRAM_CHANNEL } from './telegramConstants';
 
 const OP = '424242';
 
-describe('conversationTelegramProviders', () => {
+(hasSqliteDriver ? describe : describe.skip)('conversationTelegramProviders', () => {
   let db: OpenDatabase;
   let rig: TelegramRig;
   let module: TestingModule | null = null;

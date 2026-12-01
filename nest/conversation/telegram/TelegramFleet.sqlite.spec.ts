@@ -8,5 +8,6 @@
  */
 
 import { describeTelegramFleet } from '../testing/fleet.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeTelegramFleet('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeTelegramFleet', () => describeTelegramFleet('SQLite', () => ({ type: 'sqlite' })));

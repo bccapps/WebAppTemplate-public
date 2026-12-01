@@ -8,5 +8,6 @@
  */
 
 import { describeMigration } from '../testing/migration.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeMigration('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeMigration', () => describeMigration('SQLite', () => ({ type: 'sqlite' })));

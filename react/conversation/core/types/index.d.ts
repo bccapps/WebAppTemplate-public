@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.5.0";
+export declare const SCHEMA_VERSION = "1.6.0";
 export type * from './ActionButton';
 export type * from './ActionStyle';
 export type * from './AddressContext';

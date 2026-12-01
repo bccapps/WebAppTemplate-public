@@ -8,5 +8,6 @@
  */
 
 import { describeMaintenance } from '../testing/maintenance.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeMaintenance('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeMaintenance', () => describeMaintenance('SQLite', () => ({ type: 'sqlite' })));

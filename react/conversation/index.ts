@@ -12,7 +12,7 @@
 export { ConversationCoreUnavailableError, conversationCoreLoader, createLazyLoader } from './loadConversationCore';
 export type { LazyLoader } from './loadConversationCore';
 export { createConversationPlugin, plugin } from './plugin';
-export type { ConversationPluginOptions } from './plugin';
+export type { ConversationPluginOptions, ConversationVisibility } from './plugin';
 
 // Questions (tickets routes): types, API, step-up flow, hooks, components.
 export * from './types/conversationTypes';
@@ -38,6 +38,12 @@ export { ConversationTelegramLinksView } from './components/ConversationTelegram
 export type { ConversationTelegramLinksViewProps, IssuedTelegramCode } from './components/ConversationTelegramLinksView';
 export { ConversationTelegramLinks } from './components/ConversationTelegramLinks';
 export type { ConversationTelegramLinksProps } from './components/ConversationTelegramLinks';
+// Lots C9.1, C9.2: a channel linked by code (Slack, e-mail replies): the generic card body.
+export { channelLabelKey, channelOf, linkMessageOf } from './pure/channelsView';
+export { ConversationChannelLinksView } from './components/ConversationChannelLinksView';
+export type { ConversationChannelLinksViewProps, IssuedChannelCode } from './components/ConversationChannelLinksView';
+export { ConversationChannelLinks } from './components/ConversationChannelLinks';
+export type { ConversationChannelLinksProps } from './components/ConversationChannelLinks';
 
 // Notifications (notify routes): preferences, Web Push, the in-app box, the service worker's handlers.
 export * from './notify';

@@ -34,12 +34,19 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Trace names written in the module's code: `trace('<name>'` and the names the mappers return (`check: '<name>'`). */
+/**
+ * `traceChannel` (`inbound/inboundConstants.ts`) builds `conversation.channel.<channel>.<kind>` at run time: the names its call sites can write (`refused`
+ * for any path, `inbound` for the two channels, `delivered` for Slack, the only channel `ConversationChannelDeliveries` sends on).
+ */
+const CHANNEL_TRACES = ['email.inbound', 'email.refused', 'slack.delivered', 'slack.inbound', 'slack.refused', 'unknown.refused'].map((name) => `conversation.channel.${name}`);
+
+/** Trace names written in the module's code: `trace('<name>'`, the names the mappers return (`check: '<name>'`) and those of `traceChannel(`. */
 function emitted(): Set<string> {
   const names = new Set<string>();
   for (const file of sources(root)) {
     const text = readFileSync(file, 'utf8');
     for (const match of text.matchAll(/(?:trace\(|check: )'(conversation\.[a-z.-]+)'/g)) names.add(match[1]);
+    if (/traceChannel\(this\.log, /.test(text)) CHANNEL_TRACES.forEach((name) => names.add(name));
   }
   return names;
 }

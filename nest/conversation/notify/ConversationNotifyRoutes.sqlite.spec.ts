@@ -8,5 +8,6 @@
  */
 
 import { describeNotifyRoutes } from './testing/notifyRoutes.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeNotifyRoutes('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeNotifyRoutes', () => describeNotifyRoutes('SQLite', () => ({ type: 'sqlite' })));

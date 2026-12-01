@@ -6865,6 +6865,10 @@
               "description": "Prefix the lines of humans too (a conversation of several people); absent = false.",
               "type": "boolean"
             },
+            "labelNamedHumans": {
+              "description": "Prefix only the humans that have a label (`labels` or a first name), and only when the window shows at least\ntwo distinct such speakers (single-speaker windows keep plain lines); absent = false. Ignored when\n`labelHumans` is true (that one prefixes every human). Since contract 1.6.0.",
+              "type": "boolean"
+            },
             "labels": {
               "additionalProperties": {
                 "type": "string"
@@ -7312,10 +7316,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.5.0",
+  "$id": "urn:vx-conversation-core:contract:1.6.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.5.0"
+  "x-schemaVersion": "1.6.0"
 }

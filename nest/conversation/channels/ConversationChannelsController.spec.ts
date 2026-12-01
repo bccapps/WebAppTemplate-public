@@ -19,10 +19,13 @@ import { ConvLinkCodeEntity } from '../entities/ConvLinkCodeEntity';
 import { ConversationLinkService } from '../links/ConversationLinkService';
 import { buildTelegramRig, openTelegramDatabase, seedBot, type TelegramRig } from '../testing/telegramRig.testkit';
 import type { OpenDatabase } from '../testing/conversationHarness';
+import { hasSqliteDriver } from '../testing/sqliteDriver';
 import { ChannelProviders } from './ChannelProviders';
 import { ConversationChannelErrorInterceptor } from './channelErrors';
 import { ConversationChannelsController } from './ConversationChannelsController';
 import { TelegramChannelProvider } from './TelegramChannelProvider';
+import { SlackChannelProvider } from '../inbound/InboundChannelProviders';
+import type { InboundInstances } from '../inbound/InboundInstances';
 import { ConversationHumanSessionInterceptor } from '../tickets/humanSession';
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from '../tickets/ticketPorts';
 
@@ -48,7 +51,7 @@ class TestFilter implements ExceptionFilter {
   }
 }
 
-describe('channel routes over HTTP', () => {
+(hasSqliteDriver ? describe : describe.skip)('channel routes over HTTP', () => {
   let db: OpenDatabase;
   let rig: TelegramRig;
   let app: INestApplication;
@@ -59,6 +62,9 @@ describe('channel routes over HTTP', () => {
     channels = new ChannelProviders();
     const telegram = new TelegramChannelProvider(rig.fleet, rig.links);
     channels.register(telegram);
+    // Lot C9.2: a webhook channel linked by code (one running workspace of the operator's).
+    const workspaces = { list: (channel: string) => (channel === 'slack' ? [{ channel: 'slack', instance: 'T0WORK', connector: {}, label: 'Work', address: null }] : []) } as unknown as InboundInstances;
+    channels.register(new SlackChannelProvider(workspaces, overrides.links ?? rig.links));
     links = overrides.links ?? rig.links;
     const module = await Test.createTestingModule({
       controllers: [ConversationChannelsController],
@@ -124,6 +130,7 @@ describe('channel routes over HTTP', () => {
     expect(mine.status).toBe(200);
     expect(mine.body).toEqual([
       { channel: 'telegram', available: true, bots: [{ instance: OP, scope: 'operator', username: 'operator_bot' }, { instance: P7, scope: 'personal', username: `bot_${P7}` }], links: [expect.objectContaining({ instance: OP, label: '@alice' })] },
+      { channel: 'slack', available: true, bots: [{ instance: 'T0WORK', scope: 'operator', username: 'Work' }], links: [] },
     ]);
     const text = JSON.stringify(mine.body);
     for (const leak of ['1001', '2002', 'r1:', P8, 'userId', 'address', 'senderRef']) expect(text).not.toContain(leak);
@@ -182,6 +189,39 @@ describe('channel routes over HTTP', () => {
     expect(done.status).toBe(200);
     expect((done.body as { links: unknown[] }).links).toEqual([]);
     expect(await rig.links.linksOf(7, 'telegram')).toHaveLength(0);
+  });
+
+  it('lots C9.1, C9.2: a code for a channel linked by code, by name; an unknown channel, a channel without codes, another workspace are the same 404', async () => {
+    await boot();
+    const listed = (await as(ME, 'get', BASE)).body as Array<{ channel: string; bots: unknown[] }>;
+    expect(listed.map((entry) => entry.channel)).toEqual(['telegram', 'slack']);
+    expect(listed[1].bots).toEqual([{ instance: 'T0WORK', scope: 'operator', username: 'Work' }]);
+    const issued = await as(ME, 'post', `${BASE}/slack/link-code`).send({});
+    expect(issued.status).toBe(201);
+    expect(issued.body).toMatchObject({ instance: 'T0WORK', username: 'Work' });
+    const unknownChannel = await as(ME, 'post', `${BASE}/discord/link-code`).send({});
+    const otherWorkspace = await as(ME, 'post', `${BASE}/slack/link-code`).send({ instance: 'T0OTHER' });
+    const malformedChannel = await as(ME, 'post', `${BASE}/SLACK!/link-code`).send({});
+    expect([unknownChannel.status, otherWorkspace.status, malformedChannel.status]).toEqual([404, 404, 404]);
+    expect(unknownChannel.body).toEqual(otherWorkspace.body);
+    const bad = await as(ME, 'post', `${BASE}/slack/link-code`).send({ instance: 'x; DROP' });
+    expect(bad.status).toBe(400);
+  });
+
+  it('lots C9.1, C9.2: unlinks MY link of that channel only; a link of another channel named under this one is the same 404', async () => {
+    await boot();
+    const telegramLink = await link(7, OP, 1001);
+    const { code } = await rig.links.issueCode(7, 'slack', 'T0WORK', rig.clock.now);
+    await rig.links.redeem({ channel: 'slack', instance: 'T0WORK', code, senderRef: rig.keys.refHasher().ref('slack', 'usr:T0WORK:U1'), address: 'D1' }, rig.clock.now);
+    const [slackLink] = await rig.links.linksOf(7, 'slack');
+    const crossed = await as(ME, 'delete', `${BASE}/slack/links/${telegramLink}`);
+    const theirs = await as(OTHER, 'delete', `${BASE}/slack/links/${slackLink.id}`);
+    expect([crossed.status, theirs.status]).toEqual([404, 404]);
+    expect(await rig.links.linksOf(7)).toHaveLength(2);
+    const done = await as(ME, 'delete', `${BASE}/slack/links/${slackLink.id}`);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ channel: 'slack', links: [] });
+    expect((await rig.links.linksOf(7)).map((row) => row.channel)).toEqual(['telegram']);
   });
 
   it('turns an unexpected failure into a bare 500 INTERNAL: no SQL, no parameter, no chat id reaches the client', async () => {

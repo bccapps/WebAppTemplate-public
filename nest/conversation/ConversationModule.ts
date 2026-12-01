@@ -41,6 +41,7 @@ import { ConversationApiHandlers } from './api/ConversationApiHandlers';
 import { ConversationQuestionNotices } from './api/ConversationQuestionNotices';
 import { CONVERSATION_NOTIFY_EXPORTS, conversationNotifyControllers, conversationNotifyProviders } from './notify/notifyProviders';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegram/telegramProviders';
+import { CONVERSATION_INBOUND_EXPORTS, conversationInboundControllers, conversationInboundProviders } from './inbound/inboundProviders';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
 import { ConversationTicketService } from './tickets/ConversationTicketService';
 import { ConversationTicketsController } from './tickets/ConversationTicketsController';
@@ -130,6 +131,7 @@ function routeControllers(options: ConversationModuleOptions): Type<unknown>[] {
     ...(options.routes?.tickets ? [ConversationTicketsController] : []),
     ...(options.routes?.channels ? [ConversationChannelsController] : []),
     ...conversationNotifyControllers(options),
+    ...conversationInboundControllers(options),
     ...(resolveAdminRoutes(options.routes?.admin) === null ? [] : [ConversationAdminController]),
   ];
 }
@@ -162,6 +164,8 @@ export function conversationProviders(options: ConversationModuleOptions): Provi
     ...conversationTelegramProviders(options.telegram),
     // The notifier, the in-app box, the preferences, the Web Push subscriptions and the connectors of its own registry: always registered (their routes are the opt-in `routes.notify`).
     ...conversationNotifyProviders(options.notify),
+    // The webhook channels (lots C9.1, C9.2): instances, router, webhook entry, deliveries to a person; always registered (the public route is the opt-in `inbound`).
+    ...conversationInboundProviders(options.inbound, options.notify),
   ];
 }
 
@@ -229,6 +233,7 @@ export class ConversationModule {
         ConversationApiHandlers,
         ...CONVERSATION_TELEGRAM_EXPORTS,
         ...CONVERSATION_NOTIFY_EXPORTS,
+        ...CONVERSATION_INBOUND_EXPORTS,
         ...(options.routes?.tickets ? [ConversationAnswerProofs] : []),
         ...(options.ticketStore ? [options.ticketStore] : []),
       ],

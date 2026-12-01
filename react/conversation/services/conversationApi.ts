@@ -61,4 +61,8 @@ export const conversationApi = {
   telegramLinkCode: (instance?: string): Promise<ConversationLinkCodeDto> => promiseOf(httpService.post(channels('/telegram/link-code'), instance ? { instance } : {})),
   /** `DELETE /conversation/me/channels/telegram/links/:linkId`: unlinks one of the person's accounts (a stranger's or an unknown link: `NOT_FOUND`). */
   unlinkTelegram: (linkId: string): Promise<ConversationChannelDto> => promiseOf(httpService.delete(channels(`/telegram/links/${encodeURIComponent(linkId)}`))),
+  /** Lots C9.1, C9.2 — `POST /conversation/me/channels/:channel/link-code`: a one-time code for a channel linked by code (`slack`, `email`), shown once. */
+  channelLinkCode: (channel: string, instance?: string): Promise<ConversationLinkCodeDto> => promiseOf(httpService.post(channels(`/${encodeURIComponent(channel)}/link-code`), instance ? { instance } : {})),
+  /** Lots C9.1, C9.2 — `DELETE /conversation/me/channels/:channel/links/:linkId`: unlinks one of the person's accounts of that channel. */
+  unlinkChannel: (channel: string, linkId: string): Promise<ConversationChannelDto> => promiseOf(httpService.delete(channels(`/${encodeURIComponent(channel)}/links/${encodeURIComponent(linkId)}`))),
 };

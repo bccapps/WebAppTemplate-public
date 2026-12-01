@@ -30,8 +30,14 @@ function isAutomatic(mail, sender) {
         return true;
     return /^(?:mailer-daemon|postmaster)@/.test(sender.normalized);
 }
-function senderRefused(mail, requireAuth) {
-    const dmarc = mail.authentication?.dmarc;
+/**
+ * Refused: no `dmarc: pass` (when required) or an explicit `fail`; or a verdict the relay says it judged on ANOTHER domain
+ * than the mailbox read here (`dmarcDomain`, optional echo of the `header.from` it evaluated, compared case-insensitively).
+ */
+function senderRefused(mail, sender, requireAuth) {
+    const { dmarc, dmarcDomain } = mail.authentication ?? {};
+    if (dmarcDomain !== undefined && dmarcDomain.toLowerCase() !== (0, ids_js_1.mailboxDomain)(sender))
+        return true;
     return requireAuth ? dmarc !== 'pass' : dmarc === 'fail';
 }
 /** The Message-ID of an e-mail of ours this one answers: `In-Reply-To` first, then `References` from the last. */
@@ -89,7 +95,7 @@ function parseMail(mail, settings, context) {
         return [ignored('BAD_SENDER', ref)];
     if (isAutomatic(mail, sender))
         return [ignored('AUTO_REPLY', ref)];
-    if (senderRefused(mail, settings.requireSenderAuth))
+    if (senderRefused(mail, sender, settings.requireSenderAuth))
         return [ignored('SENDER_AUTH_FAILED', ref)];
     const envelope = { t: context.t, channel: settings.channel, surface: settings.profile, trust: 'untrusted', sender: { ref: context.refOf(sender.normalized), assurance: 'none' } };
     const own = threadHint(mail, settings.messageIdDomain);

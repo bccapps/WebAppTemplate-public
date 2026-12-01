@@ -58,6 +58,7 @@ export type { PressBindingRule } from './host/pressBindings';
 export { ConversationHost, ConversationStore, TickScheduler } from './core/kits/nest';
 export * from './telegram';
 export * from './notify';
+export * from './inbound';
 export * from './api';
 export { CONVERSATION_ADMIN_ROUTES, ConversationAdminController, resolveAdminRoutes } from './admin/ConversationAdminController';
 export type { ConversationAdminRoutesOptions, ResolvedAdminRoutes } from './admin/ConversationAdminController';

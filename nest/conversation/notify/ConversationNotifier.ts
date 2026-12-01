@@ -22,6 +22,7 @@ import {
   type ConversationLog,
   type ResolvedDelivery,
 } from '../ports';
+import { isOpaqueSubject } from '../links/ConversationMessageRefs';
 import { ConversationNoticeInbox } from './ConversationNoticeInbox';
 import { ConversationNotifyError } from './notifyErrors';
 import { ConversationNotifyPrefs } from './ConversationNotifyPrefs';
@@ -47,6 +48,12 @@ export interface NotifyCallOptions {
    * The module's default question entry passes its words this way (lot CX0).
    */
   translations?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  /**
+   * Lot C9.1: the app's conversation this notice is about (`msg:<id>`, an OPAQUE id, and an opaque `subject`: a message id). The mail sent for it is then
+   * remembered under that conversation for its recipient (`conv_message_ref`, after `sent` only): a REPLY by e-mail finds the conversation again
+   * (`InboundUpdateRouter.replyTargetOf`). Only the channels with reply references (e-mail) use it.
+   */
+  replyTo?: { conversationId: string; subject?: string };
 }
 
 /** What happened on one external channel. `reason` is a code (the planner's or the connector's): never an address, a key or a message. */
@@ -58,8 +65,12 @@ export interface ExternalOutcome {
 
 export interface NotifyRecipientResult {
   userId: number;
-  /** `stored`: a new box entry; `duplicate`: the person already had one for this `dedupKey`; `skipped`: an inactive account (nothing written). */
-  inbox: 'stored' | 'duplicate' | 'skipped';
+  /**
+   * `stored`: a new box entry; `duplicate`: the person already had one for this `dedupKey`; `skipped`: an inactive account (nothing written);
+   * `failed`: an error (directory, box, a channel's bookkeeping) stopped this person's notice, traced as a violation (`conversation.notify.plan`,
+   * `NOTIFY_FAILED`): never an inactive account, the caller counts it. `noticeId` is then set when the box entry was written before the error.
+   */
+  inbox: 'stored' | 'duplicate' | 'skipped' | 'failed';
   noticeId: string | null;
   external: ExternalOutcome[];
 }
@@ -80,6 +91,8 @@ interface Attempt {
   noticeId: string;
   subscriptionId?: string;
   secret?: { ref: string; ownerUserId: number | null };
+  /** E-mail only: the app's conversation the sent mail is remembered under (`NotifyCallOptions.replyTo`). */
+  replyTo?: NotifyCallOptions['replyTo'];
 }
 
 /**
@@ -89,6 +102,11 @@ interface Attempt {
  */
 export function deliveryKeyOf(source: string): string {
   return `n:${createHash('sha256').update(source).digest('hex').slice(0, 32)}`;
+}
+
+/** A reply conversation an app may name: an opaque id (`msg:<uuid>`) and an opaque subject, never free text (they are stored). */
+function isReplyConversation(value: { conversationId: string; subject?: string }): boolean {
+  return /^[A-Za-z0-9._:~-]{1,128}$/.test(value.conversationId) && (value.subject === undefined || isOpaqueSubject(value.subject));
 }
 
 const validUser = (userId: unknown): userId is number => typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0;
@@ -146,19 +164,21 @@ export class ConversationNotifier {
   }
 
   private async notifyOne(userId: number, notice: Notice, now: number, options: NotifyCallOptions): Promise<NotifyRecipientResult> {
+    let noticeId: string | null = null;
     try {
       if (!(await this.directory.isActive(userId))) {
         this.log.trace('conversation.notify.refused', 'info', { reason: 'INACTIVE_RECIPIENT' });
         return { userId, inbox: 'skipped', noticeId: null, external: [] };
       }
       const stored = await this.inbox.store(userId, notice, now);
+      noticeId = stored.id;
       const external = await this.deliverExternal(userId, notice, stored.id, now, options);
       const sent = external.filter((outcome) => outcome.status === 'sent').length;
       this.log.trace('conversation.notify.plan', 'ok', { noticeId: stored.id, category: notice.category, priority: notice.priority ?? 'normal', inbox: stored.stored ? 'stored' : 'duplicate', sent, skipped: external.length - sent });
       return { userId, inbox: stored.stored ? 'stored' : 'duplicate', noticeId: stored.id, external };
     } catch {
-      this.log.trace('conversation.notify.plan', 'violation', { reason: 'NOTIFY_FAILED', category: notice.category });
-      return { userId, inbox: 'skipped', noticeId: null, external: [] };
+      this.log.trace('conversation.notify.plan', 'violation', { reason: 'NOTIFY_FAILED', category: notice.category, ...(noticeId === null ? {} : { noticeId }) });
+      return { userId, inbox: 'failed', noticeId, external: [] };
     }
   }
 
@@ -173,7 +193,7 @@ export class ConversationNotifier {
         this.traceDelivery(noticeId, notice, { kind: entry.kind, status: 'skipped', reason: entry.code });
         continue;
       }
-      outcomes.push(...(await this.deliverKind(entry.kind, notice, { noticeId, userId, now, extra: options.translations?.[gathered.lang.slice(0, 2)] }, gathered)));
+      outcomes.push(...(await this.deliverKind(entry.kind, notice, { noticeId, userId, now, extra: options.translations?.[gathered.lang.slice(0, 2)], replyTo: options.replyTo }, gathered)));
     }
     return outcomes;
   }
@@ -209,20 +229,20 @@ export class ConversationNotifier {
     return { ...state, prefs, lang: langOf(locale), admin };
   }
 
-  private async deliverKind(kind: string, notice: Notice, call: { noticeId: string; userId: number; now: number; extra?: Readonly<Record<string, string>> }, gathered: Gathered): Promise<ExternalOutcome[]> {
+  private async deliverKind(kind: string, notice: Notice, call: { noticeId: string; userId: number; now: number; extra?: Readonly<Record<string, string>>; replyTo?: NotifyCallOptions['replyTo'] }, gathered: Gathered): Promise<ExternalOutcome[]> {
     const { noticeId, userId, now } = call;
     const base = deliveryKeyOf(notice.dedupKey ?? noticeId);
     const recipient = this.runtime.participants.idOf(userId);
     const plan = this.projected(kind as NotifyChannel, notice, gathered.lang, call.extra);
     if (plan === null) return [this.failed(kind, noticeId, notice, 'RENDER_FAILED')];
-    const common = { userId, noticeId, recipient };
+    const common = { userId, noticeId, recipient, ...(kind === 'email' && call.replyTo !== undefined ? { replyTo: call.replyTo } : {}) };
     const attempts = this.attemptsOf(kind as NotifyChannel, base, common, gathered);
     const outcomes: ExternalOutcome[] = [];
     for (const attempt of attempts) outcomes.push(await this.deliverOne(attempt, plan, notice, now));
     return outcomes.length > 0 ? outcomes : [this.failed(kind, noticeId, notice, 'NO_TARGET')];
   }
 
-  private attemptsOf(kind: NotifyChannel, base: string, common: { userId: number; noticeId: string; recipient: string }, gathered: Gathered): Attempt[] {
+  private attemptsOf(kind: NotifyChannel, base: string, common: { userId: number; noticeId: string; recipient: string; replyTo?: NotifyCallOptions['replyTo'] }, gathered: Gathered): Attempt[] {
     if (kind === 'webpush') return gathered.subscriptions.map((sub) => ({ ...common, kind, instance: NOTIFY_WEBPUSH_INSTANCE, address: sub.address, key: `${base}:s:${sub.id}`, subscriptionId: sub.id }));
     if (kind === 'email' && gathered.email !== null) return [{ ...common, kind, instance: this.options.email?.instance ?? NOTIFY_EMAIL_INSTANCE, address: gathered.email, key: base }];
     if (kind === 'webhook' && gathered.webhook !== null) {
@@ -243,8 +263,18 @@ export class ConversationNotifier {
   }
 
   private async deliverOne(attempt: Attempt, plan: RenderPlan, notice: Notice, now: number): Promise<ExternalOutcome> {
-    const conversationId = `n.${attempt.noticeId}`;
-    const delivery: ResolvedDelivery = { target: { address: attempt.address }, conversationId, cards: { conversationId }, buttonsExpireAt: now + HOUR_MS, instance: attempt.instance, userId: attempt.userId, account: attempt.recipient };
+    const replyTo = attempt.replyTo !== undefined && isReplyConversation(attempt.replyTo) ? attempt.replyTo : undefined;
+    const conversationId = replyTo?.conversationId ?? `n.${attempt.noticeId}`;
+    const delivery: ResolvedDelivery = {
+      target: { address: attempt.address },
+      conversationId,
+      cards: { conversationId },
+      buttonsExpireAt: now + HOUR_MS,
+      instance: attempt.instance,
+      userId: attempt.userId,
+      account: attempt.recipient,
+      ...(replyTo === undefined ? {} : { replyRefs: replyTo.subject === undefined ? {} : { subject: replyTo.subject } }),
+    };
     const request: DeliverRequest = { requestId: ++this.requestId, channel: attempt.kind, recipient: attempt.recipient, key: attempt.key, edit: false, plan };
     const context = { channel: attempt.kind, recipient: attempt.recipient, key: attempt.key, delivery, ...(attempt.secret === undefined ? {} : { secret: attempt.secret }) };
     const result = await withNotifyDelivery(context, () => this.connectors.registry.deliver(request));

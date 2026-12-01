@@ -16,12 +16,17 @@ export interface ConversationChannelLinkDto {
   createdAt: number;
 }
 
-/** A bot the caller may link through: the operator's, or her own. Another user's bot is never listed. */
+/**
+ * A bot the caller may link through: the operator's, or her own. Another user's bot is never listed. For a webhook channel (lots C9.1, C9.2) an instance of
+ * the operator's: a Slack workspace (`username` = its public name), an inbound mailbox (`address` = where to write).
+ */
 export interface ConversationChannelBotDto {
   instance: string;
   scope: 'operator' | 'personal';
-  /** The bot's `@username`, when known: the front builds `https://t.me/<username>?start=<code>`. */
+  /** The bot's `@username`, when known: the front builds `https://t.me/<username>?start=<code>`. A Slack workspace's name. */
   username: string | null;
+  /** The public address to write to (an inbound mailbox, lot C9.1); absent or null for the other channels. */
+  address?: string | null;
 }
 
 /** A channel as the caller sees it. */
@@ -40,4 +45,6 @@ export interface ConversationLinkCodeDto {
   expiresAt: number;
   instance: string;
   username: string | null;
+  /** The public address to send the code to (an inbound mailbox, lot C9.1); absent for the other channels. */
+  address?: string | null;
 }

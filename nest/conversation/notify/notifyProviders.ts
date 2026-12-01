@@ -34,6 +34,7 @@ import { NotifySecretReader } from './NotifySecretReader';
 import { NotifyTargetResolver } from './notifyContext';
 import { CONVERSATION_NOTIFY_EMAIL_SENDER, CONVERSATION_NOTIFY_OPTIONS, CONVERSATION_VAPID_KEYS, StaticVapidKeys, resolveNotifyOptions, type ConversationNotifyOptions } from './notifyOptions';
 import { corePlanner } from './notifyPlanner';
+import { ConversationMessageRefs } from '../links/ConversationMessageRefs';
 import { NOTIFY_DELIVERY_HOST, NOTIFY_PLANNER } from './notifyTokens';
 import type { Repository } from 'typeorm';
 
@@ -66,9 +67,10 @@ export function conversationNotifyProviders(options: ConversationNotifyOptions =
     NotifyTargetResolver,
     {
       provide: NOTIFY_DELIVERY_HOST,
-      useFactory: (deliveries: Repository<ConvDeliveryEntity>, handles: Repository<ConvCardHandleEntity>, keys: ConversationKeyService, bindings: PressBindings, config: ConversationConfig, log: ConversationLog, resolver: NotifyTargetResolver) =>
-        new ConversationDeliveryHost(deliveries, handles, keys, bindings, config, log, resolver, null),
-      inject: [getRepositoryToken(ConvDeliveryEntity), getRepositoryToken(ConvCardHandleEntity), ConversationKeyService, PressBindings, ConversationConfig, CONVERSATION_LOG, NotifyTargetResolver],
+      // Lot C9.1: the sent references too (a reply by e-mail to a notice that names a conversation finds it again: `NotifyCallOptions.replyTo`).
+      useFactory: (deliveries: Repository<ConvDeliveryEntity>, handles: Repository<ConvCardHandleEntity>, keys: ConversationKeyService, bindings: PressBindings, config: ConversationConfig, log: ConversationLog, resolver: NotifyTargetResolver, refs: ConversationMessageRefs | undefined) =>
+        new ConversationDeliveryHost(deliveries, handles, keys, bindings, config, log, resolver, refs ?? null),
+      inject: [getRepositoryToken(ConvDeliveryEntity), getRepositoryToken(ConvCardHandleEntity), ConversationKeyService, PressBindings, ConversationConfig, CONVERSATION_LOG, NotifyTargetResolver, { token: ConversationMessageRefs, optional: true }],
     },
     NotifyKeys,
     NotifySecretReader,

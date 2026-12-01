@@ -693,7 +693,7 @@
       "id": "conversation.notify.delivery",
       "module": "conversation",
       "title": "Une notice écrit la boîte et part sur les canaux prêts, une seule fois par canal et clé",
-      "description": "ConversationNotifier : une trace plan par destinataire (boîte stored/duplicate, comptes envoyés/écartés), une trace delivery par canal (status sent, skipped, failed, duplicate ; reason = code du plan ou du connecteur : QUIET_HOURS, CAPPED, DISABLED, SUBSCRIPTION_GONE…), refused pour une notice invalide, un destinataire inactif ou trop de destinataires. Identifiants de corrélation (noticeId) et codes seulement : jamais une adresse, un point d'accès, une clé ni les mots de la notice.",
+      "description": "ConversationNotifier : une trace plan par destinataire (boîte stored/duplicate, comptes envoyés/écartés), une trace delivery par canal (status sent, skipped, failed, duplicate ; reason = code du plan ou du connecteur : QUIET_HOURS, CAPPED, DISABLED, SUBSCRIPTION_GONE…), refused pour une notice invalide, un destinataire inactif ou trop de destinataires. Une erreur pour un destinataire (annuaire, boîte, suivi d'un canal) : plan en violation NOTIFY_FAILED (noticeId si l'entrée de boîte était déjà écrite) et un résultat inbox failed (ConversationApi : outcome failed), jamais pris pour un destinataire inactif. Identifiants de corrélation (noticeId) et codes seulement : jamais une adresse, un point d'accès, une clé ni les mots de la notice.",
       "scenario": "Une règle de l'application produit une notice pour une personne ; elle est rejouée avec la même dedupKey ; un destinataire est inactif ; un canal échoue.",
       "expect": {
         "traces": [
@@ -1157,6 +1157,157 @@
         "route": [
           "admin"
         ]
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.channel.email.refused",
+      "module": "conversation",
+      "title": "Un appel du webhook e-mail n'est lu qu'après la vérification de sa signature",
+      "description": "InboundWebhooks.receive (lots C9.1, C9.2, RB3 a) : rien n'a été lu avant nous (corps déjà analysé par un parseur = violation READ_BEFORE_VERIFIED, refus), canal, route et instance connus, puis le connecteur vérifie la signature sur les OCTETS BRUTS en temps constant, puis la fraîcheur, et seulement alors le corps est décodé et analysé (ingestWebhook / ingestSlackWebhook du cadre ; la route est celle de l'hôte, jamais un en-tête). Tout refus reçoit la même réponse (401 REFUSED) ; trace info avec le code (BAD_SIGNATURE, MISSING_SIGNATURE, STALE_TIMESTAMP, UNKNOWN_INSTANCE, UNKNOWN_ROUTE, NO_RAW_BODY, NOT_JSON, TOO_LARGE, BUSY, INSTANCE_<code> pour une instance que le port de secrets refuse). Jamais un en-tête, une signature, un corps ni une adresse.",
+      "scenario": "Un relais ou e-mail appelle le webhook ; un inconnu appelle avec une mauvaise signature, un vieil horodatage ou une instance inconnue ; l'administrateur change un secret.",
+      "expect": {
+        "traces": [
+          "conversation.channel.email.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.email.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.email.inbound",
+      "module": "conversation",
+      "title": "Une mise à jour e-mail vérifiée est remise aux gestionnaires, l'expéditeur identifié par l'hôte seulement",
+      "description": "InboundUpdateRouter (lots C9.1, C9.2) : après la réponse au webhook, les mises à jour d'une instance sont remises dans l'ordre ; le gestionnaire de liaison du module d'abord (un message qui EST un code : link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT) ; une remise qui lève malgré tout est la violation DISPATCH_FAILED et n'arrête pas la file de l'instance. L'identité d'un expéditeur est une liaison par code de CETTE instance, ou (e-mail, réponse seulement) l'adresse vérifiée de la personne à qui le message répondu a été envoyé ; jamais un identifiant déclaré (DP-1). info : IGNORED_<code du connecteur> (DMARC absent, courrier automatique, hors messagerie directe…), UNHANDLED, PRESS_<refus> ; ok : PRESS. Jamais un texte, une adresse ni un compte.",
+      "scenario": "Une personne répond par e-mail à un message du hub, envoie un code de liaison, ou un message que le hub ne prend pas.",
+      "expect": {
+        "traces": [
+          "conversation.channel.email.inbound"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string",
+        "kind": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.email.inbound:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.slack.refused",
+      "module": "conversation",
+      "title": "Un appel du webhook Slack n'est lu qu'après la vérification de sa signature",
+      "description": "InboundWebhooks.receive (lots C9.1, C9.2, RB3 a) : rien n'a été lu avant nous (corps déjà analysé par un parseur = violation READ_BEFORE_VERIFIED, refus), canal, route et instance connus, puis le connecteur vérifie la signature sur les OCTETS BRUTS en temps constant, puis la fraîcheur, et seulement alors le corps est décodé et analysé (ingestWebhook / ingestSlackWebhook du cadre ; la route est celle de l'hôte, jamais un en-tête). Tout refus reçoit la même réponse (401 REFUSED) ; trace info avec le code (BAD_SIGNATURE, MISSING_SIGNATURE, STALE_TIMESTAMP, UNKNOWN_INSTANCE, UNKNOWN_ROUTE, NO_RAW_BODY, NOT_JSON, TOO_LARGE, BUSY, INSTANCE_<code> pour une instance que le port de secrets refuse). Jamais un en-tête, une signature, un corps ni une adresse.",
+      "scenario": "Un relais ou Slack appelle le webhook ; un inconnu appelle avec une mauvaise signature, un vieil horodatage ou une instance inconnue ; l'administrateur change un secret.",
+      "expect": {
+        "traces": [
+          "conversation.channel.slack.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.slack.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.slack.inbound",
+      "module": "conversation",
+      "title": "Une mise à jour Slack vérifiée est remise aux gestionnaires, l'expéditeur identifié par l'hôte seulement",
+      "description": "InboundUpdateRouter (lots C9.1, C9.2) : après la réponse au webhook, les mises à jour d'une instance sont remises dans l'ordre ; le gestionnaire de liaison du module d'abord (un message qui EST un code : link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT) ; une remise qui lève malgré tout est la violation DISPATCH_FAILED et n'arrête pas la file de l'instance. L'identité d'un expéditeur est une liaison par code de CETTE instance, ou (e-mail, réponse seulement) l'adresse vérifiée de la personne à qui le message répondu a été envoyé ; jamais un identifiant déclaré (DP-1). info : IGNORED_<code du connecteur> (DMARC absent, courrier automatique, hors messagerie directe…), UNHANDLED, PRESS_<refus> ; ok : PRESS. Jamais un texte, une adresse ni un compte.",
+      "scenario": "Une personne répond par Slack à un message du hub, envoie un code de liaison, ou un message que le hub ne prend pas.",
+      "expect": {
+        "traces": [
+          "conversation.channel.slack.inbound"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string",
+        "kind": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.slack.inbound:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.slack.delivered",
+      "module": "conversation",
+      "title": "Une livraison à une personne sur Slack part vers SA liaison, réservée une fois",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.2) : l'adresse est la liaison par code de la personne sur un espace de travail en marche (jamais une adresse donnée par l'application ou par une mise à jour), la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (réponses dans le fil). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CHANNEL_NOT_FOUND…).",
+      "scenario": "Une notification d'une personne liée à Slack part (règle qui nomme Slack).",
+      "expect": {
+        "traces": [
+          "conversation.channel.slack.delivered"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "status": "string",
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.channel.unknown.refused",
+      "module": "conversation",
+      "title": "Un appel de webhook d'un canal inconnu est refusé sans rien lire",
+      "description": "InboundWebhooks.receive (lots C9.1, C9.2) : un canal que le module ne connaît pas reçoit le même refus (401 REFUSED) ; violation READ_BEFORE_VERIFIED si un parseur a lu le corps avant nous.",
+      "scenario": "Un inconnu appelle /api/v1/conversation/raw-webhooks/<n'importe quoi>.",
+      "expect": {
+        "traces": [
+          "conversation.channel.unknown.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.unknown.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.instances",
+      "module": "conversation",
+      "title": "La liste des instances de webhook de l'application se lit",
+      "description": "InboundInstances.sync (lots C9.1, C9.2) : au démarrage, toutes les 30 s et à chaque changement de réglage ; une liste qui échoue ne change rien (info LIST_FAILED).",
+      "scenario": "L'application démarre ; un administrateur change un canal entrant.",
+      "expect": {
+        "traces": [
+          "conversation.channel.instances"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "low",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string"
       },
       "mustNotHappen": []
     }

@@ -132,11 +132,14 @@ describe('gate codes and reports', () => {
     for (const error of [new Error('SELECT * FROM users'), { code: 'has spaces' }, { code: 42 }, null]) expect(refusalCodeOf(error)).toBe('ANSWER_REFUSED');
   });
 
-  it('a notice report says delivered (one external sent), in-app only, or inactive', () => {
+  it('a notice report says delivered (one external sent), in-app only, inactive, or failed', () => {
     const base = { userId: 1, noticeId: 'n', inbox: 'stored' as const };
     expect(reportOf({ ...base, external: [{ kind: 'webpush', status: 'sent' }] }).outcome).toBe('delivered');
     expect(reportOf({ ...base, external: [{ kind: 'webpush', status: 'skipped', reason: 'QUIET_HOURS' }] }).outcome).toBe('inapp_only');
     expect(reportOf({ ...base, inbox: 'skipped', noticeId: null, external: [] }).outcome).toBe('inactive');
+    // A failure is never taken for an inactive account, nor for a delivery, even with the box entry written before the error.
+    expect(reportOf({ ...base, inbox: 'failed', noticeId: null, external: [] }).outcome).toBe('failed');
+    expect(reportOf({ ...base, inbox: 'failed', external: [{ kind: 'webpush', status: 'sent' }] }).outcome).toBe('failed');
   });
 });
 

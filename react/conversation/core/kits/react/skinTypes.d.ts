@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ButtonHTMLAttributes, ReactElement } from 'react';
+import type { ButtonHTMLAttributes, ReactElement, ReactNode } from 'react';
 import type { SkinId } from './types.js';
 export type ButtonKind = 'primary' | 'danger' | 'neutral' | 'chip' | 'plain';
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'className' | 'type'> {
@@ -26,9 +26,11 @@ export interface Primitives {
     Dots(props: {
         label: string;
     }): ReactElement;
+    /** `decorate`, when the app gave a text decorator, turns a run of the line into nodes with the same characters (a skin that ignores it is still correct). */
     Line(props: {
         text: string;
         typed: boolean;
+        decorate?: (run: string) => ReactNode;
     }): ReactElement;
 }
 /** A skin: the profile projected, the primitives, and (in `tokens.css`, keyed by `data-skin`) the token table. */

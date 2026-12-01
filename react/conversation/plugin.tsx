@@ -10,19 +10,22 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AppPlugin, AppPluginFactory, HeaderActionsProps } from '../common/plugins/AppPlugin';
-import { RequireAuth } from '../common/plugins/guards';
+import { RequireAdmin, RequireAuth } from '../common/plugins/guards';
 import { ConversationHost } from './host/components/ConversationHost';
 import { ConversationInboxBadge } from './host/components/ConversationInboxBadge';
 import { conversationPluginState } from './pluginState';
+
+/** Who sees a part of the plugin: nobody (`false`), every signed-in person (`true`), or the administrators only (`'admins'`, `interaction`'s default). */
+export type ConversationVisibility = boolean | 'admins';
 
 /** Options of the front plugin (`config/pluginOptions.ts` of the app, key `conversation`); every part is OFF by default. */
 export interface ConversationPluginOptions {
   /** Mounts `<ConversationHost />` (toasts / native notifications / question modal); needs the back's `routes.notify` and `routes.tickets`. */
   host?: boolean;
-  /** The inbox badge in the header (a signed-in person), leading to `path`. */
-  headerBadge?: boolean;
-  /** The person's page at `path` (questions, box, Web Push, preferences). */
-  routes?: boolean;
+  /** The inbox badge in the header, leading to `path`: `true` = a signed-in person, `'admins'` = administrators only. */
+  headerBadge?: ConversationVisibility;
+  /** The person's page at `path` (questions, box, Web Push, preferences): `true` = a signed-in person, `'admins'` = administrators only (route guard). */
+  routes?: ConversationVisibility;
   /** Path of the person's page; default `/conversation`. */
   path?: string;
   /** The « Channels » tab of the admin page (needs the back's `routes.admin`). */
@@ -32,6 +35,12 @@ export interface ConversationPluginOptions {
 function booleanOption(name: string, value: unknown): boolean {
   if (value === undefined) return false;
   if (typeof value !== 'boolean') throw new Error(`Plugin "conversation": ${name} must be a boolean (got "${String(value)}")`);
+  return value;
+}
+
+function visibilityOption(name: string, value: unknown): ConversationVisibility {
+  if (value === undefined) return false;
+  if (typeof value !== 'boolean' && value !== 'admins') throw new Error(`Plugin "conversation": ${name} must be a boolean or "admins" (got "${String(value)}")`);
   return value;
 }
 
@@ -51,10 +60,11 @@ function ConversationHostProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function headerBadge(path: string) {
-  return function ConversationHeaderBadge({ isAuth }: HeaderActionsProps) {
+function headerBadge(path: string, visibility: ConversationVisibility) {
+  return function ConversationHeaderBadge({ isAuth, isAdmin }: HeaderActionsProps) {
     const navigate = useNavigate();
-    return isAuth ? <ConversationInboxBadge onOpen={() => navigate(path)} /> : null;
+    const shown = visibility === 'admins' ? isAuth && isAdmin : isAuth;
+    return shown ? <ConversationInboxBadge onOpen={() => navigate(path)} /> : null;
   };
 }
 
@@ -65,15 +75,15 @@ function headerBadge(path: string) {
  */
 export const createConversationPlugin: AppPluginFactory<ConversationPluginOptions> = (options) => {
   const host = booleanOption('host', options?.host);
-  const badge = booleanOption('headerBadge', options?.headerBadge);
-  const routes = booleanOption('routes', options?.routes);
+  const badge = visibilityOption('headerBadge', options?.headerBadge);
+  const routes = visibilityOption('routes', options?.routes);
   const path = pathOption(options?.path);
   conversationPluginState.adminChannels = booleanOption('adminChannels', options?.adminChannels);
   return {
     id: 'conversation',
     ...(host ? { Provider: ConversationHostProvider, providerPlacement: 'inner' as const } : {}),
-    ...(badge ? { HeaderActions: headerBadge(path) } : {}),
-    ...(routes ? { routes: [{ path, lazy: () => import('./host/components/ConversationPage'), guard: RequireAuth }] } : {}),
+    ...(badge ? { HeaderActions: headerBadge(path, badge) } : {}),
+    ...(routes ? { routes: [{ path, lazy: () => import('./host/components/ConversationPage'), guard: routes === 'admins' ? RequireAdmin : RequireAuth }] } : {}),
   } satisfies AppPlugin;
 };
 createConversationPlugin.pluginId = 'conversation';

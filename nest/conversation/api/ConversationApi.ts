@@ -58,10 +58,15 @@ function needsGate(question: Question): boolean {
   return question.category === 'approval' || question.category === 'security' || question.freshProof === true;
 }
 
-/** A recipient's notifier result with its summary. */
+function outcomeOf(result: NotifyRecipientResult): ConversationNotifyReport['outcome'] {
+  if (result.inbox === 'failed') return 'failed';
+  if (result.inbox === 'skipped') return 'inactive';
+  return result.external.some((entry) => entry.status === 'sent') ? 'delivered' : 'inapp_only';
+}
+
+/** A recipient's notifier result with its summary (a failure is `failed`, never `inactive`). */
 export function reportOf(result: NotifyRecipientResult): ConversationNotifyReport {
-  const outcome = result.inbox === 'skipped' ? 'inactive' : result.external.some((entry) => entry.status === 'sent') ? 'delivered' : 'inapp_only';
-  return { ...result, outcome };
+  return { ...result, outcome: outcomeOf(result) };
 }
 
 /**

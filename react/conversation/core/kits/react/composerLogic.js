@@ -32,3 +32,21 @@ export function coreLang(lang) {
 }
 /** Lines past this length are not offered to the recognisers (the core bounds what it reads). */
 export const RECOGNISE_MAX = 2000;
+const MENTION_QUERY_MAX = 40;
+/**
+ * The mention being typed at `caret`: an `@` at the start of the text or after a space, followed by up to 40 characters that hold no
+ * space and no other `@`. `null` when the caret is not in one (an address such as `ana@host` is not a mention).
+ */
+export function mentionAt(text, caret) {
+    const before = text.slice(0, Math.max(0, caret));
+    const found = new RegExp(`(?:^|\\s)@([^\\s@]{0,${MENTION_QUERY_MAX}})$`, 'u').exec(before);
+    if (found === null)
+        return null;
+    const query = found[1] ?? '';
+    return { start: before.length - query.length - 1, query };
+}
+/** The text and the caret after a mention is chosen: `@query` becomes `insert` and a space. */
+export function insertMention(text, caret, token, insert) {
+    const next = `${text.slice(0, token.start)}${insert} ${text.slice(caret)}`;
+    return { text: next, caret: token.start + insert.length + 1 };
+}

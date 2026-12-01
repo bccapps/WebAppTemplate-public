@@ -8,5 +8,6 @@
  */
 
 import { describeErasure } from '../testing/erasure.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeErasure('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeErasure', () => describeErasure('SQLite', () => ({ type: 'sqlite' })));

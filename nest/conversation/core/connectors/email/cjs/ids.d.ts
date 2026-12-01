@@ -14,8 +14,15 @@ export interface Mailbox {
     readonly address: string;
     readonly normalized: string;
 }
-/** The mailbox of a bare address or of `Name <addr>` (the part inside the last angle brackets); null when it is not one. No IDN, no group, no list. */
+/**
+ * The ONE mailbox of a bare address or of `Name <addr>`; null unless the value holds exactly one. Quoted display names set
+ * aside, there must be a single `<…>` with no `@`, `,` or unpaired quote outside it, or no angle bracket at all (a bare
+ * address). A list (`<a@evil.example>, <b@victim.example>`) is refused, never read as one of its addresses: the `From`
+ * the relay judged (DMARC) might not be the mailbox the host acts on (RB3 C9.1). No IDN, no group, no list, no comment.
+ */
 export declare function mailboxOf(value: unknown): Mailbox | null;
+/** The lower-case domain of a mailbox (after its last `@`): the domain a DMARC verdict must have been judged on. */
+export declare function mailboxDomain(mailbox: Mailbox): string;
 /** A Message-ID without its angle brackets (`local@domain`), or null when it is not a well-formed one (header injection included). */
 export declare function bareMessageId(value: unknown): string | null;
 /**

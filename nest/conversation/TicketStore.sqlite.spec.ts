@@ -8,5 +8,6 @@
  */
 
 import { describeModuleTicketStore } from './testing/ticketStore.testkit';
+import { describeOnSqlite } from './testing/sqliteDriver';
 
-describeModuleTicketStore('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeModuleTicketStore', () => describeModuleTicketStore('SQLite', () => ({ type: 'sqlite' })));

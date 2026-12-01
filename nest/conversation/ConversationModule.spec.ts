@@ -40,6 +40,7 @@ import { PressBindings } from './host/pressBindings';
 import { plugin } from './plugin';
 import { CONVERSATION_CORE, CONVERSATION_DIRECTORY, CONVERSATION_STEP_UP, type ConversationLog } from './ports';
 import { FakeConnector, MemoryLog, useTestKeyEnv } from './testing/conversationHarness';
+import { hasSqliteDriver } from './testing/sqliteDriver';
 import { ConversationAnswerProofs } from './tickets/ConversationAnswerProofs';
 import { ConversationNoticeInbox } from './notify/ConversationNoticeInbox';
 import { ConversationNotifier } from './notify/ConversationNotifier';
@@ -123,7 +124,7 @@ describe('plugin', () => {
   });
 });
 
-describe('ConversationModule booted on SQLite with the real core', () => {
+(hasSqliteDriver ? describe : describe.skip)('ConversationModule booted on SQLite with the real core', () => {
   it('wires the kit, the registry, the services and the ports, with the module\'s own tables (kit tickets on vcc_ticket)', async () => {
     current = await boot({ directory: Directory, ports: { log: AppLog }, handlers: AppHandlers }, CONVERSATION_ENTITIES);
     const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });

@@ -50,6 +50,12 @@ export const CONVERSATION_SECRET_KINDS = {
   webPushVapid: 'webpush.vapid',
   /** The signing key of a person's webhook (the owner is that person, never `null`). */
   webhookSigningKey: 'webhook.signingKey',
+  /** The bot token (`xoxb-…`) of a Slack app installed in one workspace (lot C9.2). */
+  slackBotToken: 'slack.botToken',
+  /** The signing secret of a Slack app: verifies every webhook of the workspace before anything is read (lot C9.2). */
+  slackSigningSecret: 'slack.signingSecret',
+  /** The HMAC key shared with an inbound e-mail relay: verifies every mail it posts before anything is read (lot C9.1). */
+  emailInboundKey: 'email.inboundKey',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];

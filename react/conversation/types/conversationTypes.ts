@@ -65,8 +65,10 @@ export interface ConversationChannelBotDto {
   /** The bot's public id (a connector instance). */
   instance: string;
   scope: 'operator' | 'personal';
-  /** `@username` without the `@`, when known. */
+  /** `@username` without the `@`, when known; a Slack workspace's name (lot C9.2). */
   username: string | null;
+  /** The public address to write to (an inbound mailbox, lot C9.1); absent for the other channels. */
+  address?: string | null;
 }
 
 /** One of the person's linked accounts on a channel (`GET /me/channels`): its label (`@pseudo`) only, never the account's id. */
@@ -93,4 +95,6 @@ export interface ConversationLinkCodeDto {
   expiresAt: number;
   instance: string;
   username: string | null;
+  /** The public address to send the code to (an inbound mailbox, lot C9.1). */
+  address?: string | null;
 }

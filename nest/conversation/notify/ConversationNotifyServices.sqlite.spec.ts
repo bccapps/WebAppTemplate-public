@@ -8,5 +8,6 @@
  */
 
 import { describeNotifyServices } from './testing/notifyServices.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeNotifyServices('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeNotifyServices', () => describeNotifyServices('SQLite', () => ({ type: 'sqlite' })));

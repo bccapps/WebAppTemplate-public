@@ -184,10 +184,10 @@ export class ConversationLinkService {
    * Removes one link of the user; another user's link, an unknown id and a malformed one are the same `NOT_FOUND`. ONE transaction: the signed buttons
    * already sent to that account are revoked FIRST (`conv_card_handle`, keyed by the account's reference = the link's `sender_ref`: unlinking takes back
    * the right to answer), then the link is deleted. A failing revocation rolls everything back and throws: the link is still there, so the user retries,
-   * and no card is left pressable by an account that is no longer linked.
+   * and no card is left pressable by an account that is no longer linked. With `channel`, a link of another channel is the same `NOT_FOUND`.
    */
-  async unlink(userId: number, linkId: string): Promise<void> {
-    const row = await this.links.findOne({ where: { id: linkId, userId } });
+  async unlink(userId: number, linkId: string, channel?: string): Promise<void> {
+    const row = await this.links.findOne({ where: { id: linkId, userId, ...(channel === undefined ? {} : { channel }) } });
     if (row === null) throw new ConversationLinkError('NOT_FOUND');
     const deleted = await this.links.manager.transaction(async (tx) => {
       await tx.delete(ConvCardHandleEntity, { channel: row.channel, instance: row.instance, accountRef: row.senderRef });

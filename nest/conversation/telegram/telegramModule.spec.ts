@@ -33,6 +33,7 @@ import { CONVERSATION_SECRET_STORE, type ConversationTargetResolver, type Resolv
 import { CONVERSATION_HUMAN_SESSION, StandardHumanSession } from '../tickets/ticketPorts';
 import { FakeBotApi, FakeSecretStore, pressUpdate, seedBot, textUpdate, TELEGRAM_TEST_ENTITIES, telegramDelivery } from '../testing/telegramRig.testkit';
 import { MemoryLog, useTestKeyEnv } from '../testing/conversationHarness';
+import { hasSqliteDriver } from '../testing/sqliteDriver';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { CONVERSATION_TELEGRAM_EXPORTS, conversationTelegramProviders } from './telegramProviders';
@@ -113,7 +114,7 @@ afterEach(async () => {
   log.records.length = 0;
 });
 
-describe('the Telegram lot inside the real ConversationModule', () => {
+(hasSqliteDriver ? describe : describe.skip)('the Telegram lot inside the real ConversationModule', () => {
   it('links a person by code, delivers through the module\'s registry, takes the signed button back, and erases the links with the account', async () => {
     current = await boot();
     const get = <T>(token: unknown): T => current!.get<T>(token as never, { strict: false });

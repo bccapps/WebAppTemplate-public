@@ -4,6 +4,7 @@ exports.HKDF_LABEL_EMAIL_MESSAGE_IDS = exports.HKDF_LABEL_EMAIL_LINKS = void 0;
 Object.defineProperty(exports, "emailKeys", { enumerable: true, get: function () { return emailKeys; } });
 Object.defineProperty(exports, "isMailDomain", { enumerable: true, get: function () { return isMailDomain; } });
 Object.defineProperty(exports, "mailboxOf", { enumerable: true, get: function () { return mailboxOf; } });
+Object.defineProperty(exports, "mailboxDomain", { enumerable: true, get: function () { return mailboxDomain; } });
 Object.defineProperty(exports, "bareMessageId", { enumerable: true, get: function () { return bareMessageId; } });
 Object.defineProperty(exports, "mintMessageId", { enumerable: true, get: function () { return mintMessageId; } });
 Object.defineProperty(exports, "isOwnMessageId", { enumerable: true, get: function () { return isOwnMessageId; } });
@@ -48,13 +49,30 @@ function validAddress(value) {
         return false;
     return isMailDomain(value.slice(at + 1).toLowerCase());
 }
-/** The mailbox of a bare address or of `Name <addr>` (the part inside the last angle brackets); null when it is not one. No IDN, no group, no list. */
+/** A quoted string (`"Doe, John"`, `\"` escapes included): a display name, set aside before the mailbox is looked for. */
+const QUOTED_STRING = /"(?:[^"\\]|\\.)*"/g;
+/** `<phrase> <addr-spec>`: exactly one pair of angle brackets, at the end. */
+const ANGLE_ADDR = /^([^<>]*)<([^<>]*)>\s*$/;
+/**
+ * The ONE mailbox of a bare address or of `Name <addr>`; null unless the value holds exactly one. Quoted display names set
+ * aside, there must be a single `<…>` with no `@`, `,` or unpaired quote outside it, or no angle bracket at all (a bare
+ * address). A list (`<a@evil.example>, <b@victim.example>`) is refused, never read as one of its addresses: the `From`
+ * the relay judged (DMARC) might not be the mailbox the host acts on (RB3 C9.1). No IDN, no group, no list, no comment.
+ */
 function mailboxOf(value) {
     if (typeof value !== 'string' || value.length > 998)
         return null;
-    const angled = /<([^<>]*)>\s*$/.exec(value);
-    const address = (angled === null ? value : angled[1] ?? '').trim();
+    const outer = value.replace(QUOTED_STRING, ' ');
+    const angled = ANGLE_ADDR.exec(outer);
+    if (angled !== null && /[@,"]/.test(angled[1] ?? ''))
+        return null;
+    // No single `<…>`: the whole value must be one bare address (an angle bracket, a comma or a blank fails `validAddress`).
+    const address = (angled === null ? value : angled[2] ?? '').trim();
     return validAddress(address) ? { address, normalized: address.toLowerCase() } : null;
+}
+/** The lower-case domain of a mailbox (after its last `@`): the domain a DMARC verdict must have been judged on. */
+function mailboxDomain(mailbox) {
+    return mailbox.normalized.slice(mailbox.normalized.lastIndexOf('@') + 1);
 }
 /** A Message-ID without its angle brackets (`local@domain`), or null when it is not a well-formed one (header injection included). */
 function bareMessageId(value) {

@@ -1,0 +1,89 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import { mailRawId } from '../core/connectors/email/cjs';
+import { messageRawId as slackMessageRawId, parseSentRef } from '../core/connectors/slack/cjs';
+import type { PressBindingRule } from '../host/pressBindings';
+import type { ConversationLog, ConversationTraceOutcome } from '../ports';
+
+/** The webhook channels of the module (lots C9.1, C9.2): each received on `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`. */
+export const INBOUND_CHANNELS = ['email', 'slack'] as const;
+export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
+
+export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
+
+/** The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one. */
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'] });
+
+/** The route a call names (the path's third segment; absent = the channel's only route), or null when the channel has no such route. */
+export function routeOf(channel: InboundChannel, route: string | undefined): string | null {
+  const routes = INBOUND_ROUTES[channel];
+  if (route === undefined) return routes.length === 1 ? routes[0] : null;
+  return routes.includes(route) ? route : null;
+}
+
+/** The instance of a path: the e-mail connector's `[A-Za-z0-9_.-]{1,64}`, Slack's workspace id. Anything else is refused before a lookup. */
+export function isInstanceOf(channel: InboundChannel, instance: unknown): instance is string {
+  if (typeof instance !== 'string') return false;
+  return channel === 'slack' ? /^[TE][A-Z0-9]{2,31}$/.test(instance) : /^[A-Za-z0-9_.-]{1,64}$/.test(instance);
+}
+
+/**
+ * Slack's press and reply conventions: a press names the workspace, the conversation (`channel`), the person (`user`) and the message (`ts`); a sent
+ * message is `<conversation>:<ts>` (`ExecuteOutcome.sent`) and its raw id `msg:<conversation>:<ts>`, the one an inbound thread reply's `replyToRef` hashes.
+ */
+export const SLACK_PRESS_RULE: PressBindingRule = {
+  accountFact: 'user',
+  chatFact: 'channel',
+  messageFact: 'message',
+  messageRawId: (_instance, chat, message) => slackMessageRawId(chat, message),
+  sentRawId: (_instance, chat, sent) => {
+    const parsed = parseSentRef(sent);
+    return parsed === null ? slackMessageRawId(chat, sent) : slackMessageRawId(parsed.channel, parsed.ts);
+  },
+};
+
+/**
+ * E-mail's conventions: a sent mail is its Message-ID (`ExecuteOutcome.sent`), its raw id `mailRawId(<Message-ID>)`, the one an inbound reply's
+ * `replyToRef` (`In-Reply-To`, else the last `References`) hashes. A mail has no button press (links): the account and chat facts are never read.
+ */
+export const EMAIL_PRESS_RULE: PressBindingRule = {
+  accountFact: 'from',
+  chatFact: 'from',
+  messageFact: 'message',
+  messageRawId: (_instance, _chat, message) => mailRawId(message),
+  sentRawId: (_instance, _chat, sent) => mailRawId(sent),
+};
+
+/** The three traces of a webhook channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */
+export type InboundTraceKind = 'inbound' | 'delivered' | 'refused';
+
+export function traceChannel(log: ConversationLog, channel: string, kind: InboundTraceKind, outcome: ConversationTraceOutcome, fields: Record<string, string | number | boolean>): void {
+  log.trace(`conversation.channel.${isInboundChannel(channel) ? channel : 'unknown'}.${kind}`, outcome, fields);
+}
+
+/** A link code (32 random bytes, base64url, 43 characters: `ConversationLinkService.issueCode`). */
+const CODE = /^[A-Za-z0-9_-]{43}$/;
+
+export const isLinkCode = (value: string): boolean => CODE.test(value);
+
+/** Words that may precede a code (« link <code> », « /link <code> », « lier <code> »): a person types one, the code is the rest. */
+const LEADS = new Set(['link', '/link', 'lier', '/lier', 'code', 'start', '/start']);
+
+/**
+ * The link code a text carries, or null: the text is the code alone, or one of `LEADS` then the code (a Slack message or slash command, the first
+ * non-empty line of a mail's reply part). Anything longer is a message, never a code attempt (a code is never fished out of a sentence).
+ */
+export function linkCodeOf(text: string): string | null {
+  const line = text.split('\n').map((part) => part.trim()).find((part) => part !== '') ?? '';
+  const words = line.split(/\s+/).filter((word) => word !== '');
+  if (words.length === 1 && isLinkCode(words[0])) return words[0];
+  if (words.length === 2 && LEADS.has(words[0].toLowerCase()) && isLinkCode(words[1])) return words[1];
+  return null;
+}

@@ -8,5 +8,6 @@
  */
 
 import { describeConversationApiConformance } from '../testing/conversationApi.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeConversationApiConformance('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeConversationApiConformance', () => describeConversationApiConformance('SQLite', () => ({ type: 'sqlite' })));

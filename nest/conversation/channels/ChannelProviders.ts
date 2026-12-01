@@ -8,12 +8,17 @@
  */
 
 import { Injectable } from '@nestjs/common';
-import type { ConversationChannelDto } from './channelDtos';
+import type { ConversationChannelDto, ConversationLinkCodeDto } from './channelDtos';
 
-/** A channel that shows up in `GET /me/channels`: the Telegram lot registers its own, a later lot (email, web push, messaging) its own. */
+/**
+ * A channel that shows up in `GET /me/channels`: the Telegram lot registers its own, the webhook channels theirs (lots C9.1, C9.2: Slack, e-mail).
+ * `linkCode` (a channel linked by code) serves `POST /me/channels/:channel/link-code`.
+ */
 export interface ConversationChannelProvider {
   readonly channel: string;
   describe(userId: number): Promise<ConversationChannelDto>;
+  /** A one-time code for one of the caller's instances (absent: the first she may use); `NOT_FOUND` for any other. Shown once. */
+  linkCode?(userId: number, instance: string | undefined): Promise<ConversationLinkCodeDto>;
 }
 
 /** The channels the module can describe, in registration order. */

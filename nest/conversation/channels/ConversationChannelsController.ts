@@ -12,8 +12,8 @@ import { Throttle } from '@nestjs/throttler';
 import { ConversationLinkService } from '../links/ConversationLinkService';
 import { ConversationHumanSessionInterceptor, humanUserOf } from '../tickets/humanSession';
 import type { ConversationChannelDto, ConversationLinkCodeDto } from './channelDtos';
-import { parseLinkCodeBody, parseLinkId } from './channelBodies';
-import { ConversationChannelErrorInterceptor } from './channelErrors';
+import { parseChannelName, parseInstanceBody, parseLinkCodeBody, parseLinkId } from './channelBodies';
+import { ConversationChannelError, ConversationChannelErrorInterceptor } from './channelErrors';
 import { ChannelProviders } from './ChannelProviders';
 import { TelegramChannelProvider } from './TelegramChannelProvider';
 
@@ -51,5 +51,25 @@ export class ConversationChannelsController {
     const userId = humanUserOf(req as object);
     await this.links.unlink(userId, parseLinkId(linkId));
     return this.telegram.describe(userId);
+  }
+
+  /** Lots C9.1, C9.2: a code for a channel linked by code (Slack, e-mail…); a channel without codes, or unknown, is `404`. */
+  @Post(':channel/link-code')
+  @Throttle(TEN_PER_MINUTE)
+  channelLinkCode(@Req() req: unknown, @Param('channel') channel: string, @Body() body: unknown): Promise<ConversationLinkCodeDto> {
+    const provider = this.channels.providerOf(parseChannelName(channel));
+    if (provider?.linkCode === undefined) throw new ConversationChannelError('NOT_FOUND');
+    return provider.linkCode(humanUserOf(req as object), parseInstanceBody(body).instance);
+  }
+
+  /** Lots C9.1, C9.2: removes one of my links of that channel (another's, unknown, of another channel or malformed: the same `404`). */
+  @Delete(':channel/links/:linkId')
+  @HttpCode(200)
+  async channelUnlink(@Req() req: unknown, @Param('channel') channel: string, @Param('linkId') linkId: string): Promise<ConversationChannelDto> {
+    const provider = this.channels.providerOf(parseChannelName(channel));
+    if (provider === undefined) throw new ConversationChannelError('NOT_FOUND');
+    const userId = humanUserOf(req as object);
+    await this.links.unlink(userId, parseLinkId(linkId), provider.channel);
+    return provider.describe(userId);
   }
 }

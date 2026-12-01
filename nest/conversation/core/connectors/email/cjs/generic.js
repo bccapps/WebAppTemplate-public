@@ -16,8 +16,9 @@ Object.defineProperty(exports, "mailOfBody", { enumerable: true, get: function (
 //   <timestampHeader>: <seconds since the epoch>                                         (default `x-vx-mail-timestamp`)
 // `timestampHeader: null` signs the raw body alone (no replay window: the core's `updateRef` dedupe is then the only
 // protection against a replayed webhook). The body is the JSON of `InboundMail`; unknown fields are ignored. The relay
-// must also state the sender verdict (`authentication.dmarc`, see `EmailConnectorConfig.requireSenderAuth`) and may pass
-// `returnPath`, `isReport`, `listId`, `autoReplyHeader` (machine mail, ignored).
+// must also state the sender verdict (`authentication.dmarc`, see `EmailConnectorConfig.requireSenderAuth`; optionally the
+// domain it was judged on, `authentication.dmarcDomain`), refuse a `From` with more than one address, and may pass
+// `returnPath`, `isReport`, `listId`, `autoReplyHeader` (machine mail, ignored). The signature is checked before the timestamp.
 const index_js_1 = require("../../core/cjs/index.js");
 const HEADER_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_FIELD = 998;
@@ -51,6 +52,8 @@ function verdictsOf(value) {
         if (typeof verdict === 'string')
             verdicts[key] = verdict.toLowerCase().slice(0, 32);
     }
+    if (typeof value.dmarcDomain === 'string')
+        verdicts.dmarcDomain = value.dmarcDomain.toLowerCase().slice(0, 254);
     return verdicts;
 }
 /** One generic mail body to `InboundMail`, or null when it is not one. */
@@ -107,11 +110,14 @@ class HmacInboundAdapter {
         const timestamp = this.#timestampHeader === null ? '' : (0, index_js_1.headerOf)(request, this.#timestampHeader);
         if (signature === undefined || timestamp === undefined)
             return { ok: false, code: 'MISSING_SIGNATURE' };
-        if (this.#timestampHeader !== null && !(0, index_js_1.withinReplayWindow)(timestamp, this.#options.now(), this.#options.replayWindowMs))
-            return { ok: false, code: 'STALE_TIMESTAMP' };
         const prefix = this.#timestampHeader === null ? Buffer.alloc(0) : Buffer.from(`${timestamp}.`, 'utf8');
         const message = Buffer.concat([prefix, request.rawBody]);
-        return (0, index_js_1.verifyHmacSignature)({ secret: this.#options.secret, message, signature, prefix: 'sha256=' }) ? { ok: true } : { ok: false, code: 'BAD_SIGNATURE' };
+        // The signature first: `STALE_TIMESTAMP` is only ever said of an authentic request (a stranger learns nothing of the window).
+        if (!(0, index_js_1.verifyHmacSignature)({ secret: this.#options.secret, message, signature, prefix: 'sha256=' }))
+            return { ok: false, code: 'BAD_SIGNATURE' };
+        if (this.#timestampHeader !== null && !(0, index_js_1.withinReplayWindow)(timestamp, this.#options.now(), this.#options.replayWindowMs))
+            return { ok: false, code: 'STALE_TIMESTAMP' };
+        return { ok: true };
     }
     normalize(body) {
         const mail = mailOfBody(body);

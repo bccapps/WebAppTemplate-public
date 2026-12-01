@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+bfc9bec",
+  "stamp": "0.1.0+5ddebed",
   "coreApi": 1,
-  "schemaVersion": "1.5.0",
+  "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "141c4da5f0469a135ee035b16cc90edb4a4b13c096e74d6a04d039009fb288cc",
+      "sha256": "e92fee52ee2d825663f194de0b2cae6d72b68fd93ed6bb6e52e230fe3690f9cf",
       "path": "VERSION"
     },
     {
@@ -704,7 +704,7 @@
       "path": "connectors/email/cjs/generic.d.ts"
     },
     {
-      "sha256": "86ed353485a4fbba0f1f8fb6e57307ebf285f1547878d93270cd6e58f40a9b6a",
+      "sha256": "f52d6bd34d3b572ff2989860198c32c065db762df22ef9a3bdadc800f31cc41d",
       "path": "connectors/email/cjs/generic.js"
     },
     {
@@ -716,11 +716,11 @@
       "path": "connectors/email/cjs/html.js"
     },
     {
-      "sha256": "1b59b11d1f69d0bff8ad66e55b8ec2fe363f082742490a504f308a97ea94e43d",
+      "sha256": "fbc9102f28b32674d126f145eb35636bf35b579f4d2ccb11cdef42f26f690427",
       "path": "connectors/email/cjs/ids.d.ts"
     },
     {
-      "sha256": "f19f4afcf9bcd00295210860b36043737d055b6d6b5dffb3d708697025023907",
+      "sha256": "c43e18ec28d81aa66c4f9c18b092a6783c9dc0016f68b56a8738abd1e5529b22",
       "path": "connectors/email/cjs/ids.js"
     },
     {
@@ -728,7 +728,7 @@
       "path": "connectors/email/cjs/inbound.d.ts"
     },
     {
-      "sha256": "dae88e8ba8d1b5f651da920814fc6c8c4051bd2eb6f67de9d142643e8216c664",
+      "sha256": "de730eb3ecb51e00745308b8393df9f9fb8980118a7e76d5dae5709d79556e6e",
       "path": "connectors/email/cjs/inbound.js"
     },
     {
@@ -776,7 +776,7 @@
       "path": "connectors/email/cjs/subject.js"
     },
     {
-      "sha256": "eb0660b6e6b3f78e1c741605fed1c8f5dddfd08c3e38c39e9431e64c75c9be6a",
+      "sha256": "0e543f8246dff583f497158c3ef16cfb6e8a0bcb0d6fcdf09b8ff1717e13ee8c",
       "path": "connectors/email/cjs/types.d.ts"
     },
     {
@@ -812,7 +812,7 @@
       "path": "connectors/email/esm/generic.d.ts"
     },
     {
-      "sha256": "456deb7325afa5939d698ada14ed3219b5c6bf3152b829b30c969ebe82188cb7",
+      "sha256": "db4943189232bd34f796ae93b86a21e80aa17a2855dc4ecaa84fa04efae2e617",
       "path": "connectors/email/esm/generic.js"
     },
     {
@@ -824,11 +824,11 @@
       "path": "connectors/email/esm/html.js"
     },
     {
-      "sha256": "1b59b11d1f69d0bff8ad66e55b8ec2fe363f082742490a504f308a97ea94e43d",
+      "sha256": "fbc9102f28b32674d126f145eb35636bf35b579f4d2ccb11cdef42f26f690427",
       "path": "connectors/email/esm/ids.d.ts"
     },
     {
-      "sha256": "f840356983406a3c070863acd1d524aaac47a0616fe8ef77511301b1adc550b2",
+      "sha256": "f1ed6075406ef858032605e68c70d0159e014070774ec8a211f863aa82c42295",
       "path": "connectors/email/esm/ids.js"
     },
     {
@@ -836,7 +836,7 @@
       "path": "connectors/email/esm/inbound.d.ts"
     },
     {
-      "sha256": "4cb58d3e6534e8dc243967584fb6c35f424b4aa26383daaf608677fb7f82d3df",
+      "sha256": "d867293a3e7d9fe697dc0eb232f241cd3123172398083c8f07bfa669b9732fbc",
       "path": "connectors/email/esm/inbound.js"
     },
     {
@@ -884,7 +884,7 @@
       "path": "connectors/email/esm/subject.js"
     },
     {
-      "sha256": "a79a34404db6afdc2ab1b19406c3a535b7019aac3f82e4ecfc19c612bf914534",
+      "sha256": "a82dab672d05c24b713d59a92f018df052c6e26a86a842a0302dce6bb98ce009",
       "path": "connectors/email/esm/types.d.ts"
     },
     {
@@ -2132,11 +2132,11 @@
       "path": "connectors/whatsapp/esm/window.js"
     },
     {
-      "sha256": "5ef29139ac5cb310229ee3f69aacdaf7565523db96777f119bd75cff18562e9a",
+      "sha256": "cc7368fcbde9d826ed4a43322d188a6e881963a21397c93cf3426413258e89d2",
       "path": "facade/cjs/contract.d.ts"
     },
     {
-      "sha256": "670bf5c6b10bd183e68ac5307856af71fa713b72df817f0e930e4098768a6d94",
+      "sha256": "e0d31463f36353121947d10d24e2d0afc03b945788c4ccba953704d06d670ec3",
       "path": "facade/cjs/contract.js"
     },
     {
@@ -2200,11 +2200,11 @@
       "path": "facade/cjs/util.js"
     },
     {
-      "sha256": "5ef29139ac5cb310229ee3f69aacdaf7565523db96777f119bd75cff18562e9a",
+      "sha256": "cc7368fcbde9d826ed4a43322d188a6e881963a21397c93cf3426413258e89d2",
       "path": "facade/esm/contract.d.ts"
     },
     {
-      "sha256": "0b8c5881a850d7a09838059d6d5147d445baacef025d40f2b93188b115ea18d9",
+      "sha256": "5a03e10bb432830de53d55f5c8955745dcf746add609ffc8d0a1493dd8e07b77",
       "path": "facade/esm/contract.js"
     },
     {
@@ -2268,11 +2268,11 @@
       "path": "facade/esm/util.js"
     },
     {
-      "sha256": "5ff58b203eabd4f0dcf794e07fcc033c7fc5defc325f5a3979778df021fee3e6",
+      "sha256": "7e73085f3d848e61967c6d32d88a1b73155afdc816e972f23ab5b8c4ff40c158",
       "path": "kits/messages/conversation.en.json"
     },
     {
-      "sha256": "9590c09079b964e85c3d22ae14174a79e4e078e7c935e2b70a1247ab8ef10e48",
+      "sha256": "2e908f082a1acc82e986064e438d7643ce174eb320711a53b7b286ee038f4f74",
       "path": "kits/messages/conversation.fr.json"
     },
     {
@@ -2564,8 +2564,16 @@
       "path": "kits/react/KitProvider.d.ts"
     },
     {
-      "sha256": "a04ebfe004057fd4f398078235410cbdc93c504c306492ab54c3d8e9d68b6d2a",
+      "sha256": "a8a10a66617b2ffd31d4108e2cff62e6611edf1c7915808bcfb40927d9e3f9f3",
       "path": "kits/react/KitProvider.js"
+    },
+    {
+      "sha256": "8f678c42549cd655f0f1dbcc2bcc0d284b696f9ce957204a69434fee8d81c3ab",
+      "path": "kits/react/bubbleContext.d.ts"
+    },
+    {
+      "sha256": "acd9bbb052c449e803ad66200c984c1acd1d1deef1076d53bc97ebc320e18106",
+      "path": "kits/react/bubbleContext.js"
     },
     {
       "sha256": "19f23b9c424ba5134270208079e5caf1a1d2dea1ac8607e4dc50349b9ec69344",
@@ -2600,19 +2608,19 @@
       "path": "kits/react/components/ChoiceChips.js"
     },
     {
-      "sha256": "05164309e189dfc5ad1c19f8f58e81acbca369c5fb3f280c56425938fb095af1",
+      "sha256": "9138f1df271e8d41406c80f2098cc2e5ed259f16166e487abd5641004d852bd6",
       "path": "kits/react/components/Composer.d.ts"
     },
     {
-      "sha256": "3c7c1c699cc100b542bf2b7055a0dd196a7defb5d91fc485571e15fd94a169b5",
+      "sha256": "9df6b72456c2a7829bf45782a480fc62daf800a4bf74e8391bf91b76ffa15717",
       "path": "kits/react/components/Composer.js"
     },
     {
-      "sha256": "4e63b8626231b55dd31bb75956d388516fe868f8a6c807f923d79360c677a3aa",
+      "sha256": "4f36068157de06d68f0e2e355ba7dc0500035d1f0f75fd08536d3f777cb060c3",
       "path": "kits/react/components/ConversationThread.d.ts"
     },
     {
-      "sha256": "c5a58f5022894c7321a95c993dece0c2f87f5367e78f12f2147d5247c1642efe",
+      "sha256": "73e6cf48a306552eb982dea56a43849df9244bf4c977dc4014c7c3f5bc0b786a",
       "path": "kits/react/components/ConversationThread.js"
     },
     {
@@ -2624,11 +2632,19 @@
       "path": "kits/react/components/DefaultFrame.js"
     },
     {
-      "sha256": "b7eb24a367ee164e8d76322ad3893daa0c132e4c8035e965f49f28c42233b6c1",
+      "sha256": "5fba434b1eec9c89867770d8d7e40a1e52d9ccdb80ff5217d38083d9783ff244",
+      "path": "kits/react/components/Foldable.d.ts"
+    },
+    {
+      "sha256": "e75e8c5753a55c11d8f84eba37ada58c611cbc2c2fd78c7008e351af22c2e39d",
+      "path": "kits/react/components/Foldable.js"
+    },
+    {
+      "sha256": "90b416e56ce457f2829e2ae261f78ee4aba222bb0e4d36ce7c5e2e28cfc26fcb",
       "path": "kits/react/components/MessageBubble.d.ts"
     },
     {
-      "sha256": "2248ba9c850ad3bf0ca3ffc6aa6cb31fd53f06b5409e4dcab5d6d16bc3cbf97e",
+      "sha256": "99a626ed08a9f05f945c4f8d300c0ba29107d0053d28fe9ebe24474a09f437fe",
       "path": "kits/react/components/MessageBubble.js"
     },
     {
@@ -2656,15 +2672,63 @@
       "path": "kits/react/components/QuestionParts.js"
     },
     {
-      "sha256": "d20c671f07bfb07fee08d17534509712a03e9610bb7c8d0f256e062ed5a52708",
+      "sha256": "337a29284a83cd0f390ab796874d17658223c1fc6ea96244512f36cf210f5b7b",
+      "path": "kits/react/composer/MentionList.d.ts"
+    },
+    {
+      "sha256": "52824f2f5b4cbbbed40c6b374cc6ac15a09f6eec0a821868d58b5618fb7feab8",
+      "path": "kits/react/composer/MentionList.js"
+    },
+    {
+      "sha256": "bb74fb2a4ae6368ce83a528c1dc190dd52c361ae167138a02d109c69f8f65642",
+      "path": "kits/react/composer/StagedFiles.d.ts"
+    },
+    {
+      "sha256": "2c9566a8774bde2471902b16be69c8477e31c5525bf44abd7ba1673ed25c2110",
+      "path": "kits/react/composer/StagedFiles.js"
+    },
+    {
+      "sha256": "be7a60c61bb8db03f6f886fb03b45c5d621f6ab44e19c087a5ddae7e9388aed2",
+      "path": "kits/react/composer/SuggestionChips.d.ts"
+    },
+    {
+      "sha256": "c37ac4c027bee0de4ba1b49b59365040f4741ad2a72031dec0002a45cd924bbf",
+      "path": "kits/react/composer/SuggestionChips.js"
+    },
+    {
+      "sha256": "75d50ebeb55ad16284ad3b4bed2a8c492280fa2274d756c65b8def94fd7f0833",
+      "path": "kits/react/composer/useComposerField.d.ts"
+    },
+    {
+      "sha256": "d103c49db35bfd50c868d13405574a76ca1159a83b6164d030cc3d9316415b9f",
+      "path": "kits/react/composer/useComposerField.js"
+    },
+    {
+      "sha256": "f0ccce9feafcff857f7c36066cd690183906f186b95e7debea97f4322249d204",
+      "path": "kits/react/composer/useMentions.d.ts"
+    },
+    {
+      "sha256": "1a3004580d5dda5e44a4533c79d6c6be4ab1b80d8ed5abc9d9ae29f6f3adbb80",
+      "path": "kits/react/composer/useMentions.js"
+    },
+    {
+      "sha256": "c435d63ce916916558e00d54ff45aa354748d261e5618350bef928a6c4c35a0e",
+      "path": "kits/react/composer/useSend.d.ts"
+    },
+    {
+      "sha256": "b2bec9c7d892718c437ce55665b19d03a3613a9d1e2629d570ef1a183c66cdcf",
+      "path": "kits/react/composer/useSend.js"
+    },
+    {
+      "sha256": "11e02209569242503da4f5c895d6478c2fffd62eb31e3ef43f2f5eccac846611",
       "path": "kits/react/composerLogic.d.ts"
     },
     {
-      "sha256": "7921c17a264e3665d36029943c058e0758ae8ab972b3dee52742019c672d85aa",
+      "sha256": "1ba2a5399dbe55a0a89ea551c07a848158ad9f8afddf1be0db5be3b9382fa413",
       "path": "kits/react/composerLogic.js"
     },
     {
-      "sha256": "fe2adc3468150b5338b0cf7f3529b0a94e388064b709cc36db1d311190b79493",
+      "sha256": "f77ce23a2192394ba166a7952a7574eb105856dbf53a25065c64d10563b09c34",
       "path": "kits/react/context.d.ts"
     },
     {
@@ -2678,6 +2742,22 @@
     {
       "sha256": "bea45e9c4d9fee2d7ee2203d91bbd426edf0596bb50473a9e034578e6df40f6d",
       "path": "kits/react/contractMeta.js"
+    },
+    {
+      "sha256": "00251d722fdc8ee277b284719bc58759ec4062277e29858dba00f4fd17747057",
+      "path": "kits/react/decorate.d.ts"
+    },
+    {
+      "sha256": "0c6f634e391b80d5ff1494ca839bb3da6b18f8fb96e30f06359c6ee6db697d7e",
+      "path": "kits/react/decorate.js"
+    },
+    {
+      "sha256": "c98de0e594275e676ee0d60339a4d096880798578a1fe9abb1133344c3416b38",
+      "path": "kits/react/drafts.d.ts"
+    },
+    {
+      "sha256": "f30e71358f0a9ab9edcdf9c836f81b66e516ea107ebd1506954075861f3c3de5",
+      "path": "kits/react/drafts.js"
     },
     {
       "sha256": "572f0d811a5617f968a593921d7ab4b012e7e3aad1d19ec69b283fcea4123af9",
@@ -2696,11 +2776,11 @@
       "path": "kits/react/i18n.js"
     },
     {
-      "sha256": "8cb1bb5b66019b9aa5a44fa4641945e46e5e5ec90893f226c83e358892a17a4a",
+      "sha256": "1224973dc7d81411785c2969aff5033fc4689007d7f65860bbcdf46a7338c328",
       "path": "kits/react/index.d.ts"
     },
     {
-      "sha256": "295c97280cdc8f855e9f68053708191af2a37fc26db4ab9eb2260fcf8a96b330",
+      "sha256": "317f2b3ebaa870a2040098736133d4c4727d9639825735811a34769d769a5a78",
       "path": "kits/react/index.js"
     },
     {
@@ -2708,7 +2788,7 @@
       "path": "kits/react/md/MarkdownText.d.ts"
     },
     {
-      "sha256": "e1bd82bb8924c54bc174710ae8520d1b756d5a2a2438b87029ef92c4b8d338a6",
+      "sha256": "3a9250375881176395110754147f63e3d24e69e78a2a1c9765368b324aa62f4a",
       "path": "kits/react/md/MarkdownText.js"
     },
     {
@@ -2752,7 +2832,7 @@
       "path": "kits/react/render/MarkupText.d.ts"
     },
     {
-      "sha256": "a72a0a849c860b0499eff6ae5a72494774ae506b6b4102d4619f1ac9d3447826",
+      "sha256": "dbd2d72350ade707b247cdea74503a0c0d54a57c6fc6dcf108e902fd4860c824",
       "path": "kits/react/render/MarkupText.js"
     },
     {
@@ -2796,7 +2876,7 @@
       "path": "kits/react/render/parts.js"
     },
     {
-      "sha256": "7bcc4236747bb76d34c81c5dd70413d0e2ad68af9cbbf84b181032819f4aae2d",
+      "sha256": "20067f46f48e799832dfd071cf28b4fb3b12d0f3be3953e3df95f1e7da286a25",
       "path": "kits/react/skinTypes.d.ts"
     },
     {
@@ -2808,15 +2888,15 @@
       "path": "kits/react/skins.d.ts"
     },
     {
-      "sha256": "a9021f5454c691794f72dbf64feb1c0fafd8adf658da22d2cbcb0c08955d2b71",
+      "sha256": "d3dab171af82437f38e8439d625accd346f6d628d33f3d5c00476503ffaea90c",
       "path": "kits/react/skins.js"
     },
     {
-      "sha256": "d214f282701be2f28810c1756aa188b6a9849cb5119949545813dddcf9e729ce",
+      "sha256": "5d735f36515e6def3a6cab7f4a0828401acd7c2b1c570c80edfe8c7ee44c58a6",
       "path": "kits/react/styles/tokens.css"
     },
     {
-      "sha256": "6cd9c21ecdb874f0c232f8ec046cacb5a4ec34ba6c91d74e249ef4e7d85d1862",
+      "sha256": "2ebc54f2e9bebfe37dab29f0007e4686b20321adade6cc05f843752a81440889",
       "path": "kits/react/styles/vcc.css"
     },
     {
@@ -2836,6 +2916,30 @@
       "path": "kits/react/theme.js"
     },
     {
+      "sha256": "f3583c64a9d4f50f9b8e0f5ae3290ac4e43f48d12e23bd207d61df6313717e2c",
+      "path": "kits/react/thread/DaySeparator.d.ts"
+    },
+    {
+      "sha256": "0ee4a94f89fcab555bace84e202d959022c7cb7fe5ec9e0c4492f3931d241856",
+      "path": "kits/react/thread/DaySeparator.js"
+    },
+    {
+      "sha256": "ea92fa01b0819ac0ca40af6f68438e0cd9734fe020fe52bb5585bac12b6b2f9c",
+      "path": "kits/react/thread/layout.d.ts"
+    },
+    {
+      "sha256": "d0b7cbeaa48b65aceff34ec5d5bd102f2cf5d1348d940e6fe2763db6490e889a",
+      "path": "kits/react/thread/layout.js"
+    },
+    {
+      "sha256": "a3cc7271665e344a3bf94f2572ae120a214197541f785b76d0de557b1eee8edc",
+      "path": "kits/react/thread/useFollow.d.ts"
+    },
+    {
+      "sha256": "b85bda0c7fb1a858d0a42fe762ab6ca68bb4d1e3cd3936fac1e63f9fd10064cb",
+      "path": "kits/react/thread/useFollow.js"
+    },
+    {
       "sha256": "0043da0aa388a8228ab047fc8cd0f593d4c8a4ef4ef4491d36359684d6432ea7",
       "path": "kits/react/ticketState.d.ts"
     },
@@ -2844,7 +2948,15 @@
       "path": "kits/react/ticketState.js"
     },
     {
-      "sha256": "63626a0c3ac8e962ccf3e9cef004f14a738eb4232f598ac9eba372e4dacf3eae",
+      "sha256": "4ee4ec3dedea40b3840877657cfa776fa4bc544ade3b74e7884d1baf25ef90a8",
+      "path": "kits/react/tone.d.ts"
+    },
+    {
+      "sha256": "75753bb51a0a59bd0e163e3fa1bcd561b99a0dd107fb4b771b6cae84d639f847",
+      "path": "kits/react/tone.js"
+    },
+    {
+      "sha256": "7116300bf629125dbe94e61eadd8ee4cc161de72ac28c2a332a1e5c5804dc074",
       "path": "kits/react/types.d.ts"
     },
     {
@@ -2872,7 +2984,7 @@
       "path": "node/vx_conversation_core.js"
     },
     {
-      "sha256": "93d46114d3a609150d8241f24571bbd4fa75101230f33c843992ba098252627f",
+      "sha256": "803510652c9c0e9cdb5e57dbdb86ee3fb877b562f9ba95858f275b30e947f623",
       "path": "node/vx_conversation_core_bg.wasm"
     },
     {
@@ -2884,7 +2996,7 @@
       "path": "package.json"
     },
     {
-      "sha256": "901fa2a386fbb28ff95d572c59d724e33afda51783e4188cccd78832d99f7c7c",
+      "sha256": "21324ab824c66ee6e270626a3055217fc6afed1b592fec3ceab07316726d8577",
       "path": "schema/conversation-core.schema.json"
     },
     {
@@ -3496,7 +3608,7 @@
       "path": "types/TurnPolicy.d.ts"
     },
     {
-      "sha256": "b4669a61a95b84effde41e5706b41e3d4a6ca09024e6c68364053e129c986913",
+      "sha256": "c82420b3397b12ae074f62cfd3748417b875c708ddd51a37afa93dacaa25713f",
       "path": "types/UtilRequest.d.ts"
     },
     {
@@ -3512,7 +3624,7 @@
       "path": "types/WritePolicy.d.ts"
     },
     {
-      "sha256": "abcbb49e0e420b38797fa8de551e1a43ed0d5c33a2eefc3bc9a3dda490df8638",
+      "sha256": "294cf5c78906431f8c60789bb4a3faebbe19e79303d2a6cdc8bbb186391dd8de",
       "path": "types/index.d.ts"
     },
     {
@@ -3536,7 +3648,7 @@
       "path": "web/vx_conversation_core.js"
     },
     {
-      "sha256": "08a1e68841bc1cc068b784dc9d55830bf1f7a15b0d79e5fa32570f8e0489ebf3",
+      "sha256": "cdc377be80709b1696c87f5ecd1ef0cbcf1f9587be28b7e42466d9c80c57e9c8",
       "path": "web/vx_conversation_core_bg.wasm"
     },
     {

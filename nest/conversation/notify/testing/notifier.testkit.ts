@@ -291,16 +291,31 @@ export function describeNotifier(name: string, database: () => HarnessDatabase):
       expect(rig.fakes.email.executed.map((request) => request.target.address)).toEqual(['someone@example.org']);
     });
 
-    it('skips an inactive account without writing anything, and one recipient\'s failure does not stop the others', async () => {
+    it('skips an inactive account without writing anything, and one recipient\'s failure (`failed`, never `skipped`) does not stop the others', async () => {
       await makeReady(rig, 8, ['email']);
       rig.directory.active.delete(9);
       rig.directory.failing.add(7);
       const results = await rig.notifier.notify(notice(), [7, 9, 8], { now: NOON });
-      expect(results.map((result) => [result.userId, result.inbox])).toEqual([[7, 'skipped'], [9, 'skipped'], [8, 'stored']]);
+      expect(results.map((result) => [result.userId, result.inbox, result.noticeId === null])).toEqual([[7, 'failed', true], [9, 'skipped', true], [8, 'stored', false]]);
       expect((await rig.inbox.list(9)).notices).toHaveLength(0);
       expect(rig.log.of('conversation.notify.plan').filter((record) => record.outcome === 'violation')).toHaveLength(1);
       expect(rig.log.of('conversation.notify.refused').map((record) => record.fields.reason)).toEqual(['INACTIVE_RECIPIENT']);
       expect(rig.fakes.email.executed).toHaveLength(1);
+    });
+
+    it('reports an error after the box entry as `failed` with that entry\'s id (the caller counts it; never an inactive account)', async () => {
+      await makeReady(rig, 8, ['email']);
+      rig.directory.localeOf = async (): Promise<string | null> => {
+        throw new Error('directory down');
+      };
+      const [result] = await rig.notifier.notify(notice(), [8], { now: NOON });
+      expect(result).toMatchObject({ userId: 8, inbox: 'failed', external: [] });
+      const { notices } = await rig.inbox.list(8);
+      expect(notices).toHaveLength(1);
+      expect(result.noticeId).toBe(notices[0].id);
+      expect(rig.log.of('conversation.notify.plan').map((record) => [record.outcome, record.fields])).toEqual([['violation', { reason: 'NOTIFY_FAILED', category: 'info', noticeId: notices[0].id }]]);
+      expect(rig.log.of('conversation.notify.refused')).toEqual([]);
+      expect(rig.fakes.email.executed).toHaveLength(0);
     });
 
     it('excludes the kinds the caller leaves out (a notice about a new link goes to the OTHER channels)', async () => {

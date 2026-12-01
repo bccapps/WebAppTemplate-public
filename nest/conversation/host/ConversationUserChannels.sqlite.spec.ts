@@ -8,5 +8,6 @@
  */
 
 import { describeUserChannels } from '../testing/userChannels.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeUserChannels('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeUserChannels', () => describeUserChannels('SQLite', () => ({ type: 'sqlite' })));

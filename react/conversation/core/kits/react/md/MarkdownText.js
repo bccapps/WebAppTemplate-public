@@ -8,12 +8,14 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import { Fragment, useMemo } from 'react';
+import { useDecorate } from '../decorate.js';
 import { useOpenLink } from '../hooks.js';
 import { parseBlocks } from './blocks.js';
 function InlineView({ node, open }) {
+    const decorate = useDecorate();
     switch (node.t) {
         case 'text':
-            return _jsx(_Fragment, { children: node.v });
+            return _jsx(_Fragment, { children: decorate ? decorate(node.v) : node.v });
         case 'code':
             return _jsx("code", { children: node.v });
         case 'strong':

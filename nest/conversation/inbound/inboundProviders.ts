@@ -1,0 +1,92 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+import { Inject, Injectable, Optional, type OnApplicationBootstrap, type Provider, type Type } from '@nestjs/common';
+import { ChannelProviders } from '../channels/ChannelProviders';
+import { PressBindings } from '../host/pressBindings';
+import type { ConversationNotifyOptions } from '../notify/notifyOptions';
+import { ConversationChannelDeliveries } from './ConversationChannelDeliveries';
+import { inboundControllerOf, type ConversationInboundController } from './ConversationInboundController';
+import { EmailChannelProvider, SlackChannelProvider } from './InboundChannelProviders';
+import { EMAIL_PRESS_RULE, SLACK_PRESS_RULE } from './inboundConstants';
+import { InboundInstances } from './InboundInstances';
+import {
+  CONVERSATION_INBOUND_OPTIONS,
+  CONVERSATION_INBOUND_SOURCE,
+  CONVERSATION_SLACK_HTTP,
+  inboundPerMinuteOf,
+  resolveInboundOptions,
+  type ConversationInboundOptions,
+  type InboundInstanceSource,
+} from './inboundOptions';
+import { InboundLinkCodeHandler, InboundUpdateRouter } from './InboundUpdateRouter';
+import { InboundWebhooks } from './InboundWebhooks';
+import { slackHttpClient } from './slackHttpClient';
+
+/**
+ * At start-up: the press and reply conventions of Slack and e-mail (`PressBindings`: the sent references of the notifier's mails need the e-mail rule even
+ * without inbound instances), the webhook channels' entries of `GET /me/channels` (when the app lists instances), then the first reading of the list.
+ */
+@Injectable()
+export class InboundRegistration implements OnApplicationBootstrap {
+  constructor(
+    private readonly bindings: PressBindings,
+    private readonly channels: ChannelProviders,
+    private readonly slack: SlackChannelProvider,
+    private readonly email: EmailChannelProvider,
+    private readonly instances: InboundInstances,
+    @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    this.bindings.register('slack', SLACK_PRESS_RULE);
+    this.bindings.register('email', EMAIL_PRESS_RULE);
+    if (this.source === null) return;
+    this.channels.register(this.slack);
+    this.channels.register(this.email);
+    await this.instances.start();
+  }
+}
+
+function optionalPort<T>(token: symbol, impl: Type<T> | undefined): Provider[] {
+  return impl === undefined ? [{ provide: token, useValue: null }] : [impl, { provide: token, useExisting: impl }];
+}
+
+/**
+ * Every provider of the webhook channels (lots C9.1, C9.2), to spread into `ConversationModule.forRoot`'s `providers`: the instances, the router and its
+ * link-code handler, the webhook entry, the deliveries to a person, the channel entries, the registration. Needs from the module: `ConversationConnectors`,
+ * `ConversationSecrets`, `ConversationKeyService`, `ConversationCardResolver`, `PressBindings`, `NotifyKeys`, `ConversationNotifyTargets`, the link services,
+ * `CONVERSATION_DIRECTORY`, `CONVERSATION_LOG`, `CONVERSATION_OPTIONS`.
+ */
+export function conversationInboundProviders(options: ConversationInboundOptions = {}, notify: ConversationNotifyOptions = {}): Provider[] {
+  return [
+    { provide: CONVERSATION_INBOUND_OPTIONS, useValue: resolveInboundOptions(options, notify.email?.messageIdDomain) },
+    ...optionalPort(CONVERSATION_INBOUND_SOURCE, options.instances),
+    options.slackHttp === undefined ? { provide: CONVERSATION_SLACK_HTTP, useFactory: () => slackHttpClient() } : { provide: CONVERSATION_SLACK_HTTP, useClass: options.slackHttp },
+    InboundInstances,
+    InboundLinkCodeHandler,
+    InboundUpdateRouter,
+    InboundWebhooks,
+    ConversationChannelDeliveries,
+    SlackChannelProvider,
+    EmailChannelProvider,
+    InboundRegistration,
+  ];
+}
+
+/** What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. */
+export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries];
+
+/**
+ * The webhook controller, only when the app declares webhook channels (`inbound`): a module that receives nothing exposes no public route. Its budget is
+ * `inbound.perMinute` (default 300 calls a minute per client address and route; not a positive integer: throws here, at `forRoot`).
+ */
+export function conversationInboundControllers(options: { inbound?: ConversationInboundOptions }): Array<Type<ConversationInboundController>> {
+  return options.inbound === undefined ? [] : [inboundControllerOf(inboundPerMinuteOf(options.inbound))];
+}

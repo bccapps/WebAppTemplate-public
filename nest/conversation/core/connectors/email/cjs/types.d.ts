@@ -84,11 +84,16 @@ export interface InboundMail {
     readonly listId?: string;
     /** Value of an `X-Autoreply` or `X-Autorespond` header, if any (vacation responders that predate `Auto-Submitted`). */
     readonly autoReplyHeader?: string;
-    /** The provider's verdicts on the sender (lower case: `pass`, `fail`…), when it gives them. */
+    /**
+     * The provider's verdicts on the sender (lower case: `pass`, `fail`…), when it gives them. `dmarcDomain` (optional): the
+     * domain the DMARC verdict was judged on (`header.from` of `Authentication-Results`); when given, a mail whose `From`
+     * mailbox has another domain is refused (`SENDER_AUTH_FAILED`).
+     */
     readonly authentication?: {
         readonly dmarc?: string;
         readonly dkim?: string;
         readonly spf?: string;
+        readonly dmarcDomain?: string;
     };
 }
 /**

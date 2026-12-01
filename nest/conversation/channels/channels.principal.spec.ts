@@ -21,10 +21,12 @@ describe('channel controller — every route is a human session\'s', () => {
     interceptors: [ConversationHumanSessionInterceptor, ConversationChannelErrorInterceptor],
   }));
 
-  it('lists the three routes of the family and nothing else', () => {
+  it('lists the five routes of the family and nothing else (lots C9.1, C9.2: a channel linked by code, by name)', () => {
     expect(routesOf(ConversationChannelsController).map((route) => `${route.method} ${route.path}`).sort()).toEqual([
+      'DELETE /api/v1/conversation/me/channels/:channel/links/:linkId',
       'DELETE /api/v1/conversation/me/channels/telegram/links/:linkId',
       'GET /api/v1/conversation/me/channels',
+      'POST /api/v1/conversation/me/channels/:channel/link-code',
       'POST /api/v1/conversation/me/channels/telegram/link-code',
     ]);
   });

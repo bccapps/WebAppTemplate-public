@@ -66,6 +66,66 @@ export interface AttachmentsPort {
     /** Lets the person pick and upload a file: the host answers with the opaque reference, or `null` when nothing was picked. */
     pick?(): Promise<PickedAttachment | null>;
 }
+/** The files the person staged in the composer, sent with the message; the app uploads and owns them (opaque `ref`s). */
+export interface FilesPort {
+    /** Opens the app's picker and uploads what was chosen: the file(s) as opaque references, or `null` (or `[]`) when nothing was picked. */
+    pick(): Promise<PickedAttachment | PickedAttachment[] | null>;
+    /** The person removed a staged file before sending: the app may delete its upload. A failure changes nothing for the person. */
+    remove?(file: PickedAttachment): MaybePromise<void>;
+    /** Most files that can be staged at once; default: no limit. */
+    maxFiles?: number;
+}
+/** A person (or anything the app can name in a message) offered after an `@` in the composer. */
+export interface MentionSuggestion {
+    id: string;
+    /** Drawn in the list (host data, as text). */
+    label: string;
+    /** A second line (a role, an address), drawn as text. */
+    detail?: string;
+    /** What replaces the typed `@query` in the field (a space follows); default `@<label>`. */
+    insert?: string;
+}
+export interface MentionContext {
+    conversationId?: string;
+    threadId?: string;
+}
+/** The app's suggestions for `@query` (the text typed after an `@`, possibly empty): the kit shows at most 8, in the order given. */
+export interface MentionsPort {
+    suggest(query: string, context: MentionContext): MaybePromise<MentionSuggestion[]>;
+}
+/** What the composer keeps for a conversation between two visits: the typed text and the staged files. */
+export interface ComposerDraft {
+    text: string;
+    files?: PickedAttachment[];
+}
+/** Where drafts are kept, by conversation: the app's storage. Default (no port): an in-memory store of the provider. */
+export interface DraftsPort {
+    load(key: string): MaybePromise<ComposerDraft | undefined>;
+    /** `null` forgets the draft (the field was emptied or sent). Called at each change: a slow store debounces itself. */
+    save(key: string, draft: ComposerDraft | null): void;
+}
+/** An offer of the app shown as a chip above the field (a Quest offer, a quick reply). */
+export interface ComposerSuggestion {
+    id: string;
+    /** Drawn on the chip (host data, as text). */
+    label: string;
+    /** What the chip writes (default: `label`). */
+    text?: string;
+    /** `send` (default): the text goes out as a line, like an intent chip; `fill`: it is put in the field for the person to edit. */
+    mode?: 'send' | 'fill';
+    /** Instead of a line, the chip invokes this command (an `invoke` input). */
+    command?: string;
+    slots?: Record<string, string>;
+}
+export interface SuggestionsContext {
+    conversationId?: string;
+    threadId?: string;
+}
+/** The app's current offers; `subscribe` tells the kit when they change. */
+export interface SuggestionsPort {
+    list(context: SuggestionsContext): MaybePromise<ComposerSuggestion[]>;
+    subscribe?(listener: () => void): () => void;
+}
 export interface ThemePort {
     /** Extra `--vcc-*` custom properties set on the kit root (a theme may rather override them in CSS). */
     tokens?: Record<string, string>;
@@ -82,6 +142,14 @@ export interface KitPorts {
     frame?: FramePort;
     openLink?(href: string): void;
     attachments?: AttachmentsPort;
+    /** Files staged in the composer and sent with the message (takes the place of `attachments.pick` in the composer). */
+    files?: FilesPort;
+    /** `@` suggestions in the composer. */
+    mentions?: MentionsPort;
+    /** Drafts by conversation (default: in memory). */
+    drafts?: DraftsPort;
+    /** Offers shown as chips above the field. */
+    suggestions?: SuggestionsPort;
     theme?: ThemePort;
     trace?(tag: string, fields: TraceFields): void;
     /** Idempotent-retry id of an output; default: derived from the clock and a counter. */

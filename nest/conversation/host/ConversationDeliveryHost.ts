@@ -18,6 +18,7 @@ import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConversationMessageRefs } from '../links/ConversationMessageRefs';
 import { CONVERSATION_LOG, CONVERSATION_TARGET_RESOLVER, type ConversationLog, type ConversationTargetResolver, type ResolvedDelivery } from '../ports';
+import { channelDeliveryFor } from './channelDeliveryContext';
 import { ConversationKeyService } from './ConversationKeyService';
 import { PressBindings } from './pressBindings';
 
@@ -99,7 +100,8 @@ export class ConversationDeliveryHost implements DeliveryHost {
   ) {}
 
   async resolve(request: DeliverRequest): Promise<DeliveryTarget | undefined> {
-    const resolved = await this.targets?.resolve(request);
+    // A delivery the module itself is making on a webhook channel (lots C9.x, `ConversationChannelDeliveries`) first: exactly that request, this call chain.
+    const resolved = channelDeliveryFor(request) ?? (await this.targets?.resolve(request));
     if (resolved === undefined) {
       this.trace(request, 'info', 'NO_TARGET');
       return undefined;

@@ -10,6 +10,7 @@ import { jsx as _jsx } from "react/jsx-runtime";
 import { useEffect, useMemo } from 'react';
 import { CORE_SCHEMA_RANGE, KitSchemaRefused, schemaAccepted } from './contractMeta.js';
 import { KitContext } from './context.js';
+import { createMemoryDrafts } from './drafts.js';
 import { createTranslate } from './i18n.js';
 import { resolveSkin } from './skins.js';
 import { themeStyle } from './theme.js';
@@ -25,7 +26,9 @@ export function KitProvider({ ports, skin, schemaVersion, slots, onRefused, chil
             onRefused?.(new KitSchemaRefused(schemaVersion));
     }, [accepted, schemaVersion, onRefused]);
     const resolved = useMemo(() => resolveSkin(skin), [skin]);
-    const value = useMemo(() => ({ ports, skin: resolved, t, slots: slots ?? {} }), [ports, resolved, t, slots]);
+    const memoryDrafts = useMemo(createMemoryDrafts, []);
+    const drafts = ports.drafts ?? memoryDrafts;
+    const value = useMemo(() => ({ ports, skin: resolved, t, slots: slots ?? {}, drafts }), [ports, resolved, t, slots, drafts]);
     if (!accepted) {
         return (_jsx("div", { role: "alert", className: "vcc vcc-refused", children: t('conv.kit.schemaRefused', { range: CORE_SCHEMA_RANGE, found: schemaVersion }) }));
     }

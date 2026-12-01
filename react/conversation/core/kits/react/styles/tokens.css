@@ -68,6 +68,26 @@
   --vcc-frame-fg: #1c1c1e;
   --vcc-frame-border: #c9c9d0;
   --vcc-frame-backdrop: rgba(20, 20, 24, 0.55);
+
+  --vcc-day-fg: #55555c;
+  --vcc-day-border: #c9c9d0;
+
+  --vcc-fold-max-height: 12rem;
+  --vcc-fold-edge: #8a8a94;
+
+  --vcc-deco-mark-bg: #fff2a8;
+  --vcc-deco-mark-fg: #1c1c1e;
+  --vcc-deco-mention-bg: #d6e4ff;
+  --vcc-deco-mention-fg: #0b3a8c;
+  --vcc-deco-accent-bg: #e6defa;
+  --vcc-deco-accent-fg: #2d1b69;
+
+  --vcc-mention-bg: #ffffff;
+  --vcc-mention-fg: #1c1c1e;
+  --vcc-mention-border: #8a8a94;
+  --vcc-mention-detail-fg: #55555c;
+  --vcc-mention-active-bg: #0b57d0;
+  --vcc-mention-active-fg: #ffffff;
 }
 
 /* Dark mode is `data-color-scheme` on the root (AgentHub's switch), distinct from a theme. */
@@ -117,6 +137,21 @@
   --vcc-frame-fg: #ececf1;
   --vcc-frame-border: #4a4a52;
   --vcc-frame-backdrop: rgba(0, 0, 0, 0.7);
+  --vcc-day-fg: #a9a9b3;
+  --vcc-day-border: #4a4a52;
+  --vcc-fold-edge: #8a8a94;
+  --vcc-deco-mark-bg: #5c4d00;
+  --vcc-deco-mark-fg: #fff6c9;
+  --vcc-deco-mention-bg: #1d3a63;
+  --vcc-deco-mention-fg: #cfe0ff;
+  --vcc-deco-accent-bg: #3a2f66;
+  --vcc-deco-accent-fg: #e6defa;
+  --vcc-mention-bg: #202024;
+  --vcc-mention-fg: #ececf1;
+  --vcc-mention-border: #8a8a94;
+  --vcc-mention-detail-fg: #a9a9b3;
+  --vcc-mention-active-bg: #8ab4f8;
+  --vcc-mention-active-fg: #0b1a33;
 }
 
 /* The token table of the `scene` skin (Quest): a dialogue window, the player's lines as choices. An app remaps these on its own game tokens. */
@@ -153,4 +188,19 @@
   --vcc-frame-bg: #2a2118;
   --vcc-frame-fg: #f4ecd8;
   --vcc-frame-border: #8a6b3a;
+  --vcc-day-fg: #cdbf9c;
+  --vcc-day-border: #8a6b3a;
+  --vcc-fold-edge: #8a6b3a;
+  --vcc-deco-mark-bg: #5c4a12;
+  --vcc-deco-mark-fg: #ffe9a8;
+  --vcc-deco-mention-bg: #3b2d1c;
+  --vcc-deco-mention-fg: #ffd36b;
+  --vcc-deco-accent-bg: #1f2a3a;
+  --vcc-deco-accent-fg: #f4ecd8;
+  --vcc-mention-bg: #1f1810;
+  --vcc-mention-fg: #f4ecd8;
+  --vcc-mention-border: #8a6b3a;
+  --vcc-mention-detail-fg: #cdbf9c;
+  --vcc-mention-active-bg: #ffd36b;
+  --vcc-mention-active-fg: #1b1408;
 }

@@ -28,3 +28,18 @@ export declare function inputOfLine(line: string, context: LineContext): Inbound
 export declare function coreLang(lang: string): string;
 /** Lines past this length are not offered to the recognisers (the core bounds what it reads). */
 export declare const RECOGNISE_MAX = 2000;
+/** The `@query` the caret sits in: where the `@` is and what was typed after it. */
+export interface MentionToken {
+    start: number;
+    query: string;
+}
+/**
+ * The mention being typed at `caret`: an `@` at the start of the text or after a space, followed by up to 40 characters that hold no
+ * space and no other `@`. `null` when the caret is not in one (an address such as `ana@host` is not a mention).
+ */
+export declare function mentionAt(text: string, caret: number): MentionToken | null;
+/** The text and the caret after a mention is chosen: `@query` becomes `insert` and a space. */
+export declare function insertMention(text: string, caret: number, token: MentionToken, insert: string): {
+    text: string;
+    caret: number;
+};

@@ -139,6 +139,11 @@ export function describeConversationApiConformance(name: string, database: () =>
         await expectCode(h.api.notify(0, notice()), 'INVALID_INPUT');
       });
 
+      it('a recipient the module could not handle is reported failed, never taken for an inactive account', async () => {
+        jest.spyOn(h.directory, 'isActive').mockRejectedValueOnce(new Error('directory down'));
+        expect(await h.api.notify(PERSON, notice({ dedupKey: 'n-failed' }))).toMatchObject({ userId: PERSON, inbox: 'failed', noticeId: null, external: [], outcome: 'failed' });
+      });
+
       it('notifyAdmins reaches only the ACTIVE administrators, whatever the directory lists', async () => {
         h.directory.listedAdmins = [ADMIN_ID, 4, 5, PERSON];
         const reports = await h.api.notifyAdmins(notice({ category: 'security', dedupKey: 'adm-1' }));

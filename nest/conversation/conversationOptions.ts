@@ -11,6 +11,7 @@ import type { ModuleMetadata, Type } from '@nestjs/common';
 import type { ConversationAdminRoutesOptions } from './admin/ConversationAdminController';
 import type { HostHandlers, TicketStore } from './core/kits/nest';
 import type { HandlerName } from './host/lazyHandlers';
+import type { ConversationInboundOptions } from './inbound/inboundOptions';
 import type { ConversationNotifyOptions, ConversationNotifyRoutesOptions } from './notify/notifyOptions';
 import type { ConversationTelegramOptions } from './telegram/telegramOptions';
 import { resolveParticipantRule, resolveTicketRoutes, type ConversationHumanSession, type ConversationParticipantRule, type ConversationTicketRoutesOptions, type ResolvedTicketRoutes } from './tickets/ticketPorts';
@@ -99,6 +100,11 @@ export interface ConversationModuleOptions {
   telegram?: ConversationTelegramOptions;
   /** The notification lot (notifier, in-app box, Web Push, e-mail, webhook, caps, retention); every key is optional, a notifier without channels still fills the in-app box. */
   notify?: ConversationNotifyOptions;
+  /**
+   * The webhook channels (lots C9.1 e-mail inbound, C9.2 Slack): the app's instances (`instances`, a source read at start-up and every 30 s), Slack's HTTP
+   * client, the e-mail options. Present = the public route `POST /api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]` exists; absent = none.
+   */
+  inbound?: ConversationInboundOptions;
   /** The kit's tick poller and the maintenance loops on worker processes. Default true; tests turn it off and drive the services. */
   background?: boolean;
 }

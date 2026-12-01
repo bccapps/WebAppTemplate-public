@@ -277,6 +277,12 @@ export type UtilRequest = {
      */
     labelHumans?: boolean;
     /**
+     * Prefix only the humans that have a label (`labels` or a first name), and only when the window shows at least
+     * two distinct such speakers (single-speaker windows keep plain lines); absent = false. Ignored when
+     * `labelHumans` is true (that one prefixes every human). Since contract 1.6.0.
+     */
+    labelNamedHumans?: boolean;
+    /**
      * Templates of the translation keys the messages' parts use (a card's summary).
      */
     translations?: {

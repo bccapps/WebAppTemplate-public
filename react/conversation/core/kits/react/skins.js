@@ -36,11 +36,11 @@ function reducedMotion() {
 function Dots({ label }) {
     return (_jsxs("span", { className: "vcc-dots", role: "status", children: [_jsxs("span", { "aria-hidden": "true", className: "vcc-dots__glyphs", children: [_jsx("span", { className: "vcc-dots__dot" }), _jsx("span", { className: "vcc-dots__dot" }), _jsx("span", { className: "vcc-dots__dot" })] }), _jsx("span", { className: "vcc-sr", children: label })] }));
 }
-function PlainLine({ text }) {
-    return _jsx("span", { children: text });
+function PlainLine({ text, decorate }) {
+    return _jsx("span", { children: decorate ? decorate(text) : text });
 }
 /** A line written letter by letter on the host's clock: a click shows all of it, « reduced motion » shows it at once, a screen reader gets the whole line once. */
-function TypedLine({ text }) {
+function TypedLine({ text, decorate }) {
     const { clock } = useKit().ports;
     const [start] = useState(() => clock.now());
     const [still] = useState(reducedMotion);
@@ -49,8 +49,8 @@ function TypedLine({ text }) {
     const shown = still || skipped ? text.length : Math.floor((now - start) / TYPING_TICK_MS) * CHARS_PER_TICK;
     const done = shown >= text.length;
     if (done)
-        return _jsx("span", { children: text });
-    return (_jsxs(_Fragment, { children: [_jsx("span", { "aria-hidden": "true", className: "vcc-typed", onClick: () => setSkipped(true), children: text.slice(0, Math.max(0, shown)) }), _jsx("span", { className: "vcc-sr", role: "status", children: text })] }));
+        return _jsx("span", { children: decorate ? decorate(text) : text });
+    return (_jsxs(_Fragment, { children: [_jsx("span", { "aria-hidden": "true", className: "vcc-typed", onClick: () => setSkipped(true), children: decorate ? decorate(text.slice(0, Math.max(0, shown))) : text.slice(0, Math.max(0, shown)) }), _jsx("span", { className: "vcc-sr", role: "status", children: text })] }));
 }
 function sceneLine(props) {
     return props.typed ? _jsx(TypedLine, { ...props }) : _jsx(PlainLine, { ...props });

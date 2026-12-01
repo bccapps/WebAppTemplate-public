@@ -7,31 +7,21 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useKit } from '../context.js';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MentionList } from '../composer/MentionList.js';
+import { StagedFiles } from '../composer/StagedFiles.js';
+import { SuggestionChips, useSuggestions } from '../composer/SuggestionChips.js';
+import { useComposerField } from '../composer/useComposerField.js';
+import { useMentions } from '../composer/useMentions.js';
+import { useSend } from '../composer/useSend.js';
+import { RECOGNISE_MAX, coreLang, parseSlash } from '../composerLogic.js';
+import { useKit, useThread } from '../context.js';
 import { useCore, useEmit, useNow, useTextOf } from '../hooks.js';
-import { RECOGNISE_MAX, coreLang, inputOfLine, parseSlash } from '../composerLogic.js';
 import { ErrorLine } from '../render/parts.js';
 import { ChoiceChips } from './ChoiceChips.js';
 const TYPING_IDLE_MS = 3000;
-/** `intentOfLine` for a line, at send time (the field's own hint may be a tick behind). */
-function useRecogniser(props) {
-    const { core } = useKit().ports;
-    const { intents, translations, kind } = props;
-    return useCallback(async (line) => {
-        if (!intents || intents.length === 0 || line.length > RECOGNISE_MAX)
-            return undefined;
-        try {
-            const answer = await core({ fn: 'intentOfLine', line, intents, ...(translations ? { translations } : {}), ...(kind ? { kind } : {}) });
-            return answer.fn === 'intentOfLine' ? answer.intent : undefined;
-        }
-        catch {
-            return undefined;
-        }
-    }, [core, intents, translations, kind]);
-}
 /** `typing { active }` while the person types: on at the first key, off after a quiet moment (host clock), at the send, or when emptied. */
-function useTyping(value, enabled) {
+function useTyping(value, enabled, edits) {
     const emit = useEmit();
     const [active, setActive] = useState(false);
     const lastKey = useRef(0);
@@ -42,7 +32,7 @@ function useTyping(value, enabled) {
         void emit({ type: 'typing', active: next });
     }, [emit]);
     useEffect(() => {
-        if (!enabled)
+        if (!enabled || edits === 0)
             return;
         if (value === '') {
             if (active)
@@ -52,7 +42,7 @@ function useTyping(value, enabled) {
         lastKey.current = clock.now();
         if (!active)
             set(true);
-    }, [value]);
+    }, [edits]);
     useEffect(() => {
         if (active && now - lastKey.current >= TYPING_IDLE_MS)
             set(false);
@@ -74,49 +64,48 @@ function useHints(value, props) {
         : null, 'matchCommand');
     return { intent: intents?.find((entry) => entry.id === of?.intent), command: match?.found?.command };
 }
-/** The text of the field; a draft the host gives back (after a failure) replaces it when it changes. */
-function useDraftValue(draft) {
-    const [value, setValue] = useState(draft ?? '');
-    const [last, setLast] = useState(draft);
-    if (draft !== last) {
-        setLast(draft);
-        if (draft !== undefined)
-            setValue(draft);
-    }
-    return [value, setValue];
-}
-/** What sending the field does: a command, or a text with the intent the core recognised; the burst is the core's, so nothing blocks the field. */
-function useSend(props, value, setValue, stopTyping) {
-    const emit = useEmit();
-    const recognise = useRecogniser(props);
-    const [pending, setPending] = useState(0);
-    const [error, setError] = useState(null);
-    const submit = async () => {
-        const line = value;
-        if (props.lock !== undefined || line.trim() === '')
-            return;
-        const intent = parseSlash(line) === null ? await recognise(line) : undefined;
-        const { replyTo, replyToCard, threadId } = props;
-        setValue('');
-        stopTyping();
-        setPending((n) => n + 1);
-        const result = await emit(inputOfLine(line, { intent, replyTo, replyToCard, threadId }));
-        setPending((n) => n - 1);
-        if (result.ok)
-            return;
-        setError(result.code);
-        setValue((current) => (current === '' ? line : current));
+/** Stages what the app's picker uploaded (the `files` port), up to its `maxFiles`; a failing picker is an error line, never a crash. */
+function useStaging(field, send) {
+    const files = useKit().ports.files;
+    const { setFiles } = field;
+    const full = files?.maxFiles !== undefined && field.files.length >= files.maxFiles;
+    const pick = files
+        ? async () => {
+            try {
+                const picked = await files.pick();
+                const list = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+                if (list.length === 0)
+                    return;
+                setFiles((current) => {
+                    const fresh = list.filter((file) => !current.some((known) => known.ref === file.ref));
+                    return [...current, ...fresh].slice(0, files.maxFiles ?? Number.POSITIVE_INFINITY);
+                });
+            }
+            catch {
+                send.setError('PICK_FAILED');
+            }
+        }
+        : undefined;
+    const remove = (file) => {
+        setFiles((current) => current.filter((known) => known.ref !== file.ref));
+        try {
+            void Promise.resolve(files?.remove?.(file)).catch(() => undefined);
+        }
+        catch {
+            // The app's cleanup failing changes nothing for the person.
+        }
     };
-    return { pending, error, submit };
+    return { pick, remove, full };
 }
-function ComposerBar({ props, field }) {
+function ComposerBar({ props, field, send, staging }) {
     const { skin, t, ports } = useKit();
     const { Button } = skin.primitives;
     const emit = useEmit();
     const locked = props.lock !== undefined;
     const attachments = ports.attachments;
-    const attach = attachments?.pick ? () => attachments.pick?.() ?? Promise.resolve(null) : undefined;
-    return (_jsxs("div", { className: "vcc-composer__bar", children: [props.shortcuts?.map((shortcut) => (_jsx(Button, { kind: "plain", disabled: locked, onClick: () => void emit({ type: 'invoke', command: shortcut.command, ...(shortcut.slots ? { slots: shortcut.slots } : {}) }), children: shortcut.label }, shortcut.command))), attach ? (_jsx(Button, { kind: "plain", disabled: locked, onClick: () => void pickFile(attach, emit, field.value, field.setValue), children: t('conv.composer.attach') })) : null, _jsx(Button, { kind: "primary", disabled: locked || field.value.trim() === '', busy: field.pending > 0, onClick: () => void field.submit(), children: t('conv.composer.send') })] }));
+    const legacy = attachments?.pick ? () => attachments.pick?.() ?? Promise.resolve(null) : undefined;
+    const attach = staging.pick ?? (legacy ? () => pickFile(legacy, emit, field.text, field.setText) : undefined);
+    return (_jsxs("div", { className: "vcc-composer__bar", children: [props.shortcuts?.map((shortcut) => (_jsx(Button, { kind: "plain", disabled: locked, onClick: () => void emit({ type: 'invoke', command: shortcut.command, ...(shortcut.slots ? { slots: shortcut.slots } : {}) }), children: shortcut.label }, shortcut.command))), attach ? (_jsx(Button, { kind: "plain", disabled: locked || staging.full, onClick: () => void attach(), children: t('conv.composer.attach') })) : null, _jsx(Button, { kind: "primary", disabled: locked || (field.text.trim() === '' && field.files.length === 0), busy: send.pending > 0, onClick: () => void send.submit(), children: t('conv.composer.send') })] }));
 }
 function chipsOf(props) {
     if (!props.intents || props.intents.length === 0)
@@ -134,23 +123,66 @@ function chipsOf(props) {
  * recognises as an intent chip goes out with its `intent` (and « Did you mean: … ? » offers the chip); a phrase the core
  * would run as a command shows a hint (never a decision: the line still goes out as `text`). Lines are never merged and the
  * field is not blocked between two quick lines (the burst is the core's); a locked field says why and sends nothing.
+ *
+ * Optional, through ports (the composer is complete without any): `mentions` (`@` suggestions, keyboard-driven), `drafts` (the field
+ * kept per conversation, in memory by default), `files` (files staged and sent with the message), `suggestions` (the app's chips above the field).
  */
 export function Composer(props) {
-    const { t } = useKit();
+    const { t, ports } = useKit();
+    const { conversationId } = useThread();
     const textOf = useTextOf();
-    const [value, setValue] = useDraftValue(props.draft);
-    const stopTyping = useTyping(value, props.typingEvents !== false);
-    const field = { value, setValue, ...useSend(props, value, setValue, stopTyping) };
-    const hints = useHints(field.value, props);
+    const field = useComposerField(props.draft, props.draftKey ?? conversationId);
+    const stopTyping = useTyping(field.text, props.typingEvents !== false, field.edits);
+    const send = useSend(props, field, stopTyping);
+    const staging = useStaging(field, send);
+    const hints = useHints(field.text, props);
+    const offers = useSuggestions({ ...(conversationId === undefined ? {} : { conversationId }), ...(props.threadId === undefined ? {} : { threadId: props.threadId }) });
+    const input = useRef(null);
+    const [caret, setCaret] = useState(0);
+    const nextCaret = useRef(null);
+    const mentions = useMentions({
+        port: ports.mentions,
+        text: field.text,
+        caret,
+        context: { ...(conversationId === undefined ? {} : { conversationId }), ...(props.threadId === undefined ? {} : { threadId: props.threadId }) },
+        onPick: (text, at) => {
+            nextCaret.current = at;
+            field.setText(text);
+            setCaret(at);
+        },
+    });
+    useLayoutEffect(() => {
+        if (nextCaret.current === null || input.current === null)
+            return;
+        input.current.setSelectionRange(nextCaret.current, nextCaret.current);
+        nextCaret.current = null;
+    });
     const locked = props.lock !== undefined;
     const onKeyDown = (event) => {
+        if (mentions.onKeyDown(event)) {
+            event.preventDefault();
+            return;
+        }
         if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing)
             return;
         event.preventDefault();
-        void field.submit();
+        void send.submit();
     };
-    const state = locked ? 'locked' : field.pending > 0 ? 'sending' : hints.command ? 'commandRecognized' : hints.intent ? 'suggesting' : field.value ? 'typing' : 'idle';
-    return (_jsxs("form", { className: "vcc-composer", "data-vcc-state": state, onSubmit: (event) => event.preventDefault(), children: [chipsOf(props), locked ? _jsx("p", { className: "vcc-composer__locked", role: "status", children: t(`conv.composer.locked.${props.lock}`) }) : null, _jsx("textarea", { className: "vcc-composer__field", value: field.value, rows: 1, disabled: locked, placeholder: t('conv.composer.placeholder'), "aria-label": t('conv.composer.placeholder'), onChange: (event) => field.setValue(event.target.value), onKeyDown: onKeyDown }), hints.intent ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.suggest', { label: textOf(hints.intent.label) }) }) : null, hints.command ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.command', { command: hints.command }) }) : null, _jsx(ComposerBar, { props: props, field: field }), field.error === null ? null : _jsx(ErrorLine, { code: field.error })] }));
+    const onOffer = (suggestion) => {
+        if (suggestion.mode === 'fill' && suggestion.command === undefined) {
+            const line = suggestion.text ?? suggestion.label;
+            field.setText((current) => (current === '' ? line : `${current} ${line}`));
+            input.current?.focus();
+            return;
+        }
+        void send.offer(suggestion);
+    };
+    const state = locked ? 'locked' : send.pending > 0 ? 'sending' : hints.command ? 'commandRecognized' : hints.intent ? 'suggesting' : field.text || field.files.length > 0 ? 'typing' : 'idle';
+    const withMentions = ports.mentions !== undefined;
+    return (_jsxs("form", { className: "vcc-composer", "data-vcc-state": state, onSubmit: (event) => event.preventDefault(), children: [chipsOf(props), _jsx(SuggestionChips, { suggestions: offers, disabled: locked, onPick: onOffer }), locked ? _jsx("p", { className: "vcc-composer__locked", role: "status", children: t(`conv.composer.locked.${props.lock}`) }) : null, _jsx("textarea", { ref: input, className: "vcc-composer__field", value: field.text, rows: 1, disabled: locked, placeholder: t('conv.composer.placeholder'), "aria-label": t('conv.composer.placeholder'), ...(withMentions ? { 'aria-autocomplete': 'list' } : {}), ...(mentions.open ? { 'aria-controls': mentions.listId, 'aria-activedescendant': mentions.optionId(mentions.active) } : {}), onChange: (event) => {
+                    field.setText(event.target.value);
+                    setCaret(event.target.selectionStart);
+                }, onSelect: (event) => setCaret(event.currentTarget.selectionStart), onKeyDown: onKeyDown }), withMentions ? _jsx(MentionList, { mentions: mentions }) : null, _jsx(StagedFiles, { files: field.files, disabled: locked, onRemove: staging.remove }), hints.intent ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.suggest', { label: textOf(hints.intent.label) }) }) : null, hints.command ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.command', { command: hints.command }) }) : null, _jsx(ComposerBar, { props: props, field: field, send: send, staging: staging }), send.error === null ? null : _jsx(ErrorLine, { code: send.error })] }));
 }
 async function pickFile(pick, emit, caption, setValue) {
     const file = await pick();

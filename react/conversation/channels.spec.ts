@@ -104,6 +104,19 @@ describe('channels calls', () => {
     ]);
   });
 
+  it('lots C9.1, C9.2: a code and an unlink of a channel linked by code (channel and ids encoded)', async () => {
+    outcome = { ok: [] };
+    calls.length = 0;
+    await conversationApi.channelLinkCode('slack', 'T0WORK');
+    await conversationApi.channelLinkCode('email');
+    await conversationApi.unlinkChannel('slack', 'a/b');
+    expect(calls).toEqual([
+      { method: 'POST', url: 'https://hub.test/api/v1#conversation/conversation/me/channels/slack/link-code', body: { instance: 'T0WORK' } },
+      { method: 'POST', url: 'https://hub.test/api/v1#conversation/conversation/me/channels/email/link-code', body: {} },
+      { method: 'DELETE', url: 'https://hub.test/api/v1#conversation/conversation/me/channels/slack/links/a%2Fb' },
+    ]);
+  });
+
   it('keeps the channel error codes of the server (CHANNEL_UNAVAILABLE)', async () => {
     outcome = { fail: { code: 'CHANNEL_UNAVAILABLE', statusCode: 409 } };
     await expect(conversationApi.telegramLinkCode()).rejects.toEqual({ code: 'CHANNEL_UNAVAILABLE', status: 409, details: null });

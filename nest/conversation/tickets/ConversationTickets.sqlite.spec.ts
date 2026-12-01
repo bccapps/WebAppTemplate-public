@@ -8,6 +8,7 @@
  */
 
 import { describeTicketRoutes, describeTicketRoutesOff } from '../testing/ticketRoutes.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeTicketRoutes('SQLite', () => ({ type: 'sqlite' }));
-describeTicketRoutesOff('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeTicketRoutes', () => describeTicketRoutes('SQLite', () => ({ type: 'sqlite' })));
+describeOnSqlite('describeTicketRoutesOff', () => describeTicketRoutesOff('SQLite', () => ({ type: 'sqlite' })));

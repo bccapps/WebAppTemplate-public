@@ -7,11 +7,23 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { collectPlugins } from '../common/plugins/AppPlugin';
+import { RequireAdmin, RequireAuth } from '../common/plugins/guards';
 import { ConversationCoreUnavailableError, conversationCoreLoader, createLazyLoader } from './loadConversationCore';
 import { createConversationPlugin, plugin } from './plugin';
 import { conversationPluginState } from './pluginState';
+
+vi.mock('./host/components/ConversationInboxBadge', () => ({ ConversationInboxBadge: () => createElement('i', null, 'badge') }));
+
+const renderBadge = (headerBadge: boolean | 'admins', props: { isAuth: boolean; isAdmin: boolean }): string => {
+  const { HeaderActions } = createConversationPlugin({ headerBadge });
+  if (!HeaderActions) return '';
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(HeaderActions, { ...props, navigate: vi.fn() } as never)));
+};
 
 describe('conversation plugin', () => {
   it('is collected like any plugin and, without options, contributes nothing to the shell', () => {
@@ -33,6 +45,27 @@ describe('conversation plugin', () => {
     expect(createConversationPlugin({ routes: true }).routes?.[0].path).toBe('/conversation');
     createConversationPlugin(undefined);
     expect(conversationPluginState.adminChannels).toBe(false);
+  });
+});
+
+describe('conversation plugin: admin-only visibility (interaction\'s default)', () => {
+  it('headerBadge: true shows a signed-in person, \'admins\' only an administrator, false nothing; a wrong value throws', () => {
+    expect(renderBadge(true, { isAuth: true, isAdmin: false })).toContain('badge');
+    expect(renderBadge(true, { isAuth: false, isAdmin: false })).toBe('');
+    expect(renderBadge('admins', { isAuth: true, isAdmin: true })).toContain('badge');
+    expect(renderBadge('admins', { isAuth: true, isAdmin: false })).toBe('');
+    expect(renderBadge('admins', { isAuth: false, isAdmin: false })).toBe('');
+    expect(createConversationPlugin({ headerBadge: false }).HeaderActions).toBeUndefined();
+    expect(() => createConversationPlugin({ headerBadge: 'everyone' as never })).toThrow(/headerBadge must be a boolean or "admins"/);
+    expect(() => createConversationPlugin({ routes: 1 as never })).toThrow(/routes must be a boolean or "admins"/);
+  });
+
+  it('routes: true is guarded by RequireAuth, \'admins\' by RequireAdmin, false adds no route', () => {
+    expect(createConversationPlugin({ routes: true }).routes?.[0].guard).toBe(RequireAuth);
+    const admins = createConversationPlugin({ routes: 'admins', path: '/inbox' }).routes;
+    expect(admins?.map((route) => route.path)).toEqual(['/inbox']);
+    expect(admins?.[0].guard).toBe(RequireAdmin);
+    expect(createConversationPlugin({ routes: false }).routes).toBeUndefined();
   });
 });
 

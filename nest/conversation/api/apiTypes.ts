@@ -46,9 +46,12 @@ export class ConversationApiError extends Error {
   }
 }
 
-/** One recipient's outcome of a notice: the notifier's result, with its summary (`delivered`: an external channel sent it; `inapp_only`; `inactive`: nothing written). */
+/**
+ * One recipient's outcome of a notice: the notifier's result, with its summary (`delivered`: an external channel sent it; `inapp_only`; `inactive`: nothing
+ * written; `failed`: an error stopped it, traced as a violation: count it as a failure, never as an inactive account).
+ */
 export interface ConversationNotifyReport extends NotifyRecipientResult {
-  outcome: 'delivered' | 'inapp_only' | 'inactive';
+  outcome: 'delivered' | 'inapp_only' | 'inactive' | 'failed';
 }
 
 /** A question as `ask` opened it (server side only, never a DTO). `id` is the ticket's opaque handle: what the app stores, the routes and the front use. */

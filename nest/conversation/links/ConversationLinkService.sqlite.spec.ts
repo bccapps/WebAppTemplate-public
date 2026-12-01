@@ -8,5 +8,6 @@
  */
 
 import { describeLinks } from '../testing/links.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeLinks('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeLinks', () => describeLinks('SQLite', () => ({ type: 'sqlite' })));

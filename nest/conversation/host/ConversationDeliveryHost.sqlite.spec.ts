@@ -8,5 +8,6 @@
  */
 
 import { describeDeliveryHost } from '../testing/deliveryHost.testkit';
+import { describeOnSqlite } from '../testing/sqliteDriver';
 
-describeDeliveryHost('SQLite', () => ({ type: 'sqlite' }));
+describeOnSqlite('describeDeliveryHost', () => describeDeliveryHost('SQLite', () => ({ type: 'sqlite' })));

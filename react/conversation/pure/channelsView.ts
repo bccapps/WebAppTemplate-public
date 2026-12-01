@@ -19,7 +19,22 @@ const CODE = /^[A-Za-z0-9_-]{8,128}$/;
 
 /** The person's Telegram channel, or null when the deployment has none. */
 export function telegramChannelOf(channels: readonly ConversationChannelDto[] | null | undefined): ConversationChannelDto | null {
-  return channels?.find((channel) => channel.channel === TELEGRAM) ?? null;
+  return channelOf(channels, TELEGRAM);
+}
+
+/** One channel of the person (`slack`, `email`…), or null when the deployment has none. */
+export function channelOf(channels: readonly ConversationChannelDto[] | null | undefined, name: string): ConversationChannelDto | null {
+  return channels?.find((channel) => channel.channel === name) ?? null;
+}
+
+/** Lots C9.1, C9.2: the text the person sends from the account to link — Slack: `link <code>` in a direct message to the app; e-mail: the code alone (first line). */
+export function linkMessageOf(channel: string, code: string): string {
+  return channel === 'email' ? code : `link ${code}`;
+}
+
+/** The label key of a webhook channel (`conversation.channels.<channel>.<key>`): Slack and e-mail have their words, any other channel Slack's. */
+export function channelLabelKey(channel: string, key: string): string {
+  return `conversation.channels.${channel === 'email' ? 'email' : 'slack'}.${key}`;
 }
 
 /** `https://t.me/<bot>?start=<code>`, or null when the bot's name is unknown or either part has an unexpected shape (never a URL built from anything else). */
