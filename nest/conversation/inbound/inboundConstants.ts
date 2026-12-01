@@ -9,12 +9,17 @@
 
 import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRef } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
+import { eventRawId as matrixEventRawId } from '../core/connectors/matrix/cjs';
 import { messageRawId as slackMessageRawId, parseSentRef } from '../core/connectors/slack/cjs';
 import type { PressBindingRule } from '../host/pressBindings';
 import type { ConversationLog, ConversationTraceOutcome } from '../ports';
 
-/** The webhook channels of the module (lots C9.1, C9.2, C9.3): each received on `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`. */
-export const INBOUND_CHANNELS = ['email', 'slack', 'discord'] as const;
+/**
+ * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4): each webhook one received on
+ * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix is POLLED instead (no route: `MatrixFleet`), but shares the instances, the
+ * router, the links and the deliveries.
+ */
+export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix'] as const;
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 
 export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
@@ -23,7 +28,7 @@ export const isInboundChannel = (value: unknown): value is InboundChannel => typ
  * The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one; Discord one
  * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there).
  */
-export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'] });
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [] });
 
 /** The route a call names (the path's third segment; absent = the channel's only route), or null when the channel has no such route. */
 export function routeOf(channel: InboundChannel, route: string | undefined): string | null {
@@ -32,8 +37,16 @@ export function routeOf(channel: InboundChannel, route: string | undefined): str
   return routes.includes(route) ? route : null;
 }
 
-/** The shape of an instance, per channel: Slack's workspace id, Discord's application id (a snowflake), the e-mail connector's mailbox name. */
-const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze({ slack: /^[TE][A-Z0-9]{2,31}$/, discord: /^\d{17,20}$/, email: /^[A-Za-z0-9_.-]{1,64}$/ });
+/**
+ * The shape of an instance, per channel: Slack's workspace id, Discord's application id (a snowflake), the e-mail connector's mailbox name, Matrix's bot
+ * account without its `@` (`<localpart>:<server>`, 64 characters at most: the key columns' width; the server may carry a port).
+ */
+const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze({
+  slack: /^[TE][A-Z0-9]{2,31}$/,
+  discord: /^\d{17,20}$/,
+  email: /^[A-Za-z0-9_.-]{1,64}$/,
+  matrix: /^(?=.{3,64}$)[A-Za-z0-9_.-]+:[a-z0-9.-]+(?::\d{1,5})?$/,
+});
 
 /** The instance of a path, of the channel's shape (`INSTANCE_SHAPES`). Anything else is refused before a lookup. */
 export function isInstanceOf(channel: InboundChannel, instance: unknown): instance is string {
@@ -83,7 +96,20 @@ export const DISCORD_PRESS_RULE: PressBindingRule = {
   },
 };
 
-/** The three traces of a webhook channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */
+/**
+ * Matrix's reply conventions (lot C9.4): a sent message is its event id (`ExecuteOutcome.sent`), its raw id the connector's `eventRawId(<room it was sent to>,
+ * <event>)`, the one an inbound reply's `replyToRef` (`m.in_reply_to`) hashes: the room is part of it, so a reply naming an event of ANOTHER room never finds
+ * a message sent elsewhere. A Matrix room has no button (the profile has none): the account, chat and message facts are never read.
+ */
+export const MATRIX_PRESS_RULE: PressBindingRule = {
+  accountFact: 'user',
+  chatFact: 'room',
+  messageFact: 'event',
+  messageRawId: (_instance, chat, message) => matrixEventRawId(chat, message),
+  sentRawId: (_instance, chat, sent) => matrixEventRawId(chat, sent),
+};
+
+/** The three traces of a channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */
 export type InboundTraceKind = 'inbound' | 'delivered' | 'refused';
 
 export function traceChannel(log: ConversationLog, channel: string, kind: InboundTraceKind, outcome: ConversationTraceOutcome, fields: Record<string, string | number | boolean>): void {

@@ -11,8 +11,8 @@ import { Column, Entity, PrimaryColumn } from 'typeorm';
 import { epochMillis } from '../core/kits/nest/entities/columns';
 
 /**
- * The polling state of ONE connector instance (a Telegram bot), shared by every worker: the offset (where `getUpdates` resumes), the lease that
- * makes one worker poll a bot at a time, and the health last seen. The key is `(channel, instance)`. `poll_offset` rather than `offset`: `OFFSET`
+ * The polling state of ONE connector instance (a Telegram bot, a Matrix account), shared by every worker: the offset (where `getUpdates` resumes) or, for
+ * Matrix, the opaque `/sync` token (`poll_token`, lot C9.4), the lease that makes one worker poll an instance at a time, and the health last seen. The key is `(channel, instance)`. `poll_offset` rather than `offset`: `OFFSET`
  * is a reserved word of SQL. No secret, no token, no personal data: the instance is the bot's PUBLIC id, `last_code` a fixed failure word.
  */
 @Entity({ name: 'conv_connector_state' })
@@ -26,6 +26,13 @@ export class ConvConnectorStateEntity {
   /** Every update below it is processed (the next `getUpdates` offset); null = nothing processed yet. */
   @Column({ name: 'poll_offset', type: 'bigint', nullable: true, transformer: epochMillis })
   pollOffset: number | null;
+
+  /**
+   * Matrix (lot C9.4): the `/sync` token every batch before it was handled by (the connector's `since`: opaque, NOT a secret, 512 visible characters at most);
+   * null = none stored (the connector then primes from now, no history). Telegram rows leave it null. Added nullable: `sync` adds it without loss.
+   */
+  @Column({ name: 'poll_token', type: 'varchar', length: 512, nullable: true })
+  pollToken: string | null;
 
   /** Token of the worker that polls this instance now; null = nobody. */
   @Column({ name: 'lease_owner', type: 'varchar', length: 36, nullable: true })

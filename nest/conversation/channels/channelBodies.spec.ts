@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from '@jest/globals';
-import { parseLinkCodeBody, parseLinkId } from './channelBodies';
+import { parseInstanceBody, parseLinkCodeBody, parseLinkId } from './channelBodies';
 import { ConversationChannelError } from './channelErrors';
 
 describe('channel route inputs', () => {
@@ -23,6 +23,13 @@ describe('channel route inputs', () => {
     expect(parseLinkCodeBody({ instance: null })).toEqual({});
     expect(parseLinkCodeBody({ instance: '424242', ignored: 'x' })).toEqual({ instance: '424242' });
     expect(parseLinkCodeBody([1, 2])).toEqual({});
+  });
+
+  it('reads the instance of a code linked channel: a workspace id, a mailbox name, a Matrix account without its @ (the colon is part of it); nothing else', () => {
+    expect(parseInstanceBody(undefined)).toEqual({});
+    expect(parseInstanceBody({ instance: 'T0WORK' })).toEqual({ instance: 'T0WORK' });
+    expect(parseInstanceBody({ instance: 'vxbot:matrix.example.org:8448' })).toEqual({ instance: 'vxbot:matrix.example.org:8448' });
+    for (const bad of ['', 'a b', '@vxbot:example.org', 'a/b', 'a;b', 'x'.repeat(65), 42, { $ne: 1 }]) expect(() => parseInstanceBody({ instance: bad })).toThrow(expect.objectContaining({ code: 'INVALID_INPUT', field: 'instance' }));
   });
 
   it.each([[{ instance: 424242 }], [{ instance: '' }], [{ instance: 'abc' }], [{ instance: '1'.repeat(21) }], [{ instance: '42 42' }], [{ instance: { $ne: 1 } }]])('refuses %j as INVALID_INPUT on `instance`', (body) => {

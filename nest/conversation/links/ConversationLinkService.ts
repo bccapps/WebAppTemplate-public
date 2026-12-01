@@ -10,7 +10,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { In, IsNull, LessThan, MoreThan, type Repository } from 'typeorm';
+import { In, IsNull, LessThan, MoreThan, Not, type Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import type { LinkOutcome, LinkPolicy, PendingLink } from '../core/types';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
@@ -178,6 +178,15 @@ export class ConversationLinkService {
   /** The link of a sender on one instance (who is this account?), or null. */
   async linkOfSender(channel: string, instance: string, senderRef: string): Promise<ConvChannelLinkEntity | null> {
     return this.links.findOne({ where: { channel, instance, senderRef } });
+  }
+
+  /**
+   * Lot C9.4 (Matrix): points a link at the room its owner last wrote from — ONE conditional statement on the link's id (a link removed meanwhile matches
+   * nothing). True when the address changed. The caller has identified the link by the sender's own keyed reference and bounded the address.
+   */
+  async moveAddress(linkId: string, address: string): Promise<boolean> {
+    const done = await this.links.update({ id: linkId, address: Not(address) }, { address });
+    return (done.affected ?? 0) === 1;
   }
 
   /**

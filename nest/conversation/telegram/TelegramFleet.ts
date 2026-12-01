@@ -13,6 +13,7 @@ import { InstanceRoleService } from '../../common/services/InstanceRoleService';
 import { ingestPolled, SecretRef, type HttpClient, type IngestedUpdate, type ParseContext } from '../core/connectors/core/cjs';
 import { botIdOf, isBotToken, TelegramConnector, type FilePort, type PollHealth } from '../core/connectors/telegram/cjs';
 import { ConversationConnectors } from '../host/ConversationConnectors';
+import { PollLoop, type PollSlot } from '../poll/PollLoop';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { CONVERSATION_LOG, CONVERSATION_OPTIONS, CONVERSATION_SECRET_KINDS, type ConversationLog } from '../ports';
@@ -34,23 +35,12 @@ export type TickOutcome =
   | { status: 'lost'; delayMs: number; handled: number }
   | { status: 'polled'; delayMs: number; updates: number; handled: number; unhandled: number; failed: number; ignored: number; skipped: number };
 
-interface BotRuntime {
+interface BotRuntime extends PollSlot {
   readonly spec: TelegramBotSpec;
   readonly connector: TelegramConnector;
-  readonly instance: string;
   readonly scope: 'operator' | 'user';
   /** The bot's `@username`: the spec's, else what `getMe` answered when the bot started (the link screen builds `t.me/<username>?start=<code>`). */
   readonly username: string | null;
-  /** This runtime's own lease owner: a bot removed and added again (`restart`) is ANOTHER owner, so the old runtime's cycle and the new one never both hold the lease. */
-  readonly owner: string;
-  busy: boolean;
-  owned: boolean;
-  stopped: boolean;
-  /** Set when the lease must be freed as soon as the cycle in flight ends (a cycle cannot be interrupted: it may be inside a long poll). */
-  releaseOnIdle: boolean;
-  /** The cycle in flight, for `stop()` to wait for (null between cycles). */
-  inflight: Promise<unknown> | null;
-  timer: NodeJS.Timeout | null;
 }
 
 /** What the admin screen reads about a bot of this process. */
@@ -65,9 +55,6 @@ export interface FleetBotStatus {
   username: string | null;
 }
 
-const MIN_DELAY_MS = 1_000;
-/** How long `stop()` waits for a cycle in flight before it frees the lease anyway (a long poll cannot be cut). */
-const STOP_WAIT_MS = 2_000;
 /** The poll failure words the fleet reports (the connector's own, plus ours); any other word (`HTTP_<n>`) is reported as `OTHER`. */
 export const POLL_CODES = ['LEASE_LOST', 'TOKEN_INVALID', 'WEBHOOK_SET', 'RATE_LIMITED', 'TELEGRAM_UNAVAILABLE', 'TIMEOUT', 'NETWORK', 'POLL_FAILED', 'POLL_BUSY', 'NOT_SUPPORTED', 'CYCLE_FAILED', 'OFFSET_STALE', 'OTHER'] as const;
 const pollCodeOf = (raw: string): string => (POLL_CODES as readonly string[]).includes(raw) ? raw : 'OTHER';
@@ -108,7 +95,8 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly starting = new Map<string, 'operator' | 'user'>();
   /** The bot ids being started: two different specs naming one bot (a token copied by another owner) must not both pass. */
   private readonly startingInstances = new Set<string>();
-  private polling = false;
+  /** The loop every polled connector shares (`PollLoop`: timers, one cycle at a time, the lease freed on stop). */
+  private readonly loop: PollLoop<BotRuntime, TickOutcome>;
   private reconcileTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -124,11 +112,21 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(CONVERSATION_TELEGRAM_HTTP) private readonly http: HttpClient,
     @Optional() @Inject(CONVERSATION_TELEGRAM_FILES) private readonly files: FilePort | null,
     @Optional() @Inject(CONVERSATION_TELEGRAM_BOT_SOURCE) private readonly source: TelegramBotSource | null,
-  ) {}
+  ) {
+    this.loop = new PollLoop(this.bots, states, {
+      channel: TELEGRAM_CHANNEL,
+      idleMs: options.idleMs,
+      cycle: (bot) => this.cycle(bot),
+      crashed: (bot) => {
+        this.log.trace('conversation.connector.poll', 'info', { instance: bot.instance, scope: bot.scope, code: 'CYCLE_FAILED' });
+        return { status: 'failed', code: 'CYCLE_FAILED', delayMs: options.idleMs };
+      },
+    });
+  }
 
   onApplicationBootstrap(): void {
     // `background` gates the poll LOOPS only: the bots are registered whenever the app lists them (a reply may leave from any process).
-    this.polling = this.runtime.background && this.role.isWorker();
+    this.loop.polling = this.runtime.background && this.role.isWorker();
     if (this.source === null) return;
     const loop = (): void => {
       void this.syncFromSource().finally(() => {
@@ -142,7 +140,7 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.polling = false;
+    this.loop.polling = false;
     if (this.reconcileTimer !== null) clearTimeout(this.reconcileTimer);
     this.reconcileTimer = null;
     await this.stop();
@@ -150,43 +148,12 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Stops every loop and frees every lease (another worker takes the bots at once). Bots stay registered. */
   async stop(): Promise<void> {
-    this.polling = false;
-    await Promise.all(
-      [...this.bots.values()].map(async (bot) => {
-        bot.stopped = true;
-        if (bot.timer !== null) clearTimeout(bot.timer);
-        bot.timer = null;
-        await this.settle(bot, STOP_WAIT_MS);
-        await this.releaseLease(bot);
-      }),
-    );
-  }
-
-  /** Waits (at most `capMs`) for the cycle in flight of a bot that was told to stop: it sees `stopped` at its next step. */
-  private async settle(bot: BotRuntime, capMs: number): Promise<void> {
-    if (bot.inflight === null) return;
-    let timer: NodeJS.Timeout | undefined;
-    const cap = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, capMs);
-      timer.unref?.();
-    });
-    await Promise.race([bot.inflight.catch(() => undefined), cap]);
-    clearTimeout(timer);
-  }
-
-  /** Frees the bot's lease now, or as soon as the cycle in flight ends (it still polls under it: freeing it earlier would let a new runtime poll too). */
-  private async releaseLease(bot: BotRuntime): Promise<void> {
-    if (bot.busy) bot.releaseOnIdle = true;
-    else await this.states.release(TELEGRAM_CHANNEL, bot.instance, bot.owner).catch(() => undefined);
+    await this.loop.stop();
   }
 
   /** Starts the loops of every registered bot (what `onApplicationBootstrap` does on a worker; a spec calls it to run the real loop). */
   start(): void {
-    this.polling = true;
-    for (const bot of this.bots.values()) {
-      bot.stopped = false;
-      if (bot.timer === null) this.schedule(bot, 0);
-    }
+    this.loop.start();
   }
 
   /** Reads the app's list and reconciles; a failing source is traced and changes nothing. */
@@ -276,7 +243,7 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
     this.bots.set(instance, bot);
     this.bySpec.set(keyOf(spec), instance);
     this.log.trace('conversation.telegram.bot', 'ok', { instance, scope, code: 'ADDED' });
-    if (this.polling) this.schedule(bot, 0);
+    if (this.loop.polling) this.loop.schedule(bot, 0);
     return { ok: true, instance };
   }
 
@@ -287,12 +254,10 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
   async remove(instance: string, options: { forget?: boolean } = {}): Promise<boolean> {
     const bot = this.bots.get(instance);
     if (bot === undefined) return false;
-    bot.stopped = true;
-    if (bot.timer !== null) clearTimeout(bot.timer);
     this.bots.delete(instance);
     this.bySpec.delete(keyOf(bot.spec));
     this.connectors.unregister(TELEGRAM_CHANNEL, instance);
-    await this.releaseLease(bot);
+    await this.loop.retire(bot);
     if (options.forget === true) await this.states.forget(TELEGRAM_CHANNEL, instance);
     this.log.trace('conversation.telegram.bot', 'ok', { instance, scope: bot.scope, code: 'REMOVED' });
     return true;
@@ -315,35 +280,13 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
   status(): FleetBotStatus[] {
     return [...this.bots.values()].map((bot) => {
       const health: PollHealth = bot.connector.pollHealth();
-      return { instance: bot.instance, scope: bot.scope, owned: bot.owned, running: !bot.stopped && this.polling, failures: health.failures, lastCode: health.lastCode, username: bot.username };
+      return { instance: bot.instance, scope: bot.scope, owned: bot.owned, running: !bot.stopped && this.loop.polling, failures: health.failures, lastCode: health.lastCode, username: bot.username };
     });
   }
 
   /** One poll cycle of one bot (the loop calls it; a spec drives it directly). Never throws. */
   async tick(instance: string): Promise<TickOutcome> {
-    const bot = this.bots.get(instance);
-    if (bot === undefined) return { status: 'unknown', delayMs: this.options.idleMs };
-    if (bot.busy) return { status: 'busy', delayMs: MIN_DELAY_MS };
-    if (bot.stopped) return { status: 'stopped', delayMs: this.options.idleMs };
-    bot.busy = true;
-    const running = this.guardedCycle(bot);
-    bot.inflight = running;
-    return running;
-  }
-
-  private async guardedCycle(bot: BotRuntime): Promise<TickOutcome> {
-    const { instance } = bot;
-    try {
-      return await this.cycle(bot);
-    } catch {
-      this.log.trace('conversation.connector.poll', 'info', { instance, scope: bot.scope, code: 'CYCLE_FAILED' });
-      return { status: 'failed', code: 'CYCLE_FAILED', delayMs: this.options.idleMs };
-    } finally {
-      bot.busy = false;
-      bot.inflight = null;
-      if (bot.releaseOnIdle && bot.stopped) await this.states.release(TELEGRAM_CHANNEL, bot.instance, bot.owner).catch(() => undefined);
-      bot.releaseOnIdle = false;
-    }
+    return this.loop.tick(instance);
   }
 
   /** The lease owner of a running bot (for a spec), or undefined. */
@@ -372,18 +315,6 @@ export class TelegramFleet implements OnApplicationBootstrap, OnModuleDestroy {
     } catch {
       return null;
     }
-  }
-
-  private schedule(bot: BotRuntime, delayMs: number): void {
-    if (bot.stopped || !this.polling) return;
-    bot.timer = setTimeout(() => void this.run(bot), delayMs);
-    bot.timer.unref?.();
-  }
-
-  private async run(bot: BotRuntime): Promise<void> {
-    bot.timer = null;
-    const outcome = await this.tick(bot.instance);
-    this.schedule(bot, Math.max(MIN_DELAY_MS, outcome.delayMs));
   }
 
   private parseContext(): ParseContext {

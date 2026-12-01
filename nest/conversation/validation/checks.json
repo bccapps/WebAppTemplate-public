@@ -1338,6 +1338,100 @@
       "mustNotHappen": []
     },
     {
+      "id": "conversation.channel.matrix.refused",
+      "module": "conversation",
+      "title": "Un compte Matrix n'est lancé que si son jeton se lit par sa référence, et qu'il est bien celui du compte configuré",
+      "description": "InboundInstances + MatrixFleet (lot C9.4) : l'instance Matrix (le compte du robot, son serveur, sa référence de jeton `matrix.accessToken`) est construite sans client HTTP injecté (le garde réseau juge l'adresse à chaque connexion ; privée ou http seulement avec allowPrivate) ; un jeton refusé par le port de secrets, une URL de serveur mal formée, un compte mal formé laissent l'instance en erreur (info avec INSTANCE_<code> : NOT_FOUND, BAD_CONFIG, SETUP_FAILED), sans connecteur derrière. Un jeton REMPLACÉ (nouvelle référence) est vérifié (whoami) à la reconstruction : un autre compte ou un jeton refusé laisse l'instance en erreur (INSTANCE_ACCOUNT_MISMATCH, INSTANCE_TOKEN_INVALID). Un appel Matrix n'arrive jamais par une URL : tout appel de webhook du canal matrix est refusé comme un canal sans route (UNKNOWN_ROUTE). Jamais un jeton, une URL, un identifiant de salon ni de personne.",
+      "scenario": "L'administrateur configure le compte Matrix du hub, change son jeton ou son serveur, ou le port de secrets refuse la référence ; un inconnu appelle une URL de webhook du canal matrix.",
+      "expect": {
+        "traces": [
+          "conversation.channel.matrix.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.matrix.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.matrix.inbound",
+      "module": "conversation",
+      "title": "Un message Matrix relevé va aux gestionnaires ; expéditeur identifié par l'hôte, jamais par ce que le message déclare",
+      "description": "MatrixFleet + InboundUpdateRouter (lot C9.4) : chaque événement de message d'un salon DIRECT non chiffré dont l'expéditeur est le seul autre membre est remis dans l'ordre au gestionnaire de liaison du module (le code seul ou `!start <code>`, jamais tracé), puis à ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CE compte (DP-1). La liaison suit le salon d'où son propriétaire écrit (info LINK_ADDRESS_MOVED) ; une adresse de plus de 64 caractères n'est jamais liée (info LINK_ADDRESS_TOO_LONG, le code reste intact). info : IGNORED_<code du connecteur> (NOT_DIRECT, NOTICE, ENCRYPTED_ROOM, UNSUPPORTED_CONTENT…; les messages du robot lui-même, OWN_EVENT, sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un identifiant de salon, d'événement ou de personne.",
+      "scenario": "Une personne envoie `!start <code>` puis répond à une notification dans un salon direct avec le robot ; un inconnu invite le robot ; un salon devient chiffré ou de groupe.",
+      "expect": {
+        "traces": [
+          "conversation.channel.matrix.inbound"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string",
+        "kind": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.matrix.inbound:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.matrix.delivered",
+      "module": "conversation",
+      "title": "Une livraison à une personne sur Matrix part vers SON salon direct, réservée une fois",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.4) : l'adresse est le salon direct d'où la personne a écrit en dernier (sa liaison par code sur un compte en marche : jamais une adresse donnée par l'application ou par une mise à jour) ; le connecteur relit les membres du salon avant chaque envoi (un tiers entré : NOT_DIRECT, rien ne part ; salon devenu chiffré : ENCRYPTED_ROOM), morceaux de 8000 unités, trois au plus, aucune mention possible ; réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (la réponse « Répondre » y revient). Avant la réservation, un envoi par un compte dont la dernière relève (santé partagée) a dit ACCOUNT_MISMATCH ou TOKEN_INVALID est refusé sans appel du connecteur, jusqu'à une relève réussie ou un jeton remplacé et vérifié. ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, RATE_LIMITED, TOKEN_INVALID, ACCOUNT_MISMATCH, ROOM_FORBIDDEN, NOT_DIRECT, ENCRYPTED_ROOM…).",
+      "scenario": "Une notification d'une personne liée à Matrix part (règle qui nomme Matrix) ; la personne teste son canal ; la personne a quitté le salon.",
+      "expect": {
+        "traces": [
+          "conversation.channel.matrix.delivered"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "status": "string",
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.matrix.poll-single",
+      "module": "conversation",
+      "title": "Chaque compte Matrix est relevé par un seul processus, son jeton de reprise écrit par lui seul",
+      "description": "MatrixFleet (lot C9.4) : un bail en base (conv_connector_state) fait relever chaque compte par un processus à la fois ; le jeton /sync (opaque, non secret) est écrit au DÉBUT de chaque relève par le seul détenteur du bail et relu par le suivant, qui construit son connecteur à la prise du bail ; un échec garde le jeton et se dit par un code fixe. Le compte est vérifié (whoami) avant toute relève : un jeton d'un AUTRE compte (ACCOUNT_MISMATCH) ou refusé (TOKEN_INVALID), et LEASE_LOST (bail perdu pendant un lot) sont des violations. SINCE_RESET (info, failures = longueur de la série) : trois 400 de suite (toute autre issue casse la série) étalés sur au moins dix minutes sur un jeton repris, il est abandonné (pas d'historique rejoué). Un connecteur gardé est reconstruit quand le jeton stocké n'est plus celui que ce processus a écrit (aucun rejeu). Un compte retiré de la liste s'arrête, son bail est libéré, son jeton oublié ; un compte seulement en erreur le garde.",
+      "scenario": "Le compte Matrix du hub tourne sur un ou plusieurs processus ; des personnes écrivent ; le jeton d'accès est révoqué ; le serveur tombe ou oublie le jeton de reprise ; un processus s'arrête ; l'administrateur remplace le compte.",
+      "expect": {
+        "traces": [
+          "conversation.matrix.poll"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "instance": "string",
+        "code": "string",
+        "failures": "number",
+        "handled": "number",
+        "unhandled": "number",
+        "failed": "number",
+        "ignored": "number",
+        "updates": "number"
+      },
+      "mustNotHappen": [
+        "conversation.matrix.poll:violation"
+      ]
+    },
+    {
       "id": "conversation.channel.unknown.refused",
       "module": "conversation",
       "title": "Un appel de webhook d'un canal inconnu est refusé sans rien lire",

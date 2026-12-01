@@ -14,6 +14,7 @@ import { mailboxOf } from '../core/connectors/email/cjs';
 import { ConversationCardResolver } from '../host/ConversationCardResolver';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
+import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { ConversationLinkService } from '../links/ConversationLinkService';
 import { ConversationMessageRefs, LAST_SENT_WINDOW_MS, type MessageRefHit } from '../links/ConversationMessageRefs';
 import { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
@@ -116,8 +117,9 @@ export class InboundLinkCodeHandler implements InboundUpdateHandler {
       code,
       senderRef: update.inbound.sender.ref,
       address,
-      // An e-mail link shows its address to its owner (« which mailbox »); a Slack one its label when the channel gives one.
-      ...(context.channel === 'email' ? { label: address } : update.senderLabel === undefined ? {} : { label: update.senderLabel }),
+      // An e-mail link shows its address to its owner (« which mailbox »); a Slack one its label when the channel gives one (never one past the column: a Matrix
+      // account id may be 255 characters, the label holds 64 — such a link has no label rather than a cut one).
+      ...(context.channel === 'email' ? { label: address } : update.senderLabel === undefined || update.senderLabel.length > LINK_ADDRESS_MAX ? {} : { label: update.senderLabel }),
       ...(update.lang === undefined ? {} : { lang: update.lang }),
     });
     return true;
@@ -205,9 +207,22 @@ export class InboundUpdateRouter {
     if (ref === undefined) return null;
     const link = await this.links.linkOfSender(channel, instance, ref);
     const answerTo = update.type === 'inbound' || update.type === 'press' ? update.reply?.address : undefined;
-    if (link !== null) return { userId: link.userId, source: 'code', linkId: link.id, address: answerTo ?? link.address };
+    if (link !== null) return { userId: link.userId, source: 'code', linkId: link.id, address: await this.currentAddress(channel, instance, link, answerTo) };
     if (channel !== 'email' || update.type !== 'inbound' || answerTo === undefined || update.replyToRef === undefined) return null;
     return this.verifiedReplier(instance, update, ref, answerTo);
+  }
+
+  /**
+   * Where to answer a linked person: the conversation the update came from. Matrix only (lot C9.4): a direct room is not stable like a Slack channel or a
+   * Discord user (the person may start a new one with the bot), so the link's address FOLLOWS the room a linked sender writes from — the connector only
+   * reads a room whose two members are the bot and that very sender, and the link is the sender's own (the keyed reference matched), so no one else can
+   * move it. The deliveries to her then go where she last wrote.
+   */
+  private async currentAddress(channel: InboundChannel, instance: string, link: ConvChannelLinkEntity, answerTo: string | undefined): Promise<string> {
+    if (answerTo === undefined || answerTo === link.address) return link.address;
+    if (channel !== 'matrix' || answerTo.length > LINK_ADDRESS_MAX) return answerTo;
+    if (await this.links.moveAddress(link.id, answerTo)) traceChannel(this.log, channel, 'inbound', 'info', { code: 'LINK_ADDRESS_MOVED', instance });
+    return answerTo;
   }
 
   /**

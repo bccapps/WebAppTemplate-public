@@ -63,6 +63,11 @@ export const CONVERSATION_SECRET_KINDS = {
    * Not a secret, but kept in the same store as the token (one place for the application's credentials, read by reference the same way).
    */
   discordPublicKey: 'discord.publicKey',
+  /**
+   * The access token of the bot account of a Matrix homeserver (lot C9.4): sent in the `Authorization: Bearer …` header of the account's calls only, never in
+   * a URL, a body or a trace. It belongs to ONE account on ONE homeserver (the instance).
+   */
+  matrixAccessToken: 'matrix.accessToken',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];

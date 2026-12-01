@@ -22,7 +22,10 @@ export interface PollHealthReport {
 /** True for an offset the store accepts from outside: a non-negative integer no larger than Telegram's 32-bit ids (`MAX_UPDATE_OFFSET`). */
 export const isSaneOffset = (offset: unknown): offset is number => typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 && offset <= MAX_UPDATE_OFFSET;
 
-const NEW_ROW = { pollOffset: null, leaseOwner: null, leaseUntil: 0, failures: 0, lastCode: null, lastPolledAt: null };
+/** True for a `/sync` token the store keeps: visible ASCII, no blank, 512 characters at most (a Matrix token is opaque, short, not secret). */
+export const isSaneToken = (token: unknown): token is string => typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token);
+
+const NEW_ROW = { pollOffset: null, pollToken: null, leaseOwner: null, leaseUntil: 0, failures: 0, lastCode: null, lastPolledAt: null };
 
 /**
  * The shared polling state of the connector instances (`conv_connector_state`): the poll lease, the offset, the health. Every write is ONE
@@ -128,6 +131,33 @@ export class ConnectorStateStore {
     const row = await this.rows.findOne({ where: { channel, instance } });
     if (row === null || row.pollOffset === null) return null;
     return row.lastUpdateAt === null || row.lastUpdateAt < now - staleMs ? null : row.pollOffset;
+  }
+
+  /** The stored `/sync` token of a Matrix instance (lot C9.4), or null. */
+  async tokenOf(channel: string, instance: string): Promise<string | null> {
+    return (await this.rows.findOne({ where: { channel, instance } }))?.pollToken ?? null;
+  }
+
+  /**
+   * Stores the `/sync` token of an instance (every batch before it was handled), only for the lease owner, renewing the lease in the same statement: false
+   * when the lease was lost (nothing written) or the token is not storable (`isSaneToken`). Matrix tokens are opaque: unlike an offset they cannot be
+   * compared, so the OWNER alone decides what comes next (a new owner resumes from what the last one stored).
+   */
+  async advanceToken(channel: string, instance: string, owner: string, token: string, now: number, ttlMs: number): Promise<boolean> {
+    if (!isSaneToken(token)) return false;
+    const done = await this.rows
+      .createQueryBuilder()
+      .update()
+      .set({ pollToken: token, leaseUntil: now + ttlMs, updatedAt: now, lastUpdateAt: now })
+      .where('channel = :channel AND instance = :instance AND lease_owner = :owner', { channel, instance, owner })
+      .execute();
+    return (done.affected ?? 0) === 1;
+  }
+
+  /** Drops the stored `/sync` token (the homeserver no longer knows it), only for the lease owner: the connector then primes from now. */
+  async clearToken(channel: string, instance: string, owner: string, now: number): Promise<boolean> {
+    const done = await this.rows.update({ channel, instance, leaseOwner: owner }, { pollToken: null, updatedAt: now });
+    return (done.affected ?? 0) === 1;
   }
 
   /** The row of an instance (the health screen), or null. */

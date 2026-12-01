@@ -69,7 +69,34 @@ export interface DiscordInstanceSpec {
   lang?: string | null;
 }
 
-export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec;
+/**
+ * The bot account of a Matrix homeserver (lot C9.4): POLLED (`/sync`, `MatrixFleet`), not a webhook. The instance is the account without its `@`
+ * (`vxbot:example.org` for `@vxbot:example.org`: the connector's own instance), so the account's id is `@<instance>`. People write to it in unencrypted direct
+ * rooms. The homeserver is a URL the operator typed: the connector speaks through the framework's guarded client only (no client is injected), and
+ * `allowPrivate` — one setting for the whole instance — is the only way to a private address or plain `http`.
+ */
+export interface MatrixInstanceSpec {
+  channel: 'matrix';
+  /** `<localpart>:<server>` of the bot account (`[a-z0-9._-]{1,64}:<server>`, 64 characters at most): the connector's instance. */
+  instance: string;
+  /** The homeserver's base URL: `https`, no credentials, no path, no query (`https://matrix.example.org`, a port allowed). */
+  homeserver: string;
+  /** The bot account's access token, read by reference (`matrix.accessToken`). */
+  accessToken: InboundSecretRef;
+  /**
+   * Server names a person may invite the bot from (`example.org`, `example.org:8448`). Absent or empty = ONLY the bot's own server: never the whole
+   * federation (the connector's `allowedServers` absent means everyone; this module never leaves it absent).
+   */
+  allowedServers?: readonly string[] | null;
+  /** A homeserver on a private network, or plain `http` (administrator mode of the framework's guard). Default false. */
+  allowPrivate?: boolean;
+  /** The account's name shown on the linking screen (default: the account id), or null. */
+  label?: string | null;
+  /** The language of the sentences the bot posts when it refuses a room (`en` default, or `fr`). */
+  lang?: string | null;
+}
+
+export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec | MatrixInstanceSpec;
 
 /** The app's list of webhook instances, read at start-up and again every `reconcileMs` (and on `InboundInstances.sync()`). */
 export interface InboundInstanceSource {
@@ -109,9 +136,21 @@ export interface InboundRuntimeOptions {
   maxQueued: number;
   /** Most webhook calls a minute per client address and route (the controller's `@Throttle`, `inboundControllerOf`). */
   perMinute: number;
+  /** Matrix (lot C9.4): the poll lease of an account, and the wait of a worker that does not hold it. */
+  matrixLeaseMs: number;
+  matrixIdleMs: number;
 }
 
-export const INBOUND_DEFAULTS = Object.freeze({ reconcileMs: 30_000, handlerTimeoutMs: 30_000, maxQueued: 200, perMinute: 300 });
+export const INBOUND_DEFAULTS = Object.freeze({
+  reconcileMs: 30_000,
+  handlerTimeoutMs: 30_000,
+  maxQueued: 200,
+  perMinute: 300,
+  /** Matrix poll lease (lot C9.4): renewed after each poll and before each update; must outlast a long poll (25 s + room reads) and one handler (30 s). */
+  matrixLeaseMs: 120_000,
+  /** How long a worker that does not hold a Matrix account's lease waits before asking again. */
+  matrixIdleMs: 30_000,
+});
 
 /** The webhook budget a minute (`perMinute`, default 300); anything but a positive integer is a setup error, thrown at `forRoot`. */
 export function inboundPerMinuteOf(options: ConversationInboundOptions = {}): number {
@@ -128,6 +167,8 @@ export function resolveInboundOptions(options: ConversationInboundOptions = {}, 
     handlerTimeoutMs: INBOUND_DEFAULTS.handlerTimeoutMs,
     maxQueued: INBOUND_DEFAULTS.maxQueued,
     perMinute: inboundPerMinuteOf(options),
+    matrixLeaseMs: INBOUND_DEFAULTS.matrixLeaseMs,
+    matrixIdleMs: INBOUND_DEFAULTS.matrixIdleMs,
   };
 }
 

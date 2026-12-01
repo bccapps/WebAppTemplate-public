@@ -154,6 +154,15 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect((await linkRows()).map((row) => row.address)).toEqual(['1001']);
     });
 
+    it('moveAddress (lot C9.4, Matrix): one conditional statement on the link id; the same address or a removed link changes nothing', async () => {
+      await redeem((await issue(7)).code, 1001);
+      const [link] = await linkRows();
+      expect(await rig.links.moveAddress(link.id, '1001')).toBe(false);
+      expect(await rig.links.moveAddress(link.id, '2002')).toBe(true);
+      expect((await linkRows())[0]).toMatchObject({ id: link.id, address: '2002', userId: 7, senderRef: link.senderRef });
+      expect(await rig.links.moveAddress('00000000-0000-4000-8000-000000000000', '3003')).toBe(false);
+    });
+
     it('only the owner can unlink: another user, an unknown id and a malformed one are the same NOT_FOUND, and the link stays', async () => {
       await redeem((await issue(7)).code, 1001);
       const [link] = await linkRows();

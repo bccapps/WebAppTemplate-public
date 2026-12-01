@@ -12,6 +12,7 @@ import { LocaleService } from '../../common/services/LocaleService';
 import { maskKnownSecrets, type Connector, type HttpAnswer, type HttpClient, type IngestedUpdate } from '../core/connectors/core/cjs';
 import { DiscordConnector } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
+import { MatrixConnector } from '../core/connectors/matrix/cjs';
 import { SlackConnector } from '../core/connectors/slack/cjs';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationSecrets } from '../host/ConversationSecrets';
@@ -20,6 +21,7 @@ import { CONVERSATION_LOG, CONVERSATION_SECRET_KINDS, ConversationSecretError, t
 import { connectorTracerOf } from '../telegram/connectorTracer';
 import { discordAnswerOf, discordNoticesOf } from './discordAnswers';
 import { isInboundChannel, isInstanceOf, traceChannel, type InboundChannel } from './inboundConstants';
+import { matrixNoticesOf } from './matrixNotices';
 import {
   CONVERSATION_DISCORD_HTTP,
   CONVERSATION_INBOUND_OPTIONS,
@@ -30,6 +32,7 @@ import {
   type InboundInstanceSource,
   type InboundInstanceSpec,
   type InboundRuntimeOptions,
+  type MatrixInstanceSpec,
   type SlackInstanceSpec,
 } from './inboundOptions';
 
@@ -40,13 +43,18 @@ export interface InboundInstance {
   connector: Connector;
   /** Public name (a workspace's), or null. */
   label: string | null;
-  /** Public address to write to (an inbound mailbox), or null. */
+  /** Public address to write to (an inbound mailbox; a Matrix bot's account id `@bot:server`), or null. */
   address: string | null;
   /**
    * The HTTP answer of an accepted call when the channel words it per call (Discord: its interaction responses, in the sender's language: lot C9.3);
    * absent = the updates' own (`httpAnswerOf`). Called synchronously by the webhook entry, before the updates are handed over.
    */
   answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
+  /**
+   * Matrix only (lot C9.4): host ms when the SENDING connector's account was verified (`whoami`) as it was rebuilt on a new token reference, else absent. A shared
+   * health that says « wrong account » and is older than this belongs to the previous token (`MatrixFleet.sendRefusal`).
+   */
+  verifiedAt?: number;
 }
 
 /** A connector built from a spec, and its answer hook when the channel has one. */
@@ -56,7 +64,10 @@ interface BuiltInstance {
 }
 
 /** The channels whose instances join the module's connector registry (deliveries to a person); an inbound mailbox only receives. */
-const DELIVERING: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['slack', 'discord']);
+const DELIVERING: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['slack', 'discord', 'matrix']);
+
+/** A Matrix poll connector, or the code of why it could not be built (the account's token refused by the store, a malformed configuration). */
+export type MatrixPollConnector = { ok: true; connector: MatrixConnector } | { ok: false; code: string };
 
 /** What `status()` tells an administrator: a code, never a secret, a reference or a message. */
 export interface InboundInstanceStatus {
@@ -75,6 +86,10 @@ const NO_LINKS: LinkSigner = { linkFor: () => null, verify: () => ({ ok: false, 
 const fingerprintOf = (spec: InboundInstanceSpec): string => JSON.stringify(spec);
 
 const keyOf = (channel: string, instance: string): string => `${channel}:${instance}`;
+
+/** The servers a person may invite a Matrix bot from: the list, else ONLY the bot's own server (its account's part after the first colon). Pure. */
+export const matrixServersOf = (spec: Pick<MatrixInstanceSpec, 'instance' | 'allowedServers'>): string[] =>
+  spec.allowedServers && spec.allowedServers.length > 0 ? [...spec.allowedServers] : [spec.instance.slice(spec.instance.indexOf(':') + 1)];
 
 /** Refusals another sync may lift (the store failed, not the spec). */
 const TRANSIENT = new Set(['SECRET_UNREADABLE', 'SETUP_FAILED']);
@@ -96,8 +111,11 @@ class InboundSetupError extends Error {
  */
 @Injectable()
 export class InboundInstances implements OnApplicationShutdown {
-  private readonly running = new Map<string, { fingerprint: string; instance: InboundInstance }>();
+  private readonly running = new Map<string, { fingerprint: string; instance: InboundInstance; spec: InboundInstanceSpec }>();
+  private readonly listeners = new Set<() => void>();
   private readonly failed = new Map<string, { fingerprint: string; status: InboundInstanceStatus }>();
+  /** The token reference each Matrix instance was last built with (running or refused): a different one at the next build is a replaced token, whose account is checked. */
+  private readonly tokenRefs = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private syncing: Promise<void> | null = null;
 
@@ -138,6 +156,27 @@ export class InboundInstances implements OnApplicationShutdown {
     return this.syncing;
   }
 
+  /** Calls `listener` after every reading of the list that was applied (the Matrix fleet reconciles its poll loops with it). Returns the function that stops it. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /**
+   * Lot C9.4 — a Matrix connector for POLLING `instance`, resuming from `since` (the stored `/sync` token): built from the running spec, its access token read
+   * by reference again. Separate from the registered connector (which only sends, and never polls): a worker that takes the poll lease builds a fresh one from
+   * what the previous owner stored, so a standby process never replays a stale token. `{ ok: false, code }` when the instance is not running or cannot be built.
+   */
+  async matrixPollConnector(instance: string, since: string | null): Promise<MatrixPollConnector> {
+    const spec = this.running.get(keyOf('matrix', instance))?.spec;
+    if (spec === undefined || spec.channel !== 'matrix') return { ok: false, code: 'NOT_RUNNING' };
+    try {
+      return { ok: true, connector: await this.matrix(spec, since) };
+    } catch (error) {
+      return { ok: false, code: error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED' };
+    }
+  }
+
   /** The running instance of `(channel, instance)`, or undefined. */
   get(channel: string, instance: string): InboundInstance | undefined {
     return this.running.get(keyOf(channel, instance))?.instance;
@@ -169,7 +208,11 @@ export class InboundInstances implements OnApplicationShutdown {
     for (const key of [...this.running.keys(), ...this.failed.keys()]) {
       if (!wanted.has(key)) this.remove(key);
     }
+    for (const key of [...this.tokenRefs.keys()]) {
+      if (!wanted.has(key)) this.tokenRefs.delete(key);
+    }
     for (const [key, spec] of wanted) await this.ensure(key, spec);
+    for (const listener of [...this.listeners]) listener();
   }
 
   private async ensure(key: string, spec: InboundInstanceSpec): Promise<void> {
@@ -178,18 +221,42 @@ export class InboundInstances implements OnApplicationShutdown {
     const failed = this.failed.get(key);
     // A refusal that cannot change without a new spec (another owner, a malformed id) is not tried again; an unreadable store is (next sync).
     if (failed?.fingerprint === fingerprint && !TRANSIENT.has(failed.status.code ?? '')) return;
-    this.remove(key);
     try {
+      // The previous entry (running or refused) stays until the new one is ready, and is swapped in the same step: the instance is never « not listed » in
+      // between (the fleet forgets the stored token of an account the list no longer names, and the sender's account check below is a call that takes time).
       const { connector, answer } = await this.build(spec);
+      const verifiedAt = await this.verifyReplacedAccount(key, spec, connector);
+      this.remove(key);
       if (DELIVERING.has(spec.channel)) this.connectors.register(connector);
-      const address = spec.channel === 'email' ? (spec.address ?? null) : null;
-      this.running.set(key, { fingerprint, instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(answer === undefined ? {} : { answer }) } });
+      // The public address people write to: an inbound mailbox's, a Matrix bot's account id (the one a person invites to a direct room).
+      const address = spec.channel === 'email' ? (spec.address ?? null) : spec.channel === 'matrix' ? `@${spec.instance}` : null;
+      this.running.set(key, { fingerprint, spec, instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(answer === undefined ? {} : { answer }), ...(verifiedAt === null ? {} : { verifiedAt }) } });
       traceChannel(this.log, spec.channel, 'inbound', 'info', { code: 'INSTANCE_READY', instance: spec.instance });
     } catch (error) {
       const code = error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED';
+      this.remove(key);
       this.failed.set(key, { fingerprint, status: { channel: spec.channel, instance: spec.instance, state: 'error', code } });
       traceChannel(this.log, spec.channel, 'refused', 'info', { code: `INSTANCE_${code}`, instance: spec.instance });
     }
+  }
+
+  /**
+   * Matrix only (RB3 L3): the sending connector never polls, so nothing else checks that a REPLACED token (a new reference on the same account and homeserver)
+   * belongs to the configured account — the poller does, and says so in the shared health, but deliveries to existing links would meanwhile go out under the
+   * wrong one. The first build of an instance (a start-up) costs no call: the poller's health guards it (`MatrixFleet.sendRefusal`). A token of another account
+   * or a refused one leaves the instance in error (`ACCOUNT_MISMATCH`, `TOKEN_INVALID`: nothing is registered); any other failure (the homeserver is down) lets
+   * the instance start unverified. Returns the host ms of a verification that passed, else null.
+   */
+  private async verifyReplacedAccount(key: string, spec: InboundInstanceSpec, connector: Connector): Promise<number | null> {
+    if (spec.channel !== 'matrix' || !(connector instanceof MatrixConnector)) return null;
+    const reference = `${spec.accessToken.ownerUserId ?? ''}|${spec.accessToken.ref}`;
+    const previous = this.tokenRefs.get(key);
+    this.tokenRefs.set(key, reference);
+    if (previous === undefined || previous === reference) return null;
+    const check = await connector.checkAccount();
+    if (check.status === 'sent') return Date.now();
+    if (check.code === 'ACCOUNT_MISMATCH' || check.code === 'TOKEN_INVALID') throw new InboundSetupError(check.code);
+    return null;
   }
 
   private remove(key: string): void {
@@ -202,6 +269,7 @@ export class InboundInstances implements OnApplicationShutdown {
   private async build(spec: InboundInstanceSpec): Promise<BuiltInstance> {
     if (spec.channel === 'slack') return { connector: await this.slack(spec) };
     if (spec.channel === 'discord') return this.discord(spec);
+    if (spec.channel === 'matrix') return { connector: await this.matrix(spec, null) };
     return { connector: await this.email(spec) };
   }
 
@@ -226,6 +294,35 @@ export class InboundInstances implements OnApplicationShutdown {
     try {
       const connector = new DiscordConnector({ token, publicKey, applicationId: spec.instance, http: this.discordHttp, redactor: maskKnownSecrets });
       return { connector, answer: discordAnswerOf(await discordNoticesOf(this.locales), spec.lang) };
+    } catch {
+      throw new InboundSetupError('BAD_CONFIG');
+    }
+  }
+
+  /**
+   * Lot C9.4: the account's access token read by reference (`matrix.accessToken`, exact owner and purpose) and handed to the connector privately. The
+   * homeserver is the operator's URL: NO HTTP client is given (the connector speaks through the framework's guarded one: resolver and address ranges judged at
+   * connection, plain `http` and private ranges only with `allowPrivate`). `allowedServers` is never left absent (absent would mean the whole federation): empty =
+   * the bot's own server. The sentences posted to a refused room are the module's, in the instance's language. A malformed URL, token or account is
+   * `BAD_CONFIG`, never named.
+   */
+  private async matrix(spec: MatrixInstanceSpec, since: string | null): Promise<MatrixConnector> {
+    const accessToken = await this.secrets.reveal(spec.accessToken.ref, spec.accessToken.ownerUserId, CONVERSATION_SECRET_KINDS.matrixAccessToken);
+    const notices = await matrixNoticesOf(this.locales, spec.lang);
+    try {
+      return new MatrixConnector({
+        homeserver: spec.homeserver,
+        accessToken,
+        userId: `@${spec.instance}`,
+        instance: spec.instance,
+        since,
+        guard: { allowPrivate: spec.allowPrivate === true },
+        autoJoin: 'direct',
+        allowedServers: matrixServersOf(spec),
+        notices,
+        redactor: maskKnownSecrets,
+        tracer: connectorTracerOf(this.log),
+      });
     } catch {
       throw new InboundSetupError('BAD_CONFIG');
     }

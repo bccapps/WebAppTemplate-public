@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { DeliveryResult, RenderPlan } from '../core/connectors/core/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
@@ -18,22 +18,23 @@ import { isOpaqueSubject } from '../links/ConversationMessageRefs';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationDirectory, type ConversationLog, type ResolvedDelivery } from '../ports';
 import { traceChannel, type InboundChannel } from './inboundConstants';
 import { InboundInstances } from './InboundInstances';
+import { MatrixFleet } from './MatrixFleet';
 
 /** Life of the delivery row of a text (it has no button). */
 const TEXT_TTL_MS = 86_400_000;
 
-/** The webhook channels a person can be sent a text on (an inbound mailbox only receives: the notifier sends the mails). */
-export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord'>;
+/** The channels a person can be sent a text on (an inbound mailbox only receives: the notifier sends the mails). */
+export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'matrix'>;
 
-/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`). */
+/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`; `matrix`: 8000 × 3). */
 export interface TextLimits {
   chunkMax: number;
   chunksMax: number;
 }
 
-export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 } });
+export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 } });
 
-/** One text to one person on a webhook channel (Slack, Discord): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
+/** One text to one person on a linked channel (Slack, Discord, Matrix): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
 export interface ChannelTextSend {
   userId: number;
   channel: DeliveringChannel;
@@ -78,8 +79,8 @@ export function plainTextPlan(text: string, limits: TextLimits = TEXT_LIMITS.sla
 let requestCounter = 0;
 
 /**
- * Deliveries to a PERSON on a webhook channel (lots C9.2, C9.3: Slack and Discord direct messages — Discord's address is `user:<id>`, the connector opens
- * the direct message): the module resolves where (the person's code link on a running instance,
+ * Deliveries to a PERSON on a linked channel (lots C9.2, C9.3, C9.4: Slack and Discord direct messages — Discord's address is `user:<id>`, the connector opens
+ * the direct message —, Matrix's the direct ROOM the person last wrote from, re-checked by the connector before each send): the module resolves where (the person's code link on a running instance,
  * the oldest first, or the instance asked; never an address the app or the update hands over) and delivers through its connector registry, under the same
  * reservation as every delivery (`conv_delivery`: one send per `(channel, instance, recipient, key)` even across processes), the sent messages remembered for
  * the replies when asked. The target is given to the delivery host for THIS call only (`withChannelDelivery`): the app's resolver is not involved. Never
@@ -94,6 +95,8 @@ export class ConversationChannelDeliveries {
     @Inject(CONVERSATION_DIRECTORY) private readonly directory: ConversationDirectory,
     @Inject(CONVERSATION_OPTIONS) private readonly runtime: Pick<ConversationRuntimeOptions, 'participants'>,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
+    /** Matrix's shared poll health: a send through an account known to be the wrong one is refused (RB3 L3). Absent: no such guard. */
+    @Optional() private readonly matrixFleet?: MatrixFleet,
   ) {}
 
   /** Whether the person has a link on a running instance of `channel` (a channel « ready » for her). */
@@ -108,6 +111,15 @@ export class ConversationChannelDeliveries {
     return link === undefined ? null : { instance: link.instance, address: link.address };
   }
 
+  /**
+   * SEAM (RB3 C9.4, the connector's peer re-identification is pending in vx-conversation-core): the Matrix user id the linked person writes from, which the
+   * send is to expect in her direct room, or null. The vendored connector's send takes no peer-expectation field yet, so this answers null and `sendText`
+   * does not pass it; when the connector accepts one, answer it from the link here and hand it over in `sendText`'s `delivery` (no other change).
+   */
+  async expectedPeerOf(_userId: number, _channel: DeliveringChannel, _instance: string): Promise<string | null> {
+    return null;
+  }
+
   async sendText(input: ChannelTextSend): Promise<ChannelSendResult> {
     const { channel, userId, key } = input;
     if (input.replyRefs?.subject !== undefined && !isOpaqueSubject(input.replyRefs.subject)) return this.done(channel, null, { status: 'failed', failure: 'permanent', code: 'SUBJECT_NOT_OPAQUE' });
@@ -116,6 +128,8 @@ export class ConversationChannelDeliveries {
     if (target === null) return this.done(channel, null, { status: 'skipped', code: 'NO_LINK' });
     const plan = plainTextPlan(input.text, TEXT_LIMITS[channel]);
     if (plan.chunks.length === 0) return this.done(channel, target.instance, { status: 'skipped', code: 'NOTHING_TO_SEND' });
+    const refused = channel === 'matrix' ? ((await this.matrixFleet?.sendRefusal(target.instance)) ?? null) : null;
+    if (refused !== null) return this.done(channel, target.instance, { status: 'failed', failure: 'unauthorized', code: refused });
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;
     const request = { requestId: requestCounter, channel, recipient, key, edit: false, plan } as DeliverRequest;

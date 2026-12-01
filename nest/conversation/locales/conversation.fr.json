@@ -14,5 +14,7 @@
   "conversation_questionPendingTitle": "Une question attend votre réponse",
   "conversation_questionPendingBody": "Ouvrez l’application pour la lire et y répondre.",
   "conversation_discord_received": "Reçu : la réponse arrive dans tes messages directs avec le robot.",
-  "conversation_discord_refused": "Je ne prends que les commandes tapées en message direct avec le robot : ouvre un message direct avec lui et recommence."
+  "conversation_discord_refused": "Je ne prends que les commandes tapées en message direct avec le robot : ouvre un message direct avec lui et recommence.",
+  "conversation_matrix_encrypted": "Ce salon est chiffré de bout en bout et je ne peux pas le lire. Ouvre un nouveau message direct non chiffré avec moi, puis écris-moi là.",
+  "conversation_matrix_notDirect": "Je ne réponds qu'en message direct avec une seule personne. Ouvre un message direct non chiffré avec moi."
 }

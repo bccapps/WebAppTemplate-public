@@ -14,5 +14,7 @@
   "conversation_questionPendingTitle": "A question awaits your answer",
   "conversation_questionPendingBody": "Open the app to read it and answer.",
   "conversation_discord_received": "Received: the answer comes in your direct messages with the bot.",
-  "conversation_discord_refused": "I only take commands typed in a direct message with the bot: open a direct message with it and try again."
+  "conversation_discord_refused": "I only take commands typed in a direct message with the bot: open a direct message with it and try again.",
+  "conversation_matrix_encrypted": "This room is end-to-end encrypted and I cannot read it. Please start a new direct message that is not encrypted, then write to me there.",
+  "conversation_matrix_notDirect": "I only answer in direct messages with one person. Please start a direct message with me that is not encrypted."
 }

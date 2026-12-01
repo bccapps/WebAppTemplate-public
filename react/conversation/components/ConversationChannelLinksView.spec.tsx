@@ -37,10 +37,13 @@ describe('ConversationChannelLinksView', () => {
     expect(linkMessageOf('slack', CODE)).toBe(`link ${CODE}`);
     expect(linkMessageOf('email', CODE)).toBe(CODE);
     expect(channelLabelKey('email', 'links')).toBe('conversation.channels.email.links');
-    expect(channelLabelKey('matrix', 'links')).toBe('conversation.channels.slack.links');
+    expect(channelLabelKey('whatsapp', 'links')).toBe('conversation.channels.slack.links');
     // Lot C9.3: Discord has its words and its slash command (HTTP interactions: a plain direct message never reaches the hub).
     expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.discord.links');
     expect(linkMessageOf('discord', CODE)).toBe(`/vx link code:${CODE}`);
+    // Lot C9.4: Matrix has its words and the connector's `!start <code>` command (Element keeps `/…` for itself).
+    expect(channelLabelKey('matrix', 'links')).toBe('conversation.channels.matrix.links');
+    expect(linkMessageOf('matrix', CODE)).toBe(`!start ${CODE}`);
     expect(channelOf([slack(), email()], 'email')?.channel).toBe('email');
     expect(channelOf(null, 'email')).toBeNull();
   });
@@ -90,6 +93,18 @@ describe('ConversationChannelLinksView', () => {
     expect(html).toContain('[conversation.channels.discord.codeHelp]');
     expect(html).toContain('[conversation.channels.discord.copy]');
     expect(render({ name: 'discord', channel: null })).toContain('[conversation.channels.discord.unavailable]');
+  });
+
+  it('Matrix (lot C9.4): the bot account to invite, the !start command, the words that say the room must not be encrypted', () => {
+    const matrix: ConversationChannelDto = { channel: 'matrix', available: true, bots: [{ instance: 'vxbot:example.org', scope: 'operator', username: 'Hub bot', address: '@vxbot:example.org' }], links: [] };
+    const value = { code: CODE, expiresAt: NOW + 300_000, instance: 'vxbot:example.org', username: 'Hub bot', address: '@vxbot:example.org' };
+    const html = render({ name: 'matrix', channel: matrix, code: { value, linksAtRequest: 0 }, onCopy: () => undefined });
+    expect(html).toContain('@vxbot:example.org');
+    expect(html).toContain('[conversation.channels.matrix.link]');
+    expect(html).toContain(`!start ${CODE}`);
+    expect(html).toContain('[conversation.channels.matrix.codeHelp]');
+    expect(html).toContain('[conversation.channels.matrix.copy]');
+    expect(render({ name: 'matrix', channel: null })).toContain('[conversation.channels.matrix.unavailable]');
   });
 
   it('shows an error by its code only', () => {
