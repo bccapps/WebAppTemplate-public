@@ -239,6 +239,14 @@ secretGroup = 1
 entropy = 4.5
 keywords = ["EAA"]
 
+[[rules]]
+id = "vx-slack-bot-token"
+description = "Slack bot token (xoxb-<team digits>-<bot digits>-<20 to 40 letters or digits>): the token of a Slack app an operator gives (AgentHub lot C9.2: ac_secret kind slack_bot_token, read by reference by the conversation module); a credential a host stores, not minted by VX. A fake value carries FAKE or EXAMPLE right after xoxb- (xoxb-FAKE-…). The app's signing secret (hex, no prefix) has no shape here. — vx-conversation-core connectors/ts/slack/src/slackApi.ts (isBotToken), connectors/ts/core/src/redaction.ts (TOKEN_PATTERNS); AgentHub back/src/modules/agenthub/channels/InboundChannelSettingsService.ts"
+regex = '''\b(xoxb-[0-9]{8,13}-[0-9]{8,13}-[A-Za-z0-9]{20,40})\b'''
+secretGroup = 1
+entropy = 3.5
+keywords = ["xoxb-"]
+
 [[allowlists]]
 description = "Deliberately fake VX secrets: FAKE or EXAMPLE right after the prefix (and the OAuth marker), by value, never by path"
 regexTarget = "secret"
@@ -246,9 +254,9 @@ regexes = ['''^(?:ac_live_|whsec_|llmpt_|ctd_|tkp_|mst_|ffg_|pwk_|acs_|ahe_|ahf_
 
 [[allowlists]]
 description = "Deliberately fake third-party tokens: FAKE or EXAMPLE right after the first characters (EAAFAKE…), by value, for the third-party shape rules only"
-targetRules = ["vx-discord-bot-token", "vx-meta-access-token"]
+targetRules = ["vx-discord-bot-token", "vx-meta-access-token", "vx-slack-bot-token"]
 regexTarget = "secret"
-regexes = ['''^(?:[MNO]|EAA)(?:FAKE|EXAMPLE)''']
+regexes = ['''^(?:[MNO]|EAA|xoxb-)(?:FAKE|EXAMPLE)''']
 
 # ---- .gitleaks.local.toml (project rules, verbatim) ----
 # vx-public's own gitleaks additions, appended to the generated .gitleaks.toml (node template/scripts/gitleaks-config.mjs .).
