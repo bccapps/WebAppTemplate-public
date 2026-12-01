@@ -13,7 +13,7 @@ export function parseSlash(line) {
 }
 /** The input a line becomes: a command, or a text with the recognised intent and the reply context (never more than the gesture gave). */
 export function inputOfLine(line, context) {
-    const command = parseSlash(line);
+    const command = context.slash === false ? null : parseSlash(line);
     if (command !== null)
         return { type: 'command', name: command.name, args: command.args };
     const { intent, replyTo, replyToCard, threadId } = context;
@@ -25,6 +25,17 @@ export function inputOfLine(line, context) {
         ...(replyToCard === undefined ? {} : { replyToCard }),
         ...(threadId === undefined ? {} : { threadId }),
     };
+}
+/** `parseSlash` unless the composer reads no commands (`commands: false`): then no line is one. */
+export function commandOfLine(line, slash) {
+    return slash ? parseSlash(line) : null;
+}
+/**
+ * How many staged files will count toward `maxFiles`: the ones that will be sent (or are still going up). A file the app refused stays
+ * listed but never leaves, so it does not take a place.
+ */
+export function countedFiles(files, refused) {
+    return files.filter((file) => !refused(file)).length;
 }
 /** The `lang` key of a core request: BCP 47 with a dash (`en_US` becomes `en-US`). */
 export function coreLang(lang) {

@@ -17,6 +17,8 @@ export interface ParsedCommand {
  */
 export declare function parseSlash(line: string): ParsedCommand | null;
 export interface LineContext {
+    /** Read a leading `/` as a command (default). `false`: every line goes out as a `text` (`ComposerProps.commands: false`). */
+    slash?: boolean | undefined;
     intent?: string | undefined;
     replyTo?: string | undefined;
     replyToCard?: string | undefined;
@@ -24,6 +26,13 @@ export interface LineContext {
 }
 /** The input a line becomes: a command, or a text with the recognised intent and the reply context (never more than the gesture gave). */
 export declare function inputOfLine(line: string, context: LineContext): InboundInput;
+/** `parseSlash` unless the composer reads no commands (`commands: false`): then no line is one. */
+export declare function commandOfLine(line: string, slash: boolean): ParsedCommand | null;
+/**
+ * How many staged files will count toward `maxFiles`: the ones that will be sent (or are still going up). A file the app refused stays
+ * listed but never leaves, so it does not take a place.
+ */
+export declare function countedFiles<T>(files: T[], refused: (file: T) => boolean): number;
 /** The `lang` key of a core request: BCP 47 with a dash (`en_US` becomes `en-US`). */
 export declare function coreLang(lang: string): string;
 /** Lines past this length are not offered to the recognisers (the core bounds what it reads). */

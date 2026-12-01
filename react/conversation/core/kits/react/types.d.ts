@@ -128,17 +128,32 @@ export interface MentionContext {
 /** The app's suggestions for `@query` (the text typed after an `@`, possibly empty): the kit shows at most 8, in the order given. */
 export interface MentionsPort {
     suggest(query: string, context: MentionContext): MaybePromise<MentionSuggestion[]>;
+    /** The `@` list also opens while an edit is open (`ComposerProps.edit`). `false`: no list during an edit. Default: `true`. */
+    inEdit?: boolean;
 }
 /** What the composer keeps for a conversation between two visits: the typed text and the staged files. */
 export interface ComposerDraft {
     text: string;
     files?: PickedAttachment[];
 }
+/**
+ * The staged files of a draft that comes back from the store (a reload, another visit): the app owns the references, so it says which
+ * are still usable. A `ref` that was local to the page that wrote it needs the app to bring it back to life (or to drop it).
+ */
+export interface DraftFilesPort {
+    /**
+     * Called once with the files a loaded draft holds (before they are staged), with the draft's key. The app answers the files to
+     * stage, in the order to show: the same ones, revived ones (new `ref`s), fewer. A failure drops the files, never the text.
+     */
+    restore(files: PickedAttachment[], key: string): MaybePromise<PickedAttachment[]>;
+}
 /** Where drafts are kept, by conversation: the app's storage. Default (no port): an in-memory store of the provider. */
 export interface DraftsPort {
     load(key: string): MaybePromise<ComposerDraft | undefined>;
-    /** `null` forgets the draft (the field was emptied or sent). Called at each change: a slow store debounces itself. */
+    /** `null` forgets the draft (the field was emptied or sent). Called at each change: a slow store debounces itself. The draft carries `files` when files are staged: the app stores them (or leaves them out). */
     save(key: string, draft: ComposerDraft | null): void;
+    /** What becomes of the staged files of a draft that comes back. Default: they are staged as `load` gave them. */
+    files?: DraftFilesPort;
 }
 /** An offer of the app shown as a chip above the field (a Quest offer, a quick reply). */
 export interface ComposerSuggestion {
@@ -273,10 +288,18 @@ export interface TicketItem {
     answerable?: Answerable;
 }
 export type ThreadItem = MessageItem | NoticeItem | TicketItem | HostItem;
+/** A gesture whose right depends on the message (`MessageActions.canAct`). */
+export type MessageGesture = 'reply' | 'edit' | 'delete';
 export interface MessageActions {
     reply?: boolean;
     edit?: boolean;
     delete?: boolean;
+    /**
+     * The right to a gesture for ONE message (only my own, not a deleted one, not one still local…): a gesture is offered on a
+     * message when its flag above is on AND this does not answer `false` for that message and gesture. A predicate that throws
+     * refuses. Default: the flags alone, for every message.
+     */
+    canAct?(item: MessageItem, gesture: MessageGesture): boolean;
     /** Reply is the app's: this runs instead of the inline reply field (e.g. the app quotes the message in its `Composer`). */
     onReply?(message: Message): void;
     /** Edit is the app's: this runs instead of the inline edit field (e.g. the app opens its `Composer` in edit mode, `ComposerProps.edit`). */

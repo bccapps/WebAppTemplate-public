@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import { useCallback, useState } from 'react';
-import { RECOGNISE_MAX, inputOfLine, parseSlash } from '../composerLogic.js';
+import { RECOGNISE_MAX, commandOfLine, inputOfLine } from '../composerLogic.js';
 import { useKit } from '../context.js';
 import { useEmit } from '../hooks.js';
 import { useFileStatus } from './useFileStatus.js';
@@ -40,6 +40,7 @@ export function useSend(props, field, stopTyping) {
     const { setText, setFiles } = field;
     const files = useFileStatus(field.files);
     const { edit, maxLength } = props;
+    const slash = props.commands !== false;
     const hasText = field.text.trim() !== '';
     const over = maxLength !== undefined && field.text.length > maxLength;
     const canSend = props.lock === undefined && !over && (edit ? hasText : !files.uploading && (hasText || files.ready.length > 0));
@@ -98,12 +99,12 @@ export function useSend(props, field, stopTyping) {
             return sendFiles(line, files.ready);
         if (!hasText)
             return;
-        const intent = parseSlash(line) === null ? await recognise(line) : undefined;
+        const intent = commandOfLine(line, slash) === null ? await recognise(line) : undefined;
         const { replyTo, replyToCard, threadId } = props;
         setText('');
         stopTyping();
         setPending((n) => n + 1);
-        const result = await emit(inputOfLine(line, { intent, replyTo, replyToCard, threadId }));
+        const result = await emit(inputOfLine(line, { slash, intent, replyTo, replyToCard, threadId }));
         setPending((n) => n - 1);
         if (result.ok)
             return;
@@ -121,9 +122,9 @@ export function useSend(props, field, stopTyping) {
         }
         else {
             const line = suggestion.text ?? suggestion.label;
-            const intent = parseSlash(line) === null ? await recognise(line) : undefined;
+            const intent = commandOfLine(line, slash) === null ? await recognise(line) : undefined;
             const { replyTo, replyToCard, threadId } = props;
-            result = await emit(inputOfLine(line, { intent, replyTo, replyToCard, threadId }));
+            result = await emit(inputOfLine(line, { slash, intent, replyTo, replyToCard, threadId }));
         }
         setPending((n) => n - 1);
         if (!result.ok)

@@ -38,6 +38,16 @@ export function dayDistance(from, to) {
 export function flattenItems(items) {
     return items.flatMap((item) => (item.kind === 'host' ? flattenItems(item.items ?? []) : [item]));
 }
+function breaksGroup(group, previous, next) {
+    if (!group.groupBreak)
+        return false;
+    try {
+        return group.groupBreak(previous, next) === true;
+    }
+    catch {
+        return false;
+    }
+}
 function layMessage(item, key, options, sweep) {
     const today = options.days === false ? null : dayKey(item.message.at, options.days.timeZone);
     const day = today !== null && today !== sweep.lastDay ? today : null;
@@ -50,7 +60,8 @@ function layMessage(item, key, options, sweep) {
         previous !== undefined &&
         isMessage(previous) &&
         previous.message.author === item.message.author &&
-        (options.group.windowMs === undefined || item.message.at - previous.message.at <= options.group.windowMs);
+        (options.group.windowMs === undefined || item.message.at - previous.message.at <= options.group.windowMs) &&
+        !breaksGroup(options.group, previous, item);
     sweep.previous = item;
     return { key, item, day, grouped };
 }

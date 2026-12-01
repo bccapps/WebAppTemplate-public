@@ -50,11 +50,12 @@ function MessageRow({ row, env }) {
     const { item, day, grouped } = row;
     if (!isMessage(item))
         return null;
-    const { fold, actions, onRetry, unreadFromMessageId } = env;
+    const { fold, actions, onRetry, onDiscard, unreadFromMessageId } = env;
     const retry = onRetry ? () => onRetry(item.message.id) : undefined;
+    const discard = onDiscard ? () => onDiscard(item.message.id) : undefined;
     const tone = toneOf(item.message.author, participants, selfId);
     const withAvatar = slots.avatar !== undefined;
-    return (_jsxs(_Fragment, { children: [day === null ? null : _jsx(DaySeparator, { day: day, at: item.message.at, now: env.now, timeZone: env.days === false ? undefined : env.days.timeZone }), _jsxs("div", { ref: item === env.last ? env.readRef : undefined, className: withAvatar ? 'vcc-row' : undefined, "data-vcc-tone": withAvatar ? tone : undefined, children: [item.message.id === unreadFromMessageId ? _jsx(UnreadLine, { label: env.unreadLabel }) : null, withAvatar ? _jsx(AvatarColumn, { item: item, grouped: grouped }) : null, _jsx(MessageBubble, { item: item, grouped: grouped, fold: fold !== undefined && isFolded(item, fold), ...(actions ? { actions } : {}), ...(retry ? { onRetry: retry } : {}) })] })] }));
+    return (_jsxs(_Fragment, { children: [day === null ? null : _jsx(DaySeparator, { day: day, at: item.message.at, now: env.now, timeZone: env.days === false ? undefined : env.days.timeZone }), _jsxs("div", { ref: item === env.last ? env.readRef : undefined, className: withAvatar ? 'vcc-row' : undefined, "data-vcc-tone": withAvatar ? tone : undefined, children: [item.message.id === unreadFromMessageId ? _jsx(UnreadLine, { label: env.unreadLabel }) : null, withAvatar ? _jsx(AvatarColumn, { item: item, grouped: grouped }) : null, _jsx(MessageBubble, { item: item, grouped: grouped, fold: fold !== undefined && isFolded(item, fold), ...(actions ? { actions } : {}), ...(retry ? { onRetry: retry } : {}), ...(discard ? { onDiscard: discard } : {}) })] })] }));
 }
 /** The rows of the thread, in order: messages, notices, questions, and the rows of the app with the rows they hold. */
 export function ThreadRows({ rows, env }) {

@@ -14,7 +14,7 @@ import { SuggestionChips, useSuggestions } from '../composer/SuggestionChips.js'
 import { useComposerField } from '../composer/useComposerField.js';
 import { useMentions } from '../composer/useMentions.js';
 import { useSend } from '../composer/useSend.js';
-import { RECOGNISE_MAX, coreLang, parseSlash } from '../composerLogic.js';
+import { RECOGNISE_MAX, commandOfLine, coreLang, countedFiles } from '../composerLogic.js';
 import { useKit, useThread } from '../context.js';
 import { useCore, useEmit, useNow, useTextOf } from '../hooks.js';
 import { ErrorLine } from '../render/parts.js';
@@ -22,17 +22,25 @@ import { ChoiceChips } from './ChoiceChips.js';
 const TYPING_IDLE_MS = 3000;
 /** The counter shows from this share of `maxLength`. */
 const COUNTER_FROM = 0.9;
-/** `typing { active }` while the person types: on at the first key, off after a quiet moment (host clock), at the send, or when emptied. */
-function useTyping(value, enabled, edits) {
+/** `repeatMs` when it is a usable interval (a positive, finite number of milliseconds), else `undefined`: sent once. */
+const repeatOf = (repeatMs) => (repeatMs !== undefined && Number.isFinite(repeatMs) && repeatMs > 0 ? repeatMs : undefined);
+/**
+ * `typing { active }` while the person types: on at the first key, off after a quiet moment (host clock), at the send, or when emptied;
+ * with `repeatMs`, `true` again at that interval while the typing lasts (the same host clock, no timer of the kit's own).
+ */
+function useTyping(value, enabled, edits, repeatMs) {
     const emit = useEmit();
     const [active, setActive] = useState(false);
     const lastKey = useRef(0);
+    const lastSent = useRef(0);
     const { clock } = useKit().ports;
-    const now = useNow(active, 1000);
+    const every = repeatOf(repeatMs);
+    const now = useNow(active, every === undefined ? 1000 : Math.min(1000, every));
     const set = useCallback((next) => {
+        lastSent.current = clock.now();
         setActive(next);
         void emit({ type: 'typing', active: next });
-    }, [emit]);
+    }, [emit, clock]);
     useEffect(() => {
         if (!enabled || edits === 0)
             return;
@@ -46,8 +54,14 @@ function useTyping(value, enabled, edits) {
             set(true);
     }, [edits]);
     useEffect(() => {
-        if (active && now - lastKey.current >= TYPING_IDLE_MS)
-            set(false);
+        if (!active)
+            return;
+        if (now - lastKey.current >= TYPING_IDLE_MS)
+            return set(false);
+        if (every === undefined || now - lastSent.current < every)
+            return;
+        lastSent.current = now;
+        void emit({ type: 'typing', active: true });
     }, [now]);
     return useCallback(() => {
         if (active)
@@ -57,7 +71,7 @@ function useTyping(value, enabled, edits) {
 function useHints(value, props) {
     const { i18n } = useKit().ports;
     const { intents, translations, kind, commands, slots } = props;
-    const eligible = props.edit === undefined && value.trim() !== '' && value.length <= RECOGNISE_MAX && parseSlash(value) === null;
+    const eligible = props.edit === undefined && value.trim() !== '' && value.length <= RECOGNISE_MAX && commandOfLine(value, commands !== false) === null;
     const of = useCore(eligible && intents && intents.length > 0
         ? { fn: 'intentOfLine', line: value, intents, ...(translations ? { translations } : {}), ...(kind ? { kind } : {}) }
         : null, 'intentOfLine');
@@ -66,11 +80,16 @@ function useHints(value, props) {
         : null, 'matchCommand');
     return { intent: intents?.find((entry) => entry.id === of?.intent), command: match?.found?.command };
 }
-/** Stages what the app's picker uploaded (the `files` port), up to its `maxFiles`; a failing picker is an error line, never a crash. */
+/**
+ * Stages what the app's picker uploaded (the `files` port), up to its `maxFiles`: only the files that will be sent count, a refused one
+ * (still listed, never sent) takes no place. A failing picker is an error line, never a crash.
+ */
 function useStaging(field, send) {
     const files = useKit().ports.files;
     const { setFiles } = field;
-    const full = files?.maxFiles !== undefined && field.files.length >= files.maxFiles;
+    const refused = (file) => send.files.statusOf(file).state === 'refused';
+    const max = files?.maxFiles ?? Number.POSITIVE_INFINITY;
+    const full = countedFiles(field.files, refused) >= max;
     const pick = files
         ? async () => {
             try {
@@ -80,7 +99,7 @@ function useStaging(field, send) {
                     return;
                 setFiles((current) => {
                     const fresh = list.filter((file) => !current.some((known) => known.ref === file.ref));
-                    return [...current, ...fresh].slice(0, files.maxFiles ?? Number.POSITIVE_INFINITY);
+                    return [...current, ...fresh.slice(0, Math.max(0, max - countedFiles(current, refused)))];
                 });
             }
             catch {
@@ -123,6 +142,8 @@ function chipsOf(props) {
             ...(props.replyTo === undefined ? {} : { replyTo: props.replyTo }),
         } }));
 }
+/** The `@` port in effect: none while an edit is open when the port asked for that (`inEdit: false`). */
+const mentionsFor = (port, editing) => (editing && port?.inEdit === false ? undefined : port);
 /** What the app can do with the field: focus, read, replace, clear (the `ref` of the composer, and what a suggestion's `run` receives). */
 function useComposerHandle(field, input, moveCaret, ref) {
     const text = useRef(field.text);
@@ -234,7 +255,8 @@ function useOfferPress(field, send, handle, input) {
  * Optional, through ports (the composer is complete without any): `mentions` (`@` suggestions, keyboard-driven), `drafts` (the field
  * kept per conversation, in memory by default), `files` (files staged and sent with the message: per-file state, one grouped send),
  * `suggestions` (the app's chips above the field, fed by the typed text). Optional, through props: `edit` (edit mode), `maxLength`,
- * `onEscape`, `onArrowUpEmpty`, and a `ref` that focuses, reads and replaces the field.
+ * `onEscape`, `onArrowUpEmpty`, `commands: false` (no `/` command), `typing.repeatMs`, `quote` and `note` (lines of the app above and
+ * under the field), and a `ref` that focuses, reads and replaces the field.
  */
 export function Composer(props) {
     const { t, ports } = useKit();
@@ -242,7 +264,7 @@ export function Composer(props) {
     const textOf = useTextOf();
     const { edit, maxLength } = props;
     const field = useComposerField(props.draft, props.draftKey ?? conversationId, edit ? { key: edit.target.messageId, text: edit.text } : undefined);
-    const stopTyping = useTyping(field.text, props.typingEvents !== false && edit === undefined, field.edits);
+    const stopTyping = useTyping(field.text, props.typingEvents !== false && edit === undefined, field.edits, props.typing?.repeatMs);
     const send = useSend(props, field, stopTyping);
     const staging = useStaging(field, send);
     const hints = useHints(field.text, props);
@@ -252,8 +274,9 @@ export function Composer(props) {
     const { caret, setCaret, moveCaret } = useCaret(input);
     const handle = useComposerHandle(field, input, moveCaret, props.ref);
     useEditFocus(edit, input);
+    const mentionsPort = mentionsFor(ports.mentions, edit !== undefined);
     const mentions = useMentions({
-        port: ports.mentions,
+        port: mentionsPort,
         text: field.text,
         caret,
         context,
@@ -268,10 +291,10 @@ export function Composer(props) {
     const onOffer = useOfferPress(field, send, handle, input);
     const state = locked ? 'locked' : send.pending > 0 ? 'sending' : hints.command ? 'commandRecognized' : hints.intent ? 'suggesting' : field.text || field.files.length > 0 ? 'typing' : 'idle';
     const counting = maxLength !== undefined && field.text.length >= Math.floor(maxLength * COUNTER_FROM);
-    return (_jsxs("form", { className: "vcc-composer", "data-vcc-state": state, "data-vcc-edit": edit ? 'true' : undefined, onSubmit: (event) => event.preventDefault(), children: [edit ? _jsx(EditBanner, { edit: edit }) : chipsOf(props), edit ? null : _jsx(SuggestionChips, { suggestions: offers, disabled: locked, onPick: onOffer }), locked ? _jsx("p", { className: "vcc-composer__locked", role: "status", children: t(`conv.composer.locked.${props.lock}`) }) : null, _jsx("textarea", { ref: input, className: "vcc-composer__field", value: field.text, rows: 1, disabled: locked, ...(maxLength === undefined ? {} : { maxLength }), placeholder: t('conv.composer.placeholder'), "aria-label": t('conv.composer.placeholder'), ...(counting ? { 'aria-describedby': counterId } : {}), ...(ports.mentions !== undefined ? { 'aria-autocomplete': 'list' } : {}), ...(mentions.open ? { 'aria-controls': mentions.listId, 'aria-activedescendant': mentions.optionId(mentions.active) } : {}), onChange: (event) => {
+    return (_jsxs("form", { className: "vcc-composer", "data-vcc-state": state, "data-vcc-edit": edit ? 'true' : undefined, onSubmit: (event) => event.preventDefault(), children: [edit ? _jsx(EditBanner, { edit: edit }) : chipsOf(props), edit ? null : _jsx(SuggestionChips, { suggestions: offers, disabled: locked, onPick: onOffer }), locked ? _jsx("p", { className: "vcc-composer__locked", role: "status", children: t(`conv.composer.locked.${props.lock}`) }) : null, props.quote === undefined || props.quote === null ? null : _jsx("div", { className: "vcc-composer__quote", children: props.quote }), _jsx("textarea", { ref: input, className: "vcc-composer__field", value: field.text, rows: 1, disabled: locked, ...(maxLength === undefined ? {} : { maxLength }), placeholder: t('conv.composer.placeholder'), "aria-label": t('conv.composer.placeholder'), ...(counting ? { 'aria-describedby': counterId } : {}), ...(mentionsPort !== undefined ? { 'aria-autocomplete': 'list' } : {}), ...(mentions.open ? { 'aria-controls': mentions.listId, 'aria-activedescendant': mentions.optionId(mentions.active) } : {}), onChange: (event) => {
                     field.setText(event.target.value);
                     setCaret(event.target.selectionStart);
-                }, onSelect: (event) => setCaret(event.currentTarget.selectionStart), onKeyDown: onKeyDown }), maxLength === undefined ? null : _jsx(Counter, { id: counterId, length: field.text.length, max: maxLength }), ports.mentions !== undefined ? _jsx(MentionList, { mentions: mentions }) : null, _jsx(StagedFiles, { files: field.files, disabled: locked, onRemove: staging.remove, statusOf: send.files.statusOf }), hints.intent ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.suggest', { label: textOf(hints.intent.label) }) }) : null, hints.command ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.command', { command: hints.command }) }) : null, _jsx(ComposerBar, { props: props, field: field, send: send, staging: staging }), send.error === null ? null : _jsx(ErrorLine, { code: send.error })] }));
+                }, onSelect: (event) => setCaret(event.currentTarget.selectionStart), onKeyDown: onKeyDown }), maxLength === undefined ? null : _jsx(Counter, { id: counterId, length: field.text.length, max: maxLength }), mentionsPort !== undefined ? _jsx(MentionList, { mentions: mentions }) : null, _jsx(StagedFiles, { files: field.files, disabled: locked, onRemove: staging.remove, statusOf: send.files.statusOf }), props.note === undefined || props.note === null ? null : _jsx("div", { className: "vcc-composer__note", children: props.note }), hints.intent ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.suggest', { label: textOf(hints.intent.label) }) }) : null, hints.command ? _jsx("p", { className: "vcc-composer__hint", children: t('conv.composer.command', { command: hints.command }) }) : null, _jsx(ComposerBar, { props: props, field: field, send: send, staging: staging }), send.error === null ? null : _jsx(ErrorLine, { code: send.error })] }));
 }
 async function pickFile(pick, emit, caption, setValue) {
     const file = await pick();

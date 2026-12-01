@@ -13,6 +13,7 @@ export interface RowsEnv {
     fold: FoldOptions | undefined;
     actions: MessageActions | undefined;
     onRetry: ((messageId: string) => void) | undefined;
+    onDiscard: ((messageId: string) => void) | undefined;
 }
 /** The rows of the thread, in order: messages, notices, questions, and the rows of the app with the rows they hold. */
 export declare function ThreadRows({ rows, env }: {

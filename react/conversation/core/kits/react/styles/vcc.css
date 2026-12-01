@@ -115,6 +115,8 @@
 .vcc-composer__editing { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; color: var(--vcc-text-muted); font-size: 0.9em; }
 .vcc-file__state { color: var(--vcc-text-muted); font-size: 0.85em; }
 .vcc-file__state--refused { color: var(--vcc-error-fg); }
+.vcc-composer__quote { padding-inline-start: 0.6rem; border-inline-start: 3px solid var(--vcc-composer-border); color: var(--vcc-text-muted); font-size: 0.9em; }
+.vcc-composer__note { color: var(--vcc-text-muted); font-size: 0.85em; }
 .vcc-composer__hint { margin: 0; color: var(--vcc-text-muted); font-size: 0.9em; }
 .vcc-mentions { list-style: none; margin: 0; padding: 0.2rem; max-height: 12rem; overflow-y: auto; background: var(--vcc-mention-bg); color: var(--vcc-mention-fg); border: 1px solid var(--vcc-mention-border); border-radius: 0.4rem; }
 .vcc-mention { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.25rem 0.5rem; border-left: 3px solid var(--vcc-mention-bg); cursor: pointer; unicode-bidi: isolate; }

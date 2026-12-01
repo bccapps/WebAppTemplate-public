@@ -16,6 +16,12 @@ export interface DayOptions {
 export interface GroupOptions {
     /** A message more than this long after the previous one starts a new group (default: no limit). */
     windowMs?: number;
+    /**
+     * The app's own break: `true` starts a new group at `next` even though it follows `previous` of the same author within the window
+     * (a card, a deleted message, a message of another kind than text…). It only ever splits a group, never joins two. A predicate that
+     * throws is ignored. Keep its identity stable (it is part of what the layout depends on).
+     */
+    groupBreak?(previous: MessageItem, next: MessageItem): boolean;
 }
 /** Folding of long messages (`fold`). */
 export interface FoldOptions {

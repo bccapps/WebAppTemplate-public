@@ -43,7 +43,7 @@ function useReadReceipt(last, selfId) {
  * message of someone else is seen, and a `focus` when the person enters the thread.
  */
 export function ConversationThread(props) {
-    const { conversation, items, status = 'ready', threadId, selfId, unreadFromMessageId, unreadLabel = false, actions, onLoadOlder, onRetry, fold, onAtBottomChange } = props;
+    const { conversation, items, status = 'ready', threadId, selfId, unreadFromMessageId, unreadLabel = false, actions, onLoadOlder, onRetry, onDiscard, fold, onAtBottomChange } = props;
     const days = props.daySeparators === true ? {} : props.daySeparators || false;
     const group = props.groupAuthors === true ? {} : props.groupAuthors || false;
     const followOptions = props.follow === true ? {} : props.follow || false;
@@ -54,10 +54,10 @@ export function ConversationThread(props) {
     const follow = useFollow(followOptions, sectionRef, flat, selfId);
     useAtBottom(onAtBottomChange, sectionRef, followOptions, items);
     const now = useNow(days !== false, 60_000);
-    const rows = useMemo(() => layoutRows(items, { days, group, unreadFromMessageId }), [items, days === false ? false : days.timeZone, group === false ? false : group.windowMs, unreadFromMessageId]);
+    const rows = useMemo(() => layoutRows(items, { days, group, unreadFromMessageId }), [items, days === false ? false : days.timeZone, group === false ? false : group.windowMs, group === false ? false : group.groupBreak, unreadFromMessageId]);
     const last = lastMessage(flat);
     const readRef = useReadReceipt(last, selfId);
-    const env = { days, now, last, readRef, unreadFromMessageId, unreadLabel, fold, actions, onRetry };
+    const env = { days, now, last, readRef, unreadFromMessageId, unreadLabel, fold, actions, onRetry, onDiscard };
     const context = useMemo(() => ({ conversationId: conversation.id, participants: conversation.participants, ...(selfId === undefined ? {} : { selfId }) }), [conversation.id, conversation.participants, selfId]);
     const onFocus = (event) => {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))

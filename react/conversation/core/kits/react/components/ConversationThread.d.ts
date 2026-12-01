@@ -21,6 +21,8 @@ export interface ConversationThreadProps {
     actions?: MessageActions;
     onLoadOlder?: () => void;
     onRetry?: (messageId: string) => void;
+    /** Discard of a failed message (a « Discard » button next to Retry): the host drops it. Without it there is no button. */
+    onDiscard?: (messageId: string) => void;
     /** A line names each new day (« Today », « Yesterday », the date). Default: off. */
     daySeparators?: boolean | DayOptions;
     /** Consecutive messages of one author collapse their header (name and time stay for screen readers). Default: off. */

@@ -13,6 +13,7 @@
   "conv.message.sending": "Envoi en cours…",
   "conv.message.failed": "Échec de l'envoi.",
   "conv.message.retry": "Réessayer",
+  "conv.message.discard": "Abandonner",
   "conv.message.edited": "modifié",
   "conv.message.deleted": "Message supprimé.",
   "conv.message.reply": "Répondre",

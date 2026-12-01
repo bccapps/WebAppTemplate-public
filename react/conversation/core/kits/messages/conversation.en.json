@@ -13,6 +13,7 @@
   "conv.message.sending": "Sending…",
   "conv.message.failed": "Sending failed.",
   "conv.message.retry": "Retry",
+  "conv.message.discard": "Discard",
   "conv.message.edited": "edited",
   "conv.message.deleted": "Message deleted.",
   "conv.message.reply": "Reply",

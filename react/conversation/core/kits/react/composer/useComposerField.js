@@ -10,6 +10,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useKit } from '../context.js';
 const isThenable = (value) => typeof value === 'object' && value !== null && typeof value.then === 'function';
 const fresh = (key, host) => ({ key, text: host ?? '', files: [], host, edits: 0, hydrated: key === undefined });
+/** The files of a loaded draft as the app's `drafts.files.restore` answers; any failure or malformed answer leaves none (the text still comes back). */
+async function restoredFiles(port, files, key) {
+    try {
+        const answer = await port.restore(files, key);
+        return Array.isArray(answer) ? answer : [];
+    }
+    catch {
+        return [];
+    }
+}
 /** The state after the edit prop changed: opened (the field is stashed), moved to another message or text, or closed (the stash comes back). */
 function withEdit(state, edit) {
     const open = state.editing;
@@ -64,12 +74,17 @@ export function useComposerField(host, draftKey, edit) {
                 return { ...s, text: saved.text, files: saved.files ?? [], hydrated: true };
             });
         };
+        const settled = (saved) => {
+            if (saved?.files === undefined || saved.files.length === 0 || drafts.files === undefined)
+                return apply(saved);
+            void restoredFiles(drafts.files, saved.files, draftKey).then((files) => apply({ ...saved, files }));
+        };
         try {
             const stored = drafts.load(draftKey);
             if (isThenable(stored))
-                stored.then(apply, () => apply(undefined));
+                stored.then(settled, () => apply(undefined));
             else
-                apply(stored);
+                settled(stored);
         }
         catch {
             apply(undefined);

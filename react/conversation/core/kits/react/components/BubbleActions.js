@@ -57,6 +57,28 @@ function ReactionButtons({ message, reactions, run }) {
     return (_jsx(_Fragment, { children: reactions.map((reaction) => (_jsx(Button, { kind: "plain", "aria-pressed": reacted.has(reaction), "aria-label": t('conv.message.react', { reaction }), onClick: () => void react(reaction), children: reaction }, reaction))) }));
 }
 const NO_ACTIONS = {};
+const GESTURES = ['reply', 'edit', 'delete'];
+/** Whether the app's `canAct` lets this gesture through for this message (a predicate that throws refuses). */
+function allowed(actions, item, gesture) {
+    if (!actions.canAct)
+        return true;
+    try {
+        return actions.canAct(item, gesture) !== false;
+    }
+    catch {
+        return false;
+    }
+}
+/** The gestures offered on one message: the thread's flags narrowed by the app's per-message rights (`canAct`). */
+export function actionsFor(item, actions) {
+    if (!actions.canAct)
+        return actions;
+    const narrowed = { ...actions };
+    for (const gesture of GESTURES)
+        if (actions[gesture] && !allowed(actions, item, gesture))
+            narrowed[gesture] = false;
+    return narrowed;
+}
 /**
  * The gestures on one message: reply (`text { replyTo }`), edit, delete, reaction: each one input, rights decided by the host. An app
  * that owns reply or edit (`onReply`, `onEdit`) is called instead of the inline field; its own menu closes the row.

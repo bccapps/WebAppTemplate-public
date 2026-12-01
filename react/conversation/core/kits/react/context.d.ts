@@ -7,6 +7,8 @@ import type { BubbleTone } from './tone.js';
 import type { Answerable, DraftsPort, KitPorts, MessageItem, NoticeItem } from './types.js';
 /** What an app's card slot receives: the same inputs as `ActionCard` (contract §2.4), and no way to add or remove an action. */
 export interface CardSlotProps {
+    /** The message the card belongs to (two messages may carry the same card); `undefined` for a card outside a message. */
+    messageId?: string;
     cardType: string;
     part: MessagePart | undefined;
     plan: RenderPlan;
