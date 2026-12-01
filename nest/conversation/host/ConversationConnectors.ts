@@ -7,10 +7,11 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ButtonCodec, ConnectorRegistry, ConnectorTracer, HmacMac, maskKnownSecrets } from '../core/connectors/core/cjs';
 import type { Connector, RegisterOptions } from '../core/connectors/core/cjs';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
+import { CONVERSATION_SIGNAL_HOST, type SignalHostSource } from '../inbound/inboundOptions';
 import { traceOfConnectorRecord } from './conversationTrace';
 import { ConversationDeliveryHost } from './ConversationDeliveryHost';
 import { ConversationKeyService } from './ConversationKeyService';
@@ -25,7 +26,13 @@ export class ConversationConnectors {
   readonly registry: ConnectorRegistry;
   readonly codec: ButtonCodec;
 
-  constructor(delivery: ConversationDeliveryHost, keys: ConversationKeyService, @Inject(CONVERSATION_LOG) log: ConversationLog) {
+  constructor(
+    delivery: ConversationDeliveryHost,
+    keys: ConversationKeyService,
+    @Inject(CONVERSATION_LOG) log: ConversationLog,
+    /** Lot C9.6: the app's Signal host source, when it wired one. Absent = the registry is NOT told `allowExperimental: ['signal']` and refuses a Signal connector. */
+    @Optional() @Inject(CONVERSATION_SIGNAL_HOST) signalHost?: SignalHostSource | null,
+  ) {
     this.codec = new ButtonCodec(new HmacMac(keys.buttonKeyring()), keys.handleKey());
     const tracer = new ConnectorTracer({
       write: (record) => {
@@ -33,7 +40,9 @@ export class ConversationConnectors {
         log.trace(check, outcome, fields);
       },
     });
-    this.registry = new ConnectorRegistry({ host: delivery, buttons: this.codec, redactor: maskKnownSecrets, tracer });
+    // The experimental Signal connector (lot C9.6) is accepted only when the app wired a host source; `InboundInstances` then adds its own two keys (the source's
+    // `allowExperimental` and the spec's acknowledgement) before it builds one.
+    this.registry = new ConnectorRegistry({ host: delivery, buttons: this.codec, redactor: maskKnownSecrets, tracer, ...(signalHost ? { allowExperimental: ['signal'] } : {}) });
   }
 
   /**

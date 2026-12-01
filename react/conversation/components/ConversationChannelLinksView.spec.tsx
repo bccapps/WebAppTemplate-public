@@ -37,7 +37,7 @@ describe('ConversationChannelLinksView', () => {
     expect(linkMessageOf('slack', CODE)).toBe(`link ${CODE}`);
     expect(linkMessageOf('email', CODE)).toBe(CODE);
     expect(channelLabelKey('email', 'links')).toBe('conversation.channels.email.links');
-    expect(channelLabelKey('signal', 'links')).toBe('conversation.channels.slack.links');
+    expect(channelLabelKey('xmpp', 'links')).toBe('conversation.channels.slack.links');
     // Lot C9.3: Discord has its words and its slash command (HTTP interactions: a plain direct message never reaches the hub).
     expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.discord.links');
     expect(linkMessageOf('discord', CODE)).toBe(`/vx link code:${CODE}`);
@@ -119,6 +119,28 @@ describe('ConversationChannelLinksView', () => {
     expect(html).toContain('[conversation.channels.whatsapp.codeHelp]');
     expect(html).toContain('[conversation.channels.whatsapp.copy]');
     expect(render({ name: 'whatsapp', channel: null })).toContain('[conversation.channels.whatsapp.unavailable]');
+  });
+
+  it('Signal (lot C9.6, experimental): its own words, the plain `link <code>` message, no number shown (the person asks the administrator for it)', () => {
+    expect(channelLabelKey('signal', 'links')).toBe('conversation.channels.signal.links');
+    expect(linkMessageOf('signal', CODE)).toBe(`link ${CODE}`);
+    const signal: ConversationChannelDto = { channel: 'signal', available: true, bots: [{ instance: 'hub1', scope: 'operator', username: 'Signal du hub' }], links: [] };
+    const value = { code: CODE, expiresAt: NOW + 300_000, instance: 'hub1', username: 'Signal du hub', address: null };
+    const html = render({ name: 'signal', channel: signal, code: { value, linksAtRequest: 0 }, onCopy: () => undefined });
+    expect(html).toContain('[conversation.channels.signal.link]');
+    expect(html).toContain(`link ${CODE}`);
+    expect(html).toContain('[conversation.channels.signal.codeHelp]');
+    expect(html).toContain('[conversation.channels.signal.copy]');
+    expect(render({ name: 'signal', channel: null })).toContain('[conversation.channels.signal.unavailable]');
+  });
+
+  it('a channel turned off for everyone still shows its links to the person who holds one, removable only: the unavailable line, her link and unlink, no link button (RB3 L4)', () => {
+    const off: ConversationChannelDto = { channel: 'signal', available: false, bots: [], links: [{ id: 'l9', instance: 'hub1', label: null, createdAt: 1000 }] };
+    const html = render({ name: 'signal', channel: off });
+    expect(html).toContain('[conversation.channels.signal.unavailable]');
+    expect(html).toContain('[conversation.channels.unlink]');
+    expect(html).not.toContain('[conversation.channels.signal.link]');
+    expect(render({ name: 'signal', channel: { ...off, links: [] } })).not.toContain('[conversation.channels.unlink]');
   });
 
   it('shows an error by its code only', () => {

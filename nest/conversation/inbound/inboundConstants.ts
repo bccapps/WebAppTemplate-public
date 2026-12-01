@@ -11,17 +11,18 @@ import { timingSafeEqual } from 'node:crypto';
 import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRef } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import { eventRawId as matrixEventRawId } from '../core/connectors/matrix/cjs';
+import { isInstanceLabel as isSignalInstanceLabel, messageRawId as signalMessageRawId } from '../core/connectors/signal/cjs';
 import { messageRawId as slackMessageRawId, parseSentRef } from '../core/connectors/slack/cjs';
 import { messageRawId as whatsappMessageRawId } from '../core/connectors/whatsapp/cjs';
 import type { PressBindingRule } from '../host/pressBindings';
 import type { ConversationLog, ConversationTraceOutcome } from '../ports';
 
 /**
- * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4, C9.5): each webhook one received on
- * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix is POLLED instead (no route: `MatrixFleet`), but shares the instances, the
- * router, the links and the deliveries.
+ * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4, C9.5, C9.6): each webhook one received on
+ * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix and Signal (C9.6, EXPERIMENTAL) are POLLED instead (no route: `MatrixFleet`,
+ * `SignalFleet`), but share the instances, the router, the links and the deliveries.
  */
-export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix', 'whatsapp'] as const;
+export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix', 'whatsapp', 'signal'] as const;
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 
 export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
@@ -31,7 +32,7 @@ export const isInboundChannel = (value: unknown): value is InboundChannel => typ
  * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there); WhatsApp one (its « Callback URL »: the `GET` handshake and the signed
  * `POST` notifications share it, only the method differs).
  */
-export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [], whatsapp: ['webhook'] });
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [], whatsapp: ['webhook'], signal: [] });
 
 /**
  * The channels whose endpoint is first checked by an UNSIGNED `GET` handshake (lot C9.5: Meta's `hub.mode` / `hub.verify_token` / `hub.challenge`, made when the
@@ -42,9 +43,10 @@ export const HANDSHAKE_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundCh
 
 /**
  * The channels whose connector leaves the dedupe of a redelivered update to the host (`InboundUpdateRouter`, `SeenUpdates`): WhatsApp — Meta redelivers a
- * notification until it gets a 2xx. A redelivered update is acknowledged without running the chain again.
+ * notification until it gets a 2xx — and Signal (lot C9.6: the connector keeps no memory of what it handed on, a batch read twice gives the same `updateRef`s).
+ * A redelivered update is acknowledged without running the chain again.
  */
-export const REDELIVERY_DEDUPED_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp']);
+export const REDELIVERY_DEDUPED_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp', 'signal']);
 
 /** Whether a call of `method` may reach the channel's connector at all: `POST` always, `GET` only on a handshake channel (anything else is refused unread). */
 export const acceptsMethod = (channel: InboundChannel, method: string): boolean => method === 'POST' || (method === 'GET' && HANDSHAKE_CHANNELS.has(channel));
@@ -59,7 +61,8 @@ export function routeOf(channel: InboundChannel, route: string | undefined): str
 /**
  * The shape of an instance, per channel: Slack's workspace id, Discord's application id (a snowflake), the e-mail connector's mailbox name, Matrix's bot
  * account without its `@` (`<localpart>:<server>`, 64 characters at most: the key columns' width; the server may carry a port), WhatsApp's `phone_number_id`
- * of the business number (digits: the connector's own shape, not the phone number people dial).
+ * of the business number (digits: the connector's own shape, not the phone number people dial), Signal's label (the host's name for the dedicated account:
+ * the connector's own `isInstanceLabel`, never a run of 7 digits — see `isInstanceOf`).
  */
 const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze({
   slack: /^[TE][A-Z0-9]{2,31}$/,
@@ -67,11 +70,12 @@ const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze(
   email: /^[A-Za-z0-9_.-]{1,64}$/,
   matrix: /^(?=.{3,64}$)[A-Za-z0-9_.-]+:[a-z0-9.-]+(?::\d{1,5})?$/,
   whatsapp: /^\d{5,20}$/,
+  signal: /^[A-Za-z0-9_.:-]{1,64}$/,
 });
 
 /** The instance of a path, of the channel's shape (`INSTANCE_SHAPES`). Anything else is refused before a lookup. */
 export function isInstanceOf(channel: InboundChannel, instance: unknown): instance is string {
-  return typeof instance === 'string' && INSTANCE_SHAPES[channel]?.test(instance) === true;
+  return typeof instance === 'string' && INSTANCE_SHAPES[channel]?.test(instance) === true && (channel !== 'signal' || isSignalInstanceLabel(instance));
 }
 
 /**
@@ -144,6 +148,29 @@ export const WHATSAPP_PRESS_RULE: PressBindingRule = {
   sentRawId: (_instance, _chat, sent) => whatsappMessageRawId(sent),
   keepsSentIds: false,
 };
+
+/**
+ * Signal's reply conventions (lot C9.6): a message the hub sent is its send time in ms (`ExecuteOutcome.sent`, the only id Signal has); its raw id is the
+ * connector's `messageRawId(<the account's own ACI>, <send time>)`, the one an inbound quote's `replyToRef` hashes (the AUTHOR of a quote is part of it: a person
+ * cannot quote another's message id). The account's ACI is the instance's `selfUuid`, which only the module knows (`InboundInstances.selfUuidOf`): the rule is
+ * built over that lookup and refuses (throws: the reply routing of that message is lost, traced `REPLY_REFS_FAILED`) when the instance does not run. The hub sends
+ * no button on Signal (the profile has none): the account, chat and message facts are never read. A send time carries nothing of the person, but nothing is gained
+ * by keeping it either (Signal cannot edit): `keepsSentIds: false`, `conv_delivery.sent_refs` stays `[]` and the reply routing rests on the keyed `conv_message_ref`.
+ */
+export function signalPressRule(selfUuidOf: (instance: string) => string | null): PressBindingRule {
+  return {
+    accountFact: 'user',
+    chatFact: 'user',
+    messageFact: 'message',
+    messageRawId: (_instance, _chat, message) => message,
+    sentRawId: (instance, _chat, sent) => {
+      const self = selfUuidOf(instance);
+      if (self === null) throw new Error('SIGNAL_INSTANCE_NOT_RUNNING');
+      return signalMessageRawId(self, sent);
+    },
+    keepsSentIds: false,
+  };
+}
 
 /** The three traces of a channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */
 export type InboundTraceKind = 'inbound' | 'delivered' | 'refused';

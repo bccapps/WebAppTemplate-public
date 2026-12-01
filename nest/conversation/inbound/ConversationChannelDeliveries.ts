@@ -10,6 +10,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { DeliveryResult, RenderPlan } from '../core/connectors/core/cjs';
 import type { MatrixTarget } from '../core/connectors/matrix/cjs';
+import { userRawId as signalUserRawId } from '../core/connectors/signal/cjs';
 import { OUTSIDE_WINDOW, userRawId } from '../core/connectors/whatsapp/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
@@ -29,7 +30,10 @@ import { WhatsAppWindows, windowOpen } from './whatsappWindows';
 const TEXT_TTL_MS = 86_400_000;
 
 /** The channels a person can be sent a text on (an inbound mailbox only receives: the notifier sends the mails). */
-export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'matrix' | 'whatsapp'>;
+/** The word of the daemon's captcha challenge (`PROOF_REQUIRED`): the account is rate limited until an operator solves it, so every delivery it blocks is a violation the operator must see, never an `info`. */
+const SIGNAL_CHALLENGE = 'PROOF_REQUIRED';
+
+export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'matrix' | 'whatsapp' | 'signal'>;
 
 /**
  * The code of a Matrix send refused BEFORE any call (permanent): the link holds no Matrix user id its keyed reference vouches for, so the room's other
@@ -44,13 +48,13 @@ export const PEER_UNVERIFIED = 'PEER_UNVERIFIED';
  */
 export { OUTSIDE_WINDOW };
 
-/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`; `matrix`: 8000 × 3; `whatsapp`: 4096 × 3, kept at 4000). */
+/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`; `matrix`: 8000 × 3; `whatsapp`: 4096 × 3, kept at 4000; `signal`: 2000 × 3, the connector's `CHUNK_TOO_LONG`). */
 export interface TextLimits {
   chunkMax: number;
   chunksMax: number;
 }
 
-export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 }, whatsapp: { chunkMax: 4_000, chunksMax: 3 } });
+export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 }, whatsapp: { chunkMax: 4_000, chunksMax: 3 }, signal: { chunkMax: 2_000, chunksMax: 3 } });
 
 /** One text to one person on a linked channel (Slack, Discord, Matrix, WhatsApp): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
 export interface ChannelTextSend {
@@ -174,12 +178,27 @@ export class ConversationChannelDeliveries {
     return null;
   }
 
-  private addressVouched(link: Pick<ConvChannelLinkEntity, 'instance' | 'address' | 'senderRef'>): boolean {
+  /**
+   * The address the link would send to must be the person the link's keyed `sender_ref` was made from (`ref('usr:<instance>:<address>')` recomputed with the channel's
+   * own raw id and compared in constant time): WhatsApp's phone number (lot C9.5), Signal's ACI (lot C9.6). A row whose address was altered or pointed elsewhere is
+   * not vouched for.
+   */
+  private addressVouched(link: Pick<ConvChannelLinkEntity, 'instance' | 'address' | 'senderRef'>, channel: 'whatsapp' | 'signal' = 'whatsapp'): boolean {
     try {
-      return sameRef(this.keys.refHasher().ref('whatsapp', userRawId(link.instance, link.address)), link.senderRef);
+      const raw = channel === 'signal' ? signalUserRawId(link.instance, link.address) : userRawId(link.instance, link.address);
+      return sameRef(this.keys.refHasher().ref(channel, raw), link.senderRef);
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Signal's fail-closed gate (lot C9.6), judged BEFORE any reservation or call: the address the link would send to must be the ACI its `sender_ref` was made from
+   * (`PEER_UNVERIFIED`, permanent, nothing leaves). Signal has no service window to judge (the person's own client is the recipient), and the connector refuses a send to its
+   * own account itself.
+   */
+  private signalPreflight(link: ConvChannelLinkEntity): DeliveryResult | null {
+    return this.addressVouched(link, 'signal') ? null : { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED };
   }
 
   async sendText(input: ChannelTextSend): Promise<ChannelSendResult> {
@@ -196,7 +215,7 @@ export class ConversationChannelDeliveries {
     // Matrix: fail CLOSED. No verified peer, no send (never a send without the connector's check of who the room's other member is).
     const peer = channel === 'matrix' ? this.verifiedPeerOf(link) : undefined;
     if (peer === null) return this.done(channel, target.instance, { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED });
-    const gated = channel === 'whatsapp' ? this.whatsappPreflight(link) : null;
+    const gated = channel === 'whatsapp' ? this.whatsappPreflight(link) : channel === 'signal' ? this.signalPreflight(link) : null;
     if (gated !== null) return this.done(channel, target.instance, gated);
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;
@@ -221,13 +240,13 @@ export class ConversationChannelDeliveries {
       buttonsExpireAt: Date.now() + TEXT_TTL_MS,
       instance: target.instance,
       userId: input.userId,
-      account: input.channel === 'whatsapp' ? userRawId(target.instance, target.address) : target.address,
+      account: input.channel === 'whatsapp' ? userRawId(target.instance, target.address) : input.channel === 'signal' ? signalUserRawId(target.instance, target.address) : target.address,
       ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
     };
   }
 
   private done(channel: InboundChannel, instance: string | null, result: DeliveryResult): ChannelSendResult {
-    traceChannel(this.log, channel, 'delivered', result.status === 'sent' ? 'ok' : 'info', { status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(instance === null ? {} : { instance }) });
+    traceChannel(this.log, channel, 'delivered', result.status === 'sent' ? 'ok' : channel === 'signal' && result.code === SIGNAL_CHALLENGE ? 'violation' : 'info', { status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(instance === null ? {} : { instance }) });
     return { ...result, instance };
   }
 }

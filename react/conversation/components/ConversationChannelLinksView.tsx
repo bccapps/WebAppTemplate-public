@@ -98,7 +98,8 @@ export function ConversationChannelLinksView(props: ConversationChannelLinksView
       </div>
     );
   }
-  if (!channel || !channel.available) {
+  // A channel that is off for everyone stays visible to a person who still holds a link on it (she can remove it): the « unavailable » line, then her links below.
+  if (!channel || (!channel.available && channel.links.length === 0)) {
     return (
       <div className={className}>
         <p className="cq-muted" role="status">
@@ -114,6 +115,11 @@ export function ConversationChannelLinksView(props: ConversationChannelLinksView
   }
   return (
     <div className={className} aria-busy={busy}>
+      {channel.available ? null : (
+        <p className="cq-muted" role="status">
+          <CqLabel id={channelLabelKey(name, 'unavailable')} />
+        </p>
+      )}
       <ul className="cq-list cq-channels-bots">
         {channel.bots.map((bot) => (
           <li key={bot.instance} className="cq-list-item">

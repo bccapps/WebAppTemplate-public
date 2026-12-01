@@ -11,7 +11,8 @@ import { describe, expect, it } from '@jest/globals';
 import { messageRawId as discordMessageRawId } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import { messageRawId } from '../core/connectors/slack/cjs';
-import { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, SLACK_PRESS_RULE, isInstanceOf, linkCodeOf, routeOf } from './inboundConstants';
+import { messageRawId as signalMessageRawId } from '../core/connectors/signal/cjs';
+import { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, INBOUND_CHANNELS, INBOUND_ROUTES, REDELIVERY_DEDUPED_CHANNELS, SLACK_PRESS_RULE, acceptsMethod, isInstanceOf, linkCodeOf, routeOf, signalPressRule } from './inboundConstants';
 
 const CODE = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde';
 
@@ -56,5 +57,24 @@ describe('webhook channel constants', () => {
     expect(DISCORD_PRESS_RULE.sentRawId('100000000000000001', 'user:100000000000000002', '100000000000000003:100000000000000004')).toBe(discordMessageRawId('100000000000000003', '100000000000000004'));
     expect(DISCORD_PRESS_RULE.messageRawId('100000000000000001', '100000000000000003', '100000000000000004')).toBe(discordMessageRawId('100000000000000003', '100000000000000004'));
     expect(DISCORD_PRESS_RULE).toMatchObject({ accountFact: 'user', chatFact: 'channel', messageFact: 'message' });
+  });
+
+  it('Signal (lot C9.6): polled (no route, no HTTP method accepted), a label for an instance never a phone number, replays deduped by the host', () => {
+    expect(INBOUND_CHANNELS).toContain('signal');
+    expect(INBOUND_ROUTES.signal).toEqual([]);
+    expect(routeOf('signal', undefined)).toBeNull();
+    expect(routeOf('signal', 'webhook')).toBeNull();
+    expect(acceptsMethod('signal', 'POST')).toBe(true);
+    expect(acceptsMethod('signal', 'GET')).toBe(false);
+    expect(REDELIVERY_DEDUPED_CHANNELS.has('signal')).toBe(true);
+    expect(['hub1', 'a.b-c_d:e', 'x'.repeat(64)].map((label) => isInstanceOf('signal', label))).toEqual([true, true, true]);
+    expect(['', 'x'.repeat(65), '15550000900', '+15550000900', '1555.000.0900', 'a b', 'hub/1'].map((label) => isInstanceOf('signal', label))).toEqual([false, false, false, false, false, false, false]);
+  });
+
+  it('Signal names a sent message by (the account\'s own ACI, its send time), keeps no sent id in a delivery row, and refuses when the account does not run', () => {
+    const rule = signalPressRule((instance) => (instance === 'hub1' ? '00000000-0000-4000-8000-000000000900' : null));
+    expect(rule.sentRawId('hub1', '00000000-0000-4000-8000-000000000101', '1800100000000')).toBe(signalMessageRawId('00000000-0000-4000-8000-000000000900', '1800100000000'));
+    expect(() => rule.sentRawId('hub2', 'x', '1')).toThrow('SIGNAL_INSTANCE_NOT_RUNNING');
+    expect(rule.keepsSentIds).toBe(false);
   });
 });

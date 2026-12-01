@@ -9,6 +9,7 @@
 
 import type { Type } from '@nestjs/common';
 import type { HttpClient } from '../core/connectors/core/cjs';
+import type { SignalTransport, SocketTrust } from '../core/connectors/signal/cjs';
 
 /** Where the app keeps one secret: a reference its store opens (`ConversationSecretStore.reveal`), and its exact owner (`null` = the operator's). */
 export interface InboundSecretRef {
@@ -121,10 +122,61 @@ export interface WhatsAppInstanceSpec {
   label?: string | null;
 }
 
+/**
+ * The dedicated Signal account (lot C9.6, EXPERIMENTAL and UNOFFICIAL: Signal has no bot API, the account speaks through a `signal-cli` daemon the HOST runs, and
+ * Signal's terms may get its number banned — `connectors/ts/signal/README.md`). POLLED (`SignalFleet`), not a webhook. The instance is a LABEL the host chooses
+ * (`hub1`, the connector's `isInstanceLabel`: never a phone number); the account's number and its ACI are SECRETS read by reference. This spec carries NO socket
+ * path, no trust option and no network address: where the daemon listens is SERVER configuration (`SignalHostSource`), never something an administrator can
+ * change through the app's API (else the hub could be aimed at any local socket); a spec that names one anyway is not read for it.
+ */
+export interface SignalInstanceSpec {
+  channel: 'signal';
+  /** The host's label for the account (`[A-Za-z0-9_.:-]{1,64}`, never 7 digits in a row): the connector's instance, part of every update reference. */
+  instance: string;
+  /** The dedicated account's number (E.164), read by reference (`signal.account`): sent to the daemon, never shown, traced or logged. */
+  account: InboundSecretRef;
+  /** The account's ACI (a UUID), read by reference (`signal.selfUuid`). */
+  selfUuid: InboundSecretRef;
+  /**
+   * The operator's EXPLICIT acknowledgement that this access is unofficial and may get the number banned (the connector's `acceptUnofficialRisk`). The second of
+   * the two keys: it must be exactly `true`, and the host key (`SignalHostConfig.allowExperimental`) must be too, else the instance is not built.
+   */
+  acknowledgeUnofficialRisk: boolean;
+  /** A public name shown on the linking screen (never the number unless the operator chooses to write it there), or null. */
+  label?: string | null;
+}
+
+/**
+ * Where the `signal-cli` daemon listens and whether this host allows the experimental channel at all — SERVER configuration the app reads from its environment
+ * (never from a request body or a row an administrator edits through the API), re-read at every build of a Signal connector.
+ */
+export interface SignalHostConfig {
+  /** The host's key: the module builds NO Signal connector unless this is exactly `true` (the connector registry's `allowExperimental: ['signal']`). */
+  allowExperimental: boolean;
+  /** `unix:/absolute/path` (the connector's `parseSignalEndpoint`: TCP loopback stays refused, no option turns it on), or null = none configured. */
+  endpoint: string | null;
+  /** The user the daemon's socket (and its folder) may belong to besides the hub's own (`SocketTrust.trustedOwnerUid`); null / absent = the hub's own user only. */
+  trustedOwnerUid?: number | null;
+  /** The group that may write to the socket (`SocketTrust.trustedGid`); null / absent = nobody besides the owner. */
+  trustedGid?: number | null;
+  /** Least time between two sends of the account (ms; the connector refuses less than 250 and defaults to 1000: a client that bursts is what Signal limits); null / absent = the default. */
+  sendSpacingMs?: number | null;
+}
+
+/** The app's reader of `SignalHostConfig` (`inbound.signal`): a class the module instantiates, called at every build of a Signal connector. */
+export interface SignalHostSource {
+  read(): Promise<SignalHostConfig>;
+}
+
+/** Opens the line to the daemon (default `connectSignalTransport`: a Unix socket, rights checked at every connection). A spec injects an in-process fake. */
+export interface SignalTransportFactory {
+  connect(endpoint: string, trust: SocketTrust): SignalTransport & { close?(): void };
+}
+
 /** The Graph API version the module speaks when the spec names none. A versioned call to an expired version is upgraded by Meta to the oldest one still served; to confirm at each deployment. */
 export const WHATSAPP_API_VERSION = 'v23.0';
 
-export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec | MatrixInstanceSpec | WhatsAppInstanceSpec;
+export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec | MatrixInstanceSpec | WhatsAppInstanceSpec | SignalInstanceSpec;
 
 /** The app's list of webhook instances, read at start-up and again every `reconcileMs` (and on `InboundInstances.sync()`). */
 export interface InboundInstanceSource {
@@ -141,6 +193,13 @@ export interface ConversationInboundOptions {
   discordHttp?: Type<HttpClient>;
   /** The HTTP client of WhatsApp's Cloud API (default: `whatsappHttpClient()`: https to `graph.facebook.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   whatsappHttp?: Type<HttpClient>;
+  /**
+   * Lot C9.6 (EXPERIMENTAL, off unless given): the app's `SignalHostSource`. Without it NO Signal connector is ever built or registered (the connector registry is
+   * not told `allowExperimental: ['signal']`); with it, an instance still needs the source's `allowExperimental: true` AND the spec's `acknowledgeUnofficialRisk: true`.
+   */
+  signal?: Type<SignalHostSource>;
+  /** Lot C9.6: how the line to the daemon is opened (default: the connector's socket transport). Specs inject an in-process fake daemon. */
+  signalTransport?: Type<SignalTransportFactory>;
   /**
    * The domain of the Message-IDs an inbound mail may reply to (`isOwnMessageId`): default the notifier's `notify.email.messageIdDomain`, which minted the
    * Message-IDs of the mails people answer. Required when the notifier has no e-mail.
@@ -171,6 +230,9 @@ export interface InboundRuntimeOptions {
   /** Matrix (lot C9.4): the poll lease of an account, and the wait of a worker that does not hold it. */
   matrixLeaseMs: number;
   matrixIdleMs: number;
+  /** Signal (lot C9.6): the poll lease of the account, and the wait of a worker that does not hold it. */
+  signalLeaseMs: number;
+  signalIdleMs: number;
 }
 
 export const INBOUND_DEFAULTS = Object.freeze({
@@ -183,6 +245,10 @@ export const INBOUND_DEFAULTS = Object.freeze({
   matrixLeaseMs: 120_000,
   /** How long a worker that does not hold a Matrix account's lease waits before asking again. */
   matrixIdleMs: 30_000,
+  /** Signal poll lease (lot C9.6): renewed after each poll and before each update; must outlast a long poll (20 s) and one handler (30 s). */
+  signalLeaseMs: 120_000,
+  /** How long a worker that does not hold a Signal account's lease waits before asking again. */
+  signalIdleMs: 30_000,
 });
 
 /** The webhook budget a minute (`perMinute`, default 300); anything but a positive integer is a setup error, thrown at `forRoot`. */
@@ -203,6 +269,8 @@ export function resolveInboundOptions(options: ConversationInboundOptions = {}, 
     handshakePerMinute: INBOUND_DEFAULTS.handshakePerMinute,
     matrixLeaseMs: INBOUND_DEFAULTS.matrixLeaseMs,
     matrixIdleMs: INBOUND_DEFAULTS.matrixIdleMs,
+    signalLeaseMs: INBOUND_DEFAULTS.signalLeaseMs,
+    signalIdleMs: INBOUND_DEFAULTS.signalIdleMs,
   };
 }
 
@@ -215,3 +283,7 @@ export const CONVERSATION_SLACK_HTTP = Symbol('CONVERSATION_SLACK_HTTP');
 export const CONVERSATION_DISCORD_HTTP = Symbol('CONVERSATION_DISCORD_HTTP');
 /** The `HttpClient` WhatsApp's connectors speak through. */
 export const CONVERSATION_WHATSAPP_HTTP = Symbol('CONVERSATION_WHATSAPP_HTTP');
+/** The app's `SignalHostSource`, when it gave one (lot C9.6): null = no Signal at all. */
+export const CONVERSATION_SIGNAL_HOST = Symbol('CONVERSATION_SIGNAL_HOST');
+/** How the line to a Signal daemon is opened (lot C9.6). */
+export const CONVERSATION_SIGNAL_TRANSPORT = Symbol('CONVERSATION_SIGNAL_TRANSPORT');

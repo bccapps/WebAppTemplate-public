@@ -77,6 +77,13 @@ export const CONVERSATION_SECRET_KINDS = {
   whatsappAppSecret: 'whatsapp.appSecret',
   /** The verify token typed in the webhook configuration (lot C9.5): the only value that makes the `GET` handshake answer (constant time). */
   whatsappVerifyToken: 'whatsapp.verifyToken',
+  /**
+   * The number (E.164) of the dedicated Signal account the `signal-cli` daemon speaks as (lot C9.6, EXPERIMENTAL): sent to the daemon as `account` and used to
+   * recognise the account's own messages, NEVER shown, traced, logged or put in an error. It identifies the hub's account: kept in the secret store like a credential.
+   */
+  signalAccount: 'signal.account',
+  /** The ACI (UUID) of the dedicated Signal account (lot C9.6): recognises the account's own messages, refuses an envoi to itself and names the messages the hub sent. */
+  signalSelfUuid: 'signal.selfUuid',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];

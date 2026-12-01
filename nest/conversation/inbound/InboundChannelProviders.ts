@@ -25,7 +25,7 @@ abstract class InboundChannelProvider implements ConversationChannelProvider {
 
   constructor(
     private readonly instances: InboundInstances,
-    private readonly links: ConversationLinkService,
+    protected readonly links: ConversationLinkService,
   ) {}
 
   botsFor(): ConversationChannelBotDto[] {
@@ -90,5 +90,24 @@ export class WhatsAppChannelProvider extends InboundChannelProvider {
 
   constructor(instances: InboundInstances, links: ConversationLinkService) {
     super(instances, links);
+  }
+}
+
+/**
+ * Lot C9.6 (EXPERIMENTAL): the Signal account, listed in `GET /me/channels` while an instance RUNS (every key turned, the socket configured) — and, with none, ONLY to a person
+ * who still holds a link on it (`available: false`, no bot, so no code is offered: `CHANNEL_UNAVAILABLE`), so she can see and remove it (her ACI is the link's address). With
+ * no instance and no link the channel does not exist for her: no entry. Every other webhook channel is listed with `available: false` instead.
+ */
+@Injectable()
+export class SignalChannelProvider extends InboundChannelProvider {
+  readonly channel = 'signal' as const;
+
+  constructor(instances: InboundInstances, links: ConversationLinkService) {
+    super(instances, links);
+  }
+
+  /** Listed while an instance runs, or to a person who still holds a link. */
+  async listed(userId: number): Promise<boolean> {
+    return this.botsFor().length > 0 || (await this.links.linksOf(userId, this.channel)).length > 0;
   }
 }

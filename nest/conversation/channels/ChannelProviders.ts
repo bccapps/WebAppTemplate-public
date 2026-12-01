@@ -17,6 +17,11 @@ import type { ConversationChannelDto, ConversationLinkCodeDto } from './channelD
 export interface ConversationChannelProvider {
   readonly channel: string;
   describe(userId: number): Promise<ConversationChannelDto>;
+  /**
+   * False = the channel does not exist for `userId` right now (an experimental one turned off, and she holds no link on it): `GET /me/channels` leaves it out. A person who still
+   * holds a link on it keeps seeing the channel (`available: false`, no code offered) so she can remove it. Absent = always listed.
+   */
+  listed?(userId: number): boolean | Promise<boolean>;
   /** A one-time code for one of the caller's instances (absent: the first she may use); `NOT_FOUND` for any other. Shown once. */
   linkCode?(userId: number, instance: string | undefined): Promise<ConversationLinkCodeDto>;
 }
@@ -40,7 +45,8 @@ export class ChannelProviders {
 
   /** Every channel as `userId` sees it. */
   async list(userId: number): Promise<ConversationChannelDto[]> {
-    return Promise.all(this.providers.map((provider) => provider.describe(userId)));
+    const shown = await Promise.all(this.providers.map(async (provider) => (provider.listed === undefined || (await provider.listed(userId)) ? provider.describe(userId) : null)));
+    return shown.filter((channel): channel is ConversationChannelDto => channel !== null);
   }
 
   providerOf(channel: string): ConversationChannelProvider | undefined {

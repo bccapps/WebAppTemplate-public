@@ -84,13 +84,13 @@ function attemptTextOf(update: InboundMessage): string | null {
 }
 
 /**
- * The label a new link keeps (for its owner's linking screen): an e-mail link its address (« which mailbox »); a WhatsApp link NONE (lot C9.5: the only
- * facts are a phone number — the address, never shown — and a profile name the person chose, which is neither needed nor kept); any other channel the sender's
- * label when the channel gives one, never one past the column (a Matrix account id may be 255 characters, the label holds 64: such a link has no label rather
- * than a cut one). Pure.
+ * The label a new link keeps (for its owner's linking screen): an e-mail link its address (« which mailbox »); a WhatsApp or a Signal link NONE (lots C9.5, C9.6:
+ * the only facts are a phone number or an ACI — the address, never shown — and a profile name the person chose, which is neither needed nor kept); any other channel
+ * the sender's label when the channel gives one, never one past the column (a Matrix account id may be 255 characters, the label holds 64: such a link has no label
+ * rather than a cut one). Pure.
  */
 export function labelOf(channel: InboundChannel, address: string, senderLabel: string | undefined): { label?: string } {
-  if (channel === 'whatsapp') return {};
+  if (channel === 'whatsapp' || channel === 'signal') return {};
   if (channel === 'email') return { label: address };
   return senderLabel === undefined || senderLabel.length > LINK_ADDRESS_MAX ? {} : { label: senderLabel };
 }
