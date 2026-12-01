@@ -11,6 +11,12 @@ export type NetGuardCode = 'ADDRESS_REFUSED' | 'HTTPS_REQUIRED' | 'CREDENTIALS_I
 /** How addresses are resolved and judged. `allowPrivate`: an administrator's own target (checked by the host). */
 export interface AddressGuard {
     readonly allowPrivate: boolean;
+    /**
+     * The stricter administrator mode (absent = false; Matrix sets it, the webhook and agent connectors do not): with
+     * `allowPrivate`, link-local and cloud-metadata addresses stay refused (`isAlwaysBlockedAddress`), and a plain `http` target
+     * is reached only when EVERY address of its name is non-public (a bearer token must not cross the Internet in clear).
+     */
+    readonly strictPrivate?: boolean;
     resolve(hostname: string): Promise<LookupAddress[]>;
     isBlocked(address: string): boolean;
 }
@@ -18,6 +24,14 @@ export interface AddressGuard {
 export declare function embeddedIpv4(ip: string): string | null;
 /** True for every address a user's target must not reach; anything that is not an IP literal is blocked too. */
 export declare function isBlockedAddress(address: string): boolean;
+/** True for a link-local or cloud-metadata address, an IPv4 one carried by an IPv6 address included; anything that is not an IP literal is true too. */
+export declare function isAlwaysBlockedAddress(address: string): boolean;
+/**
+ * Whether the guard refuses to connect to `address`, for a plain `http` target (`plain`) or an `https` one. Outside
+ * `allowPrivate`: the blocked ranges. Under `allowPrivate`: nothing, unless the guard is `strictPrivate` (always-blocked
+ * addresses; over plain http, any public address).
+ */
+export declare function isAddressRefused(address: string, guard: AddressGuard, plain: boolean): boolean;
 /** A name that designates the host itself or its local network, refused without asking a resolver. */
 export declare function isLocalName(hostname: string): boolean;
 export type UrlVerdict = {
@@ -36,7 +50,7 @@ export declare function validateTargetUrl(value: unknown, options: {
     readonly admin: boolean;
     readonly maxLength?: number;
 }): UrlVerdict;
-/** Every resolved address must pass; a resolver failure or an empty answer is a refusal. */
-export declare function checkResolved(hostname: string, guard: AddressGuard): Promise<LookupAddress[] | NetGuardCode>;
+/** Every resolved address must pass (`plain`: the target is `http`); a resolver failure or an empty answer is a refusal. */
+export declare function checkResolved(hostname: string, guard: AddressGuard, plain?: boolean): Promise<LookupAddress[] | NetGuardCode>;
 /** The host of a URL judged now: a literal IP against the ranges, a local name refused, a name through a fresh resolution. Null = reachable. */
 export declare function checkReachable(url: URL, guard: AddressGuard): Promise<NetGuardCode | null>;

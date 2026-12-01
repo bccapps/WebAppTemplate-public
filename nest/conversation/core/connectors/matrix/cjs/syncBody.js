@@ -11,7 +11,7 @@ Object.defineProperty(exports, "senderOf", { enumerable: true, get: function () 
 const ids_js_1 = require("./ids.js");
 /** The kind of the batch `poll()` returns (and the only body `parseUpdate` reads). */
 exports.BATCH_KIND = 'vcc.matrix.batch/1';
-/** The event types `parseUpdate` looks at; membership and encryption events only steer the room facts. */
+/** The event types `parseUpdate` looks at; membership, encryption, join-rule and history events only steer the room facts. */
 exports.MESSAGE_TYPES = new Set(['m.room.message', 'm.room.encrypted']);
 /**
  * The timeline limits a `/sync` is tried with, in order: 50 events a room, then — only when the answer is too large to read
@@ -20,6 +20,9 @@ exports.MESSAGE_TYPES = new Set(['m.room.message', 'm.room.encrypted']);
  * recovers instead of failing forever on the same oversized answer). The first sync (priming) asks for 1: it reads no history.
  */
 exports.SYNC_TIMELINE_LIMITS = [50, 5, 1];
+/** The state events that change a room's facts (who is in it, whether it is encrypted, who can join it, who can read it). */
+const FACT_TYPES = ['m.room.member', 'm.room.encryption', 'm.room.join_rules', 'm.room.history_visibility'];
+const ACCESS_TYPES = new Set(['m.room.join_rules', 'm.room.history_visibility']);
 /**
  * The filter of a `/sync` (sent inline: the spec accepts a JSON object as the `filter` parameter): no presence, no account
  * data, no ephemeral events, a timeline of at most `limit` messages, encrypted events and the state events that change the
@@ -30,8 +33,8 @@ function syncFilter(limit) {
         presence: { not_types: ['*'] },
         account_data: { not_types: ['*'] },
         room: {
-            timeline: { limit, types: ['m.room.message', 'm.room.encrypted', 'm.room.member', 'm.room.encryption'] },
-            state: { types: ['m.room.member', 'm.room.encryption'] },
+            timeline: { limit, types: ['m.room.message', 'm.room.encrypted', ...FACT_TYPES] },
+            state: { types: [...FACT_TYPES] },
             ephemeral: { not_types: ['*'] },
             account_data: { not_types: ['*'] },
         },
@@ -69,6 +72,7 @@ function joinedRooms(json, self) {
             roomId,
             messages: afterOwnJoin(timeline, self).filter((event) => exports.MESSAGE_TYPES.has(String(typeOf(event)))),
             membershipChanged: all.some((event) => typeOf(event) === 'm.room.member'),
+            accessChanged: all.some((event) => ACCESS_TYPES.has(String(typeOf(event)))),
             encryptionSeen: all.some((event) => typeOf(event) === 'm.room.encryption' || typeOf(event) === 'm.room.encrypted'),
         };
     });

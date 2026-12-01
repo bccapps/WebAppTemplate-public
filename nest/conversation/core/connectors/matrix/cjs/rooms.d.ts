@@ -25,8 +25,13 @@ export declare const UNREADABLE_TTL_MS: number;
 type Raw = Record<string, unknown>;
 /** The members that count (joined or invited) of a `/members` answer. */
 export declare function activeMembers(json: Readonly<Raw>): Set<string>;
-/** Direct = exactly two members that count, the bot one of them; the peer is the other. */
-export declare function directOf(members: ReadonlySet<string>, self: string): Pick<RoomFacts, 'direct' | 'peer'>;
+/**
+ * Direct = exactly two members that count, the bot one of them; the peer is the other, and (`allowedServers` given) of an
+ * allowed server: an accomplice on an allowed server cannot invite the bot, then an outsider, and leave.
+ */
+export declare function directOf(members: ReadonlySet<string>, self: string, allowedServers?: ReadonlySet<string>): Pick<RoomFacts, 'direct' | 'peer'>;
+/** True when a room's access is that of a private conversation: a closed join rule and a history only its members read. Anything else, unknown included, is not. */
+export declare function isClosedAccess(joinRule: unknown, historyVisibility: unknown): boolean;
 /** True for one stripped / timeline state event that turns encryption on. */
 export declare function isEncryptionEvent(event: unknown): boolean;
 export type InviteDecision = {
@@ -59,7 +64,7 @@ export declare function isRoomScoped(failure: MatrixFailure): boolean;
 /** The rooms the connector has looked at: facts read once, forgotten on a membership change. */
 export declare class RoomDirectory {
     #private;
-    constructor(api: MatrixApi, self: string, now?: () => number);
+    constructor(api: MatrixApi, self: string, now?: () => number, allowedServers?: ReadonlySet<string>);
     /** A membership event of the room went by: read its members again next time. */
     forget(roomId: string): void;
     markEncrypted(roomId: string): void;

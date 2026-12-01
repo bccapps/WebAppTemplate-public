@@ -21,8 +21,11 @@ class MatrixSender {
     /** The room checked and every chunk built and fitted, or the outcome that refuses the request. */
     async #prepare(request) {
         const roomId = request.target.address;
+        const { peer } = request.target;
         if (!(0, ids_js_1.isRoomId)(roomId))
             return refused('BAD_ADDRESS');
+        if (peer !== undefined && !(0, ids_js_1.isUserId)(peer))
+            return refused('BAD_PEER');
         if (request.target.thread !== undefined && !(0, ids_js_1.isEventId)(request.target.thread))
             return refused('BAD_THREAD');
         if (request.buttons.length > 0 || request.plan.buttons.length > 0)
@@ -35,6 +38,8 @@ class MatrixSender {
             return { result: (0, failures_js_1.failureResult)(room, this.#now()), sent: [] };
         if (!room.direct)
             return refused('NOT_DIRECT');
+        if (peer !== undefined && (room.peer === undefined || !(0, ids_js_1.sameUser)(room.peer, peer)))
+            return refused('PEER_MISMATCH');
         if (room.encrypted)
             return refused('ENCRYPTED_ROOM');
         return { roomId, contents: contents };

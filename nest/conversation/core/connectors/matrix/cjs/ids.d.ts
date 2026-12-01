@@ -3,6 +3,8 @@ export declare const isEventId: (value: unknown) => value is string;
 export declare const isUserId: (value: unknown) => value is string;
 /** The server part of a user id (`example.org`, `example.org:8448`). */
 export declare function serverOf(userId: string): string;
+/** True when two user ids name the same person: the localpart is case-sensitive, the server name is not. */
+export declare function sameUser(a: string, b: string): boolean;
 /** `bot:example.org` for `@bot:example.org` when it fits an audience (`[A-Za-z0-9_.:-]`); null otherwise (the host then names one). */
 export declare function instanceOfUser(userId: string): string | null;
 /**

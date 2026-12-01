@@ -46,6 +46,9 @@ const TOKEN_PATTERNS = [
     // decimal snowflake, so it starts with `M`, `N` or `O` and has 23 to 26 characters.
     /\b[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g,
     /(?<![A-Za-z0-9+/])EAA[A-Za-z0-9]{80,}(?![A-Za-z0-9+/=])/g, // Meta (Facebook, WhatsApp Cloud API) access token: never inside a base64 run
+    // Synapse (Matrix) access token: `syt_<base64url of the localpart>_<20 letters>_<6 character checksum>`, at least 30 characters after the
+    // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (look-behind, as the JWT: no start after each `-`/`_`).
+    /(?<![A-Za-z0-9_-])syt_[A-Za-z0-9_-]{30,}/g,
 ];
 /** `Authorization: Bearer <token>`: the scheme stays readable. */
 const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]{20,})/gi;

@@ -22,13 +22,17 @@ export interface MatrixConnectorOptions {
     readonly instance?: string;
     /** Where `/sync` resumes (the host persisted `connector.since`); absent = primes from now (no history is read). */
     readonly since?: string | null;
-    /** Net guard: only the administrator mode (`allowPrivate`: a homeserver on a private network, `http` allowed). */
+    /**
+     * Net guard: only the administrator mode (`allowPrivate`: a homeserver on a private network). Stricter than the other connectors'
+     * (`strictPrivate`): `http` only when every address of the name is private or loopback (the bearer token never crosses the Internet
+     * in clear), and link-local / cloud-metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`) stay refused.
+     */
     readonly guard?: {
         readonly allowPrivate?: boolean;
     };
     /** `direct` (default): join direct invites of unencrypted rooms, reject the others; `never`: leave every invite to the host. */
     readonly autoJoin?: 'direct' | 'never';
-    /** Server names a person may invite the bot from (`example.org`); absent = any server of the federation. */
+    /** Server names a person may invite the bot from AND a direct room's person may be on (`example.org`); absent = any server of the federation. */
     readonly allowedServers?: readonly string[];
     /** The host's translated texts shown when a room is refused. */
     readonly notices?: MatrixNotices;
@@ -43,7 +47,13 @@ export declare function matrixConnectorForTests(options: MatrixConnectorOptions,
     readonly http?: HttpClient;
     readonly guard?: AddressGuard;
 }): MatrixConnector;
-/** The homeserver base URL without a trailing slash; throws (without echoing the value) when it is not a bare https origin. */
+/** The guard of a connector over the real network: the system resolver and the framework's ranges, and the strict administrator mode (see `AddressGuard.strictPrivate`). */
+export declare const matrixGuardOf: (allowPrivate: boolean) => AddressGuard;
+/**
+ * The homeserver base URL without a trailing slash; throws (without echoing the value) when it is not a bare https origin, or, in
+ * the administrator mode, when it is an IP literal the strict guard refuses (a metadata address, a public address over `http`): a
+ * name is judged when the socket connects (it cannot be resolved here).
+ */
 export declare function homeserverBase(value: string, allowPrivate: boolean): string;
 export declare class MatrixConnector implements Connector {
     #private;

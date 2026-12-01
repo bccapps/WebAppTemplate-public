@@ -6,10 +6,18 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest } from '../../core/cjs/index.js';
+import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest } from '../../core/cjs/index.js';
 import type { MatrixApi } from './api.js';
 import type { RecentSet } from './recent.js';
 import type { RoomDirectory } from './rooms.js';
+/**
+ * A send target that also names the person the host means (optional, additive: absent = the room alone decides). `peer` is the
+ * Matrix user id of that person (the `senderLabel` the connector gave with their messages, or what the host stored when it linked
+ * them): PERSONAL DATA, never traced. When given, nothing is sent to a room whose other member is somebody else.
+ */
+export interface MatrixTarget extends ChannelTarget {
+    readonly peer?: string;
+}
 export declare class MatrixSender {
     #private;
     constructor(api: MatrixApi, rooms: RoomDirectory, now: () => number, own: RecentSet);

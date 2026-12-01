@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MatrixConnector = exports.MAX_QUEUED_PER_ROOM = void 0;
+exports.MatrixConnector = exports.matrixGuardOf = exports.MAX_QUEUED_PER_ROOM = void 0;
 Object.defineProperty(exports, "matrixConnectorForTests", { enumerable: true, get: function () { return matrixConnectorForTests; } });
 Object.defineProperty(exports, "homeserverBase", { enumerable: true, get: function () { return homeserverBase; } });
 const index_js_1 = require("../../core/cjs/index.js");
@@ -26,11 +26,24 @@ function matrixConnectorForTests(options, seam) {
     SEAMS.set(own, seam);
     return new MatrixConnector(own);
 }
-/** The homeserver base URL without a trailing slash; throws (without echoing the value) when it is not a bare https origin. */
+/** A URL host that is an IP literal (the WHATWG parser writes IPv4 as dotted decimal whatever the input form, IPv6 in brackets). */
+const isIpLiteral = (hostname) => hostname.startsWith('[') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(hostname);
+/** The guard of a connector over the real network: the system resolver and the framework's ranges, and the strict administrator mode (see `AddressGuard.strictPrivate`). */
+const matrixGuardOf = (allowPrivate) => (0, index_js_1.defaultAddressGuard)(allowPrivate, true);
+Object.defineProperty(exports, "matrixGuardOf", { enumerable: true, get: function () { return matrixGuardOf; } });
+const strictGuardOf = (allowPrivate) => ({ allowPrivate, strictPrivate: true, isBlocked: index_js_1.isBlockedAddress, resolve: () => Promise.resolve([]) });
+/**
+ * The homeserver base URL without a trailing slash; throws (without echoing the value) when it is not a bare https origin, or, in
+ * the administrator mode, when it is an IP literal the strict guard refuses (a metadata address, a public address over `http`): a
+ * name is judged when the socket connects (it cannot be resolved here).
+ */
 function homeserverBase(value, allowPrivate) {
     const verdict = (0, index_js_1.validateTargetUrl)(value, { admin: allowPrivate });
     if (!verdict.ok || verdict.url.search !== '' || (verdict.url.pathname !== '/' && verdict.url.pathname !== ''))
         throw new Error('MatrixConnector: the homeserver is a bare https URL (no path, query or credentials)');
+    const host = verdict.url.hostname.replace(/^\[|\]$/g, '');
+    if (allowPrivate && isIpLiteral(verdict.url.hostname) && (0, index_js_1.isAddressRefused)(host, strictGuardOf(true), verdict.url.protocol === 'http:'))
+        throw new Error('MatrixConnector: the homeserver address is refused (a link-local or metadata address, or a public address over plain http)');
     return verdict.url.origin;
 }
 function instanceOf(options) {
@@ -52,6 +65,7 @@ class MatrixConnector {
     profile = 'matrix';
     instance;
     #userId;
+    #allowedServers;
     #api;
     #syncer;
     #sender;
@@ -66,12 +80,13 @@ class MatrixConnector {
         const allowPrivate = options.guard?.allowPrivate === true;
         this.instance = instanceOf(options);
         this.#userId = options.userId;
+        this.#allowedServers = serversOf(options.allowedServers);
         this.#now = options.now ?? Date.now;
-        const http = seam?.http ?? (0, index_js_1.guardedHttpClient)(seam?.guard ?? (0, index_js_1.defaultAddressGuard)(allowPrivate));
+        const http = seam?.http ?? (0, index_js_1.guardedHttpClient)(seam?.guard === undefined ? (0, exports.matrixGuardOf)(allowPrivate) : { ...seam.guard, strictPrivate: true });
         this.#api = new api_js_1.MatrixApi(homeserverBase(options.homeserver, allowPrivate || seam?.guard?.allowPrivate === true), options.accessToken, http, `${this.channel}:${this.instance}`);
-        const rooms = new rooms_js_1.RoomDirectory(this.#api, options.userId, this.#now);
+        const rooms = new rooms_js_1.RoomDirectory(this.#api, options.userId, this.#now, this.#allowedServers);
         const own = new recent_js_1.RecentSet(OWN_EVENTS_MAX);
-        const invites = { self: options.userId, autoJoin: options.autoJoin ?? 'direct', ...(options.allowedServers === undefined ? {} : { allowedServers: serversOf(options.allowedServers) ?? new Set() }) };
+        const invites = { self: options.userId, autoJoin: options.autoJoin ?? 'direct', ...(this.#allowedServers === undefined ? {} : { allowedServers: this.#allowedServers }) };
         const redactor = options.redactor ?? index_js_1.maskKnownSecrets;
         this.#syncer = new syncer_js_1.Syncer({ api: this.#api, rooms, channel: this.channel, since: options.since ?? null, invites, own, notices: options.notices ?? {}, redactor, now: this.#now, ...(options.tracer === undefined ? {} : { tracer: options.tracer }) });
         this.#sender = new sender_js_1.MatrixSender(this.#api, rooms, this.#now, own);
@@ -93,7 +108,7 @@ class MatrixConnector {
     parseUpdate(update, context) {
         if (!(0, index_js_1.isVerified)(update))
             throw new Error('parseUpdate: unverified update');
-        return (0, events_js_1.parseMatrixBody)(update.body, { channel: this.channel, profile: this.profile, instance: this.instance, self: this.#userId }, context);
+        return (0, events_js_1.parseMatrixBody)(update.body, { channel: this.channel, profile: this.profile, instance: this.instance, self: this.#userId, ...(this.#allowedServers === undefined ? {} : { allowedServers: this.#allowedServers }) }, context);
     }
     execute(request) {
         return this.#queued(request.target.address, () => this.#sender.send(request));

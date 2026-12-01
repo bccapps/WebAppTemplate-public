@@ -2,6 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 Object.defineProperty(exports, "embeddedIpv4", { enumerable: true, get: function () { return embeddedIpv4; } });
 Object.defineProperty(exports, "isBlockedAddress", { enumerable: true, get: function () { return isBlockedAddress; } });
+Object.defineProperty(exports, "isAlwaysBlockedAddress", { enumerable: true, get: function () { return isAlwaysBlockedAddress; } });
+Object.defineProperty(exports, "isAddressRefused", { enumerable: true, get: function () { return isAddressRefused; } });
 Object.defineProperty(exports, "isLocalName", { enumerable: true, get: function () { return isLocalName; } });
 Object.defineProperty(exports, "validateTargetUrl", { enumerable: true, get: function () { return validateTargetUrl; } });
 Object.defineProperty(exports, "checkResolved", { enumerable: true, get: function () { return checkResolved; } });
@@ -67,9 +69,10 @@ function embeddedIpv4(ip) {
         return v4Of(g1, g2);
     return null;
 }
+const bareIp = (address) => address.replace(/^\[|\]$/g, '').split('%')[0] ?? '';
 /** True for every address a user's target must not reach; anything that is not an IP literal is blocked too. */
 function isBlockedAddress(address) {
-    const ip = address.replace(/^\[|\]$/g, '').split('%')[0] ?? '';
+    const ip = bareIp(address);
     const family = (0, node_net_1.isIP)(ip);
     if (family === 4)
         return BLOCKED.check(ip, 'ipv4');
@@ -79,6 +82,39 @@ function isBlockedAddress(address) {
         return true;
     const embedded = embeddedIpv4(ip);
     return embedded !== null && BLOCKED.check(embedded, 'ipv4');
+}
+// What no mode lets a strict guard reach, administrator included: link-local (AWS / GCP / Azure metadata `169.254.169.254`,
+// `fe80::/10`), AWS's IPv6 metadata address, Alibaba's `100.100.100.200` and Oracle's `192.0.0.192`.
+const ALWAYS_BLOCKED = new node_net_1.BlockList();
+ALWAYS_BLOCKED.addSubnet('169.254.0.0', 16, 'ipv4');
+ALWAYS_BLOCKED.addAddress('100.100.100.200', 'ipv4');
+ALWAYS_BLOCKED.addAddress('192.0.0.192', 'ipv4');
+ALWAYS_BLOCKED.addSubnet('fe80::', 10, 'ipv6');
+ALWAYS_BLOCKED.addAddress('fd00:ec2::254', 'ipv6');
+/** True for a link-local or cloud-metadata address, an IPv4 one carried by an IPv6 address included; anything that is not an IP literal is true too. */
+function isAlwaysBlockedAddress(address) {
+    const ip = bareIp(address);
+    const family = (0, node_net_1.isIP)(ip);
+    if (family === 4)
+        return ALWAYS_BLOCKED.check(ip, 'ipv4');
+    if (family !== 6)
+        return true;
+    if (ALWAYS_BLOCKED.check(ip, 'ipv6'))
+        return true;
+    const embedded = embeddedIpv4(ip);
+    return embedded !== null && ALWAYS_BLOCKED.check(embedded, 'ipv4');
+}
+/**
+ * Whether the guard refuses to connect to `address`, for a plain `http` target (`plain`) or an `https` one. Outside
+ * `allowPrivate`: the blocked ranges. Under `allowPrivate`: nothing, unless the guard is `strictPrivate` (always-blocked
+ * addresses; over plain http, any public address).
+ */
+function isAddressRefused(address, guard, plain) {
+    if (!guard.allowPrivate)
+        return guard.isBlocked(address);
+    if (guard.strictPrivate !== true)
+        return false;
+    return isAlwaysBlockedAddress(address) || (plain && !guard.isBlocked(address));
 }
 const LOCAL_NAME = /(?:^|\.)(?:localhost|local|internal|home\.arpa|localdomain)\.?$|^ip6-(?:localhost|loopback)\.?$/i;
 /** A name that designates the host itself or its local network, refused without asking a resolver. */
@@ -108,8 +144,8 @@ function validateTargetUrl(value, options) {
     url.hash = '';
     return { ok: true, url };
 }
-/** Every resolved address must pass; a resolver failure or an empty answer is a refusal. */
-async function checkResolved(hostname, guard) {
+/** Every resolved address must pass (`plain`: the target is `http`); a resolver failure or an empty answer is a refusal. */
+async function checkResolved(hostname, guard, plain = false) {
     let addresses;
     try {
         addresses = await guard.resolve(hostname);
@@ -119,7 +155,7 @@ async function checkResolved(hostname, guard) {
     }
     if (addresses.length === 0)
         return 'ADDRESS_REFUSED';
-    if (!guard.allowPrivate && addresses.some((entry) => guard.isBlocked(entry.address)))
+    if (addresses.some((entry) => isAddressRefused(entry.address, guard, plain)))
         return 'ADDRESS_REFUSED';
     return addresses;
 }
@@ -128,10 +164,11 @@ async function checkReachable(url, guard) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:')
         return 'ADDRESS_REFUSED';
     const host = url.hostname.replace(/^\[|\]$/g, '');
+    const plain = url.protocol === 'http:';
     if ((0, node_net_1.isIP)(host) !== 0)
-        return !guard.allowPrivate && guard.isBlocked(host) ? 'ADDRESS_REFUSED' : null;
+        return isAddressRefused(host, guard, plain) ? 'ADDRESS_REFUSED' : null;
     if (!guard.allowPrivate && isLocalName(host))
         return 'ADDRESS_REFUSED';
-    const resolved = await checkResolved(host, guard);
+    const resolved = await checkResolved(host, guard, plain);
     return typeof resolved === 'string' ? resolved : null;
 }

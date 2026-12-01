@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+9224608",
+  "stamp": "0.1.0+f709428",
   "coreApi": 1,
   "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "38298160d811c234dac6e4b976820b0847230a39cc2a04a1a6e60b64c3177953",
+      "sha256": "5bc71d069264cc9ce9e16a713305a659f79a457edfead7cbb08a1ea7c2cf6f55",
       "path": "VERSION"
     },
     {
@@ -180,11 +180,11 @@
       "path": "connectors/core/cjs/delivery.js"
     },
     {
-      "sha256": "dbe4f96fa1003ff98506bb579c2865182b37574caf4439e7f735da06ecdba4f7",
+      "sha256": "16d231657cdac1ad9e33de7666678b1ac0b766dd025263769fc8f6ee50f9e54b",
       "path": "connectors/core/cjs/http.d.ts"
     },
     {
-      "sha256": "235010ebf2190e915f49eb971232c5daa2fd1b416a4c0b6926995fe499b8f703",
+      "sha256": "8a2cb665aedd62cca65d4f9a41b8ce3da4c3e9979f987eb6b18633d55ce7eb34",
       "path": "connectors/core/cjs/http.js"
     },
     {
@@ -204,11 +204,11 @@
       "path": "connectors/core/cjs/inboundMeta.js"
     },
     {
-      "sha256": "9030bb67053a085a1a86789778b9cb6b5a2928e51770dd49e122296b776ff196",
+      "sha256": "6ce4b3ee2636812dddf06c74c67df002922a25420d287460a81b2fe0f172b6e2",
       "path": "connectors/core/cjs/index.d.ts"
     },
     {
-      "sha256": "9ffda7c57f998ba4e6e447731c58d09cf4bafdfb19653f262d0400866eecf93a",
+      "sha256": "2af3bfd26bb0296cf788e1d6690f8cf7ed3253e2e7aa612e0f42c855cf94d0af",
       "path": "connectors/core/cjs/index.js"
     },
     {
@@ -228,11 +228,11 @@
       "path": "connectors/core/cjs/mac.js"
     },
     {
-      "sha256": "579acb410e79fd0d5bb29639944f7520e3790a01fdeebe2e8b83fdf93314f488",
+      "sha256": "66c4d989a82247287a1d3fbea507e20330bef15fd87514034ef0ba87a0a5ce51",
       "path": "connectors/core/cjs/netGuard.d.ts"
     },
     {
-      "sha256": "95bc4d7ed264e6e3a88b0a938808573498420b8b24e5f4c5949ec6d4ac2400bf",
+      "sha256": "e612d7c08003aad8efd80f4f7b3326e96db3eceac3e1a08e3047b95a94a25fb2",
       "path": "connectors/core/cjs/netGuard.js"
     },
     {
@@ -268,7 +268,7 @@
       "path": "connectors/core/cjs/redaction.d.ts"
     },
     {
-      "sha256": "700effdbe5398965a6ffbdda0f291d5603eb66d0c07abc988eba2fe8be33c439",
+      "sha256": "df1504a983a8a2abfc0c26284c22010ec59ffb391311867d34d05e14fe3dd627",
       "path": "connectors/core/cjs/redaction.js"
     },
     {
@@ -360,11 +360,11 @@
       "path": "connectors/core/esm/delivery.js"
     },
     {
-      "sha256": "dbe4f96fa1003ff98506bb579c2865182b37574caf4439e7f735da06ecdba4f7",
+      "sha256": "16d231657cdac1ad9e33de7666678b1ac0b766dd025263769fc8f6ee50f9e54b",
       "path": "connectors/core/esm/http.d.ts"
     },
     {
-      "sha256": "69a971e27ea5b87e574a525016c4b59c5d0549170fe7314601600e1ac6a5fc9d",
+      "sha256": "607c23d69cc4a5b7efd34231bcb05196686dcfcc22aedf920638b68a6a85c6bd",
       "path": "connectors/core/esm/http.js"
     },
     {
@@ -384,11 +384,11 @@
       "path": "connectors/core/esm/inboundMeta.js"
     },
     {
-      "sha256": "9030bb67053a085a1a86789778b9cb6b5a2928e51770dd49e122296b776ff196",
+      "sha256": "6ce4b3ee2636812dddf06c74c67df002922a25420d287460a81b2fe0f172b6e2",
       "path": "connectors/core/esm/index.d.ts"
     },
     {
-      "sha256": "d360151b1acb21f9c74b43373a17ef15b521a16a9e83a49f71e2d66e74238d69",
+      "sha256": "48a2a1c605acd065d06bbe7d9e540c53dcc16699ffda467922bbca190bdf16a0",
       "path": "connectors/core/esm/index.js"
     },
     {
@@ -408,11 +408,11 @@
       "path": "connectors/core/esm/mac.js"
     },
     {
-      "sha256": "579acb410e79fd0d5bb29639944f7520e3790a01fdeebe2e8b83fdf93314f488",
+      "sha256": "66c4d989a82247287a1d3fbea507e20330bef15fd87514034ef0ba87a0a5ce51",
       "path": "connectors/core/esm/netGuard.d.ts"
     },
     {
-      "sha256": "40bb74fbd37ebbb15386e2b3fcb3fe6d7d8dc26c9a811a8ad68c5fa3925fe466",
+      "sha256": "0c164b187d741d72a7eb6435fcc64d0fbc0e14baa213b99fb6639f3e647b965a",
       "path": "connectors/core/esm/netGuard.js"
     },
     {
@@ -448,7 +448,7 @@
       "path": "connectors/core/esm/redaction.d.ts"
     },
     {
-      "sha256": "13880823d54f94552f13f03dcdd09e5d60aee03f51145f382ae8f413d0820674",
+      "sha256": "fd32d59e5ca50ebb266dd86726c1cad256c2e850ff0320e8f72b9a1626297334",
       "path": "connectors/core/esm/redaction.js"
     },
     {
@@ -900,11 +900,11 @@
       "path": "connectors/matrix/cjs/api.js"
     },
     {
-      "sha256": "3ccd6cb225781bec4cb1a4f926e18b3e3281ab5e91aa28308033d075c8125edf",
+      "sha256": "269c1aed45e7d3907044eab23169dc146312b1556220d7912b9b8cacf3d9c6d6",
       "path": "connectors/matrix/cjs/connector.d.ts"
     },
     {
-      "sha256": "9c36138fe17e9f478aebbe9c261a63a87582540d2cd4b6ed81ca584b3436df0f",
+      "sha256": "73b809b27e9d0d2f136d9f73909f20aef96f5816cadfc7b7a84054b118916bb4",
       "path": "connectors/matrix/cjs/connector.js"
     },
     {
@@ -916,11 +916,11 @@
       "path": "connectors/matrix/cjs/content.js"
     },
     {
-      "sha256": "9551aadf8ceb13502b57b743b4e8d1a375db718d9e9bf44958574ffba60c3eff",
+      "sha256": "b8926d71b8dd9157a7634bff88b0f5d3db5b1f07ef65569bfd176f6be2c0fa5b",
       "path": "connectors/matrix/cjs/events.d.ts"
     },
     {
-      "sha256": "97a249eb96cad9be623b54cab4d85aa4713ce39a81e619d65845fba7a3409fc4",
+      "sha256": "d1c2e9fddd2130d908dc6076b08b25d11172619f10de3188455835a689279486",
       "path": "connectors/matrix/cjs/events.js"
     },
     {
@@ -940,19 +940,19 @@
       "path": "connectors/matrix/cjs/html.js"
     },
     {
-      "sha256": "51fa62c6e6e07b0ddc9446eb0b9bbdc6526cd6914e5ab7456f2df042869c85b7",
+      "sha256": "eed662b895ca6c4020fbfd56c5f902b5063922794b0e39e1de1529481b97fcd4",
       "path": "connectors/matrix/cjs/ids.d.ts"
     },
     {
-      "sha256": "b04cb71dee419a948ce9aa81764221d894754799845f2d937f4ba109d3591997",
+      "sha256": "2c42fee7526f1dce89c3578693a11305cf2cce4be3c5c273c537d63325f4c57e",
       "path": "connectors/matrix/cjs/ids.js"
     },
     {
-      "sha256": "0a925b18d6a273dc0d25de9bbf1f59b6bb33b6a56743d16950b747664f45c1ef",
+      "sha256": "6b5a2074ce82a3041b05346aac1ab17192b173e5ee5a095908d3a496d4eccb40",
       "path": "connectors/matrix/cjs/index.d.ts"
     },
     {
-      "sha256": "df1df649a3e586f0d0cb7aa091ab41ce3ba233fc466a670b956e1e3c47c2c1a4",
+      "sha256": "e7860e76e68d3d5d9bee94ca122497072933a7bd80b2460bc27c541067be4770",
       "path": "connectors/matrix/cjs/index.js"
     },
     {
@@ -968,27 +968,27 @@
       "path": "connectors/matrix/cjs/recent.js"
     },
     {
-      "sha256": "e3006a24daa728fb89e513558928006a1e835358d8258280a1d1b522c85540af",
+      "sha256": "861a254d2b2c4eac04ca462c7a395d0920e2daee6e57f6dc2af1a185012c8511",
       "path": "connectors/matrix/cjs/rooms.d.ts"
     },
     {
-      "sha256": "f71cdbc8de10a3fec49e866d8e6f4d07a08df1c7e347e7f0f3f615e450d19855",
+      "sha256": "30f8e3f32d0cadda7e432853ffd7cae2320ab3f65be39add83e441fad6202873",
       "path": "connectors/matrix/cjs/rooms.js"
     },
     {
-      "sha256": "03f2e68b03da09d0dcc145bda8a9595a5c62a7df526322661cb1caa3cf5ac866",
+      "sha256": "6e63b186a8c9e2e7102f51ce714adcd890be1dad9b10fab6bd569635f957332e",
       "path": "connectors/matrix/cjs/sender.d.ts"
     },
     {
-      "sha256": "5f047e9d125befd685b70471cfce238f3c8dbe3c23c980e97373e128651808ea",
+      "sha256": "84b095ec6dce056cac9949a779094c2a8cf1bed38d2a8262fc9069f3f2a44747",
       "path": "connectors/matrix/cjs/sender.js"
     },
     {
-      "sha256": "33cee2bbc396fa310ce81220d7620f8879d7d69de9a2281f272582d9c88c0b48",
+      "sha256": "da6da1760f3d5ed9df42bfcce42cc12a30ff9491016d2b448b9a4c2c1a11d3f5",
       "path": "connectors/matrix/cjs/syncBody.d.ts"
     },
     {
-      "sha256": "058f9c3f4c44f91dabc091e43e4e09b44686fd037f4d66cd6f7d989ec347f3b2",
+      "sha256": "3f186023905f2cc268021deb2304a9d99203c079b9c6637da8cfe8fc7b1d3541",
       "path": "connectors/matrix/cjs/syncBody.js"
     },
     {
@@ -996,7 +996,7 @@
       "path": "connectors/matrix/cjs/syncer.d.ts"
     },
     {
-      "sha256": "817c12eb3bf00dc836a9ae3aa9415157ad7cdb0a5fb2b5624c9b4da2b6a90ea7",
+      "sha256": "0871a62a87010d797bcb0875b8e78dd58fc25657d468b7b16d0c186092cdad39",
       "path": "connectors/matrix/cjs/syncer.js"
     },
     {
@@ -1016,11 +1016,11 @@
       "path": "connectors/matrix/esm/api.js"
     },
     {
-      "sha256": "9b858f087179eb7746dd5fa768194879312a3878e658b9f131fe0032db19e461",
+      "sha256": "d70704c29865aa19846d949cb1d70488dd2aa5d0354a410e5453999d2504febf",
       "path": "connectors/matrix/esm/connector.d.ts"
     },
     {
-      "sha256": "9bc037e1a76e44440445924a2d2ddae202666e3ed746e361cc0b2e532ca4d935",
+      "sha256": "bf09d9b13d6a79b64825024c8cf7c63974de661b0d06b9e2f9461eec39af30c5",
       "path": "connectors/matrix/esm/connector.js"
     },
     {
@@ -1032,11 +1032,11 @@
       "path": "connectors/matrix/esm/content.js"
     },
     {
-      "sha256": "3568ae297fd4274caaa38356e21bbe11382de53126479e040404b78ee93ae79e",
+      "sha256": "8e247e8355f26f1e5f137a84c116455a272d0d772e6e7afbb30affb8eb032ad0",
       "path": "connectors/matrix/esm/events.d.ts"
     },
     {
-      "sha256": "244fcb00fba8f674c28a99b5f3f986f89301c114699d1905c4a6286a5abd83cb",
+      "sha256": "30919dc83bdf586c79454d72249835f7d8f0cd32f4878630f50b3fe51d4629c6",
       "path": "connectors/matrix/esm/events.js"
     },
     {
@@ -1056,19 +1056,19 @@
       "path": "connectors/matrix/esm/html.js"
     },
     {
-      "sha256": "51fa62c6e6e07b0ddc9446eb0b9bbdc6526cd6914e5ab7456f2df042869c85b7",
+      "sha256": "eed662b895ca6c4020fbfd56c5f902b5063922794b0e39e1de1529481b97fcd4",
       "path": "connectors/matrix/esm/ids.d.ts"
     },
     {
-      "sha256": "eb9510e647fcbc947f7c5e985285e82a38c6b9393cc2e531febc7a6c4b981ab4",
+      "sha256": "f55ffa2044991e73953499ece2753cb4e186999c92006c5c6fa9fd66fd979fa1",
       "path": "connectors/matrix/esm/ids.js"
     },
     {
-      "sha256": "0a925b18d6a273dc0d25de9bbf1f59b6bb33b6a56743d16950b747664f45c1ef",
+      "sha256": "6b5a2074ce82a3041b05346aac1ab17192b173e5ee5a095908d3a496d4eccb40",
       "path": "connectors/matrix/esm/index.d.ts"
     },
     {
-      "sha256": "88c9c85dbc9e8eb295456438f9a5adc18e74fa06d9fa7378646b687b3214fef1",
+      "sha256": "d4f77d4760578b01339e16a623375a93324857c7c205a154ed7acd6f698abd8f",
       "path": "connectors/matrix/esm/index.js"
     },
     {
@@ -1084,27 +1084,27 @@
       "path": "connectors/matrix/esm/recent.js"
     },
     {
-      "sha256": "e3006a24daa728fb89e513558928006a1e835358d8258280a1d1b522c85540af",
+      "sha256": "861a254d2b2c4eac04ca462c7a395d0920e2daee6e57f6dc2af1a185012c8511",
       "path": "connectors/matrix/esm/rooms.d.ts"
     },
     {
-      "sha256": "ecb5f57e8a05cee7e39bd9054de943f391ab7c02cd49b5324e78b09e33c19f83",
+      "sha256": "29589a0d55788125359da4985e72945a872d2c0218d5f6cf277635b08a3437c4",
       "path": "connectors/matrix/esm/rooms.js"
     },
     {
-      "sha256": "4495bd80bad59e4d26dc8813a2b5187d72a9427709ead9889b844e1ad27576c8",
+      "sha256": "f97073fb58d77824a2aeeffa98e088781101d7b18b6d0ef5e564629f13a74b62",
       "path": "connectors/matrix/esm/sender.d.ts"
     },
     {
-      "sha256": "d1e85c18ff0d4ef0030222ae69c85ee51b15b14250e6494eb1da948ee68a1fd2",
+      "sha256": "d08213439ed7e4c98f830e4a04afda38fd58ebdf495895a10a21d4078c746322",
       "path": "connectors/matrix/esm/sender.js"
     },
     {
-      "sha256": "33cee2bbc396fa310ce81220d7620f8879d7d69de9a2281f272582d9c88c0b48",
+      "sha256": "da6da1760f3d5ed9df42bfcce42cc12a30ff9491016d2b448b9a4c2c1a11d3f5",
       "path": "connectors/matrix/esm/syncBody.d.ts"
     },
     {
-      "sha256": "4c03ae749c86bd3579be40d2dc60da5bc21f241ba91c270d9d85ef6c769f6c9a",
+      "sha256": "8ec29b319996241d130c198491e29d78e4d4887b29d2ec6d2d76a987482333b0",
       "path": "connectors/matrix/esm/syncBody.js"
     },
     {
@@ -1112,7 +1112,7 @@
       "path": "connectors/matrix/esm/syncer.d.ts"
     },
     {
-      "sha256": "c5b0a2f419a4aa2d683edb29735ea73e1df5ee688986e86bb1bd067b136b7d21",
+      "sha256": "fc90a88c93a4fde4f435db93cb9a7eb78ee01214ea86f04952fdaf514e05284b",
       "path": "connectors/matrix/esm/syncer.js"
     },
     {
@@ -3008,7 +3008,7 @@
       "path": "node/vx_conversation_core.js"
     },
     {
-      "sha256": "803510652c9c0e9cdb5e57dbdb86ee3fb877b562f9ba95858f275b30e947f623",
+      "sha256": "cc6a7b4d83b0bdd958331dedce94b1e5657a0a61676f61419671d227c9d1696a",
       "path": "node/vx_conversation_core_bg.wasm"
     },
     {
@@ -3672,7 +3672,7 @@
       "path": "web/vx_conversation_core.js"
     },
     {
-      "sha256": "cdc377be80709b1696c87f5ecd1ef0cbcf1f9587be28b7e42466d9c80c57e9c8",
+      "sha256": "454a5d5ba81b4ff4cc6fb5f35aef18df64827da4290d3da15e6c0060192ad447",
       "path": "web/vx_conversation_core_bg.wasm"
     },
     {

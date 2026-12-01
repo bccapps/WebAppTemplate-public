@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.RoomDirectory = exports.UNREADABLE_TTL_MS = exports.MAX_ROOMS = void 0;
 Object.defineProperty(exports, "activeMembers", { enumerable: true, get: function () { return activeMembers; } });
 Object.defineProperty(exports, "directOf", { enumerable: true, get: function () { return directOf; } });
+Object.defineProperty(exports, "isClosedAccess", { enumerable: true, get: function () { return isClosedAccess; } });
 Object.defineProperty(exports, "isEncryptionEvent", { enumerable: true, get: function () { return isEncryptionEvent; } });
 Object.defineProperty(exports, "inviteDecision", { enumerable: true, get: function () { return inviteDecision; } });
 Object.defineProperty(exports, "isRoomScoped", { enumerable: true, get: function () { return isRoomScoped; } });
@@ -30,16 +31,36 @@ function activeMembers(json) {
     }
     return members;
 }
-/** Direct = exactly two members that count, the bot one of them; the peer is the other. */
-function directOf(members, self) {
+/**
+ * Direct = exactly two members that count, the bot one of them; the peer is the other, and (`allowedServers` given) of an
+ * allowed server: an accomplice on an allowed server cannot invite the bot, then an outsider, and leave.
+ */
+function directOf(members, self, allowedServers) {
     if (members.size !== 2 || !members.has(self))
         return { direct: false };
     const peer = [...members].find((member) => member !== self);
-    return peer === undefined ? { direct: false } : { direct: true, peer };
+    if (peer === undefined || (allowedServers !== undefined && !allowedServers.has((0, ids_js_1.serverOf)(peer))))
+        return { direct: false };
+    return { direct: true, peer };
+}
+/** Join rules under which only a member's invitation (or approval) lets someone in. `public`, `restricted` and the rest are open. */
+const CLOSED_JOIN_RULES = new Set(['invite', 'knock']);
+/** History visibilities that show a room's events to its members only (not to a stranger who joins later: `shared` is the DM preset). */
+const MEMBER_HISTORY = new Set(['shared', 'invited', 'joined']);
+/** True when a room's access is that of a private conversation: a closed join rule and a history only its members read. Anything else, unknown included, is not. */
+function isClosedAccess(joinRule, historyVisibility) {
+    return typeof joinRule === 'string' && CLOSED_JOIN_RULES.has(joinRule) && typeof historyVisibility === 'string' && MEMBER_HISTORY.has(historyVisibility);
 }
 /** True for one stripped / timeline state event that turns encryption on. */
 function isEncryptionEvent(event) {
     return isRecord(event) && event.type === 'm.room.encryption' && event.state_key === '';
+}
+/** True for a stripped `m.room.join_rules` event that says the room is open (public, restricted, unknown): not a room to join. Absent: the room is judged once joined. */
+function isOpenJoinRuleEvent(event) {
+    if (!isRecord(event) || event.type !== 'm.room.join_rules' || event.state_key !== '')
+        return false;
+    const rule = isRecord(event.content) ? event.content.join_rule : undefined;
+    return typeof rule !== 'string' || !CLOSED_JOIN_RULES.has(rule);
 }
 /**
  * What to do with an invite (`rooms.invite[id].invite_state.events`, stripped state): join a DIRECT invite (`is_direct` on the
@@ -55,7 +76,7 @@ function inviteDecision(stripped, policy) {
         return { action: 'reject', code: 'INVITE_MALFORMED' };
     if (policy.allowedServers !== undefined && !policy.allowedServers.has((0, ids_js_1.serverOf)(own.sender)))
         return { action: 'reject', code: 'INVITE_SERVER_REFUSED' };
-    if (own.content.is_direct !== true)
+    if (own.content.is_direct !== true || stripped.some(isOpenJoinRuleEvent))
         return { action: 'reject', code: 'INVITE_NOT_DIRECT' };
     return stripped.some(isEncryptionEvent) ? { action: 'reject', code: 'INVITE_ENCRYPTED' } : { action: 'join' };
 }
@@ -79,12 +100,14 @@ class RoomDirectory {
     #api;
     #self;
     #now;
+    #allowedServers;
     #facts = new Map();
     #encrypted = new recent_js_1.RecentSet(exports.MAX_ROOMS);
-    constructor(api, self, now = Date.now) {
+    constructor(api, self, now = Date.now, allowedServers) {
         this.#api = api;
         this.#self = self;
         this.#now = now;
+        this.#allowedServers = allowedServers;
     }
     /** A membership event of the room went by: read its members again next time. */
     forget(roomId) {
@@ -111,11 +134,18 @@ class RoomDirectory {
         const members = await this.#api.call({ method: 'GET', path: `/_matrix/client/v3/rooms/${(0, api_js_1.seg)(roomId)}/members`, query: { not_membership: 'leave' }, lane: 'room', idempotent: true, maxBodyBytes: 4 * 1024 * 1024 });
         if (!members.ok)
             return this.#unreadable(roomId, members);
-        const direct = directOf(activeMembers(members.json), this.#self);
-        const encrypted = direct.direct ? await this.#encryptionOf(roomId) : this.#encrypted.has(roomId);
+        const candidate = directOf(activeMembers(members.json), this.#self, this.#allowedServers);
+        if (!candidate.direct)
+            return this.#remember(roomId, { ...candidate, encrypted: this.#encrypted.has(roomId) });
+        const encrypted = await this.#encryptionOf(roomId);
         if (typeof encrypted !== 'boolean')
             return this.#unreadable(roomId, encrypted);
-        return this.#remember(roomId, { ...direct, encrypted });
+        if (encrypted)
+            return this.#remember(roomId, { ...candidate, encrypted }); // refused as encrypted whatever its access: nothing more to read
+        const closed = await this.#closedOf(roomId);
+        if (typeof closed !== 'boolean')
+            return this.#unreadable(roomId, closed);
+        return this.#remember(roomId, { ...(closed ? candidate : { direct: false }), encrypted });
     }
     #unreadable(roomId, failure) {
         if (!isRoomScoped(failure))
@@ -132,6 +162,22 @@ class RoomDirectory {
         if (state.status === 404)
             return false;
         return isRoomRefusal(state) ? true : state;
+    }
+    /** `GET /rooms/{id}/state/{type}/`: the string `field` of its content; null when the event is absent, refused or has no such field (unknown); a transient failure is returned. */
+    async #stateField(roomId, type, field) {
+        const state = await this.#api.call({ method: 'GET', path: `/_matrix/client/v3/rooms/${(0, api_js_1.seg)(roomId)}/state/${(0, api_js_1.seg)(type)}/`, lane: 'room', idempotent: true });
+        if (!state.ok)
+            return state.status === 404 || isRoomRefusal(state) ? null : state;
+        const value = state.json[field];
+        return typeof value === 'string' ? value : null;
+    }
+    /** Whether the room is closed (`isClosedAccess`): join rule and history visibility read now; unknown = not closed (fail closed), a transient failure is returned. */
+    async #closedOf(roomId) {
+        const rule = await this.#stateField(roomId, 'm.room.join_rules', 'join_rule');
+        if (typeof rule === 'object' && rule !== null)
+            return rule;
+        const history = await this.#stateField(roomId, 'm.room.history_visibility', 'history_visibility');
+        return typeof history === 'object' && history !== null ? history : isClosedAccess(rule, history);
     }
     #remember(roomId, facts, until = null) {
         this.#facts.delete(roomId);

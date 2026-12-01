@@ -9,7 +9,7 @@
 import type { RoomFacts } from './rooms.js';
 /** The kind of the batch `poll()` returns (and the only body `parseUpdate` reads). */
 export declare const BATCH_KIND = "vcc.matrix.batch/1";
-/** The event types `parseUpdate` looks at; membership and encryption events only steer the room facts. */
+/** The event types `parseUpdate` looks at; membership, encryption, join-rule and history events only steer the room facts. */
 export declare const MESSAGE_TYPES: ReadonlySet<string>;
 /**
  * The timeline limits a `/sync` is tried with, in order: 50 events a room, then — only when the answer is too large to read
@@ -42,6 +42,8 @@ export interface JoinedRoom {
     readonly messages: readonly unknown[];
     /** A membership event (timeline or state) went by: the members must be read again. */
     readonly membershipChanged: boolean;
+    /** An `m.room.join_rules` or `m.room.history_visibility` state event went by: who can join or read the room changed, read its facts again. */
+    readonly accessChanged: boolean;
     /** An `m.room.encryption` state event or an encrypted event went by. */
     readonly encryptionSeen: boolean;
 }

@@ -108,7 +108,7 @@ class Syncer {
     async #collect(rooms) {
         const events = [];
         for (const room of rooms) {
-            if (room.membershipChanged)
+            if (room.membershipChanged || room.accessChanged)
                 this.#o.rooms.forget(room.roomId);
             if (room.encryptionSeen)
                 this.#o.rooms.markEncrypted(room.roomId);

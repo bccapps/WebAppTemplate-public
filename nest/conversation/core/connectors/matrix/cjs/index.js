@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.stripReplyFallback = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.parseOneEvent = exports.parseMatrixBody = exports.SYNC_TIMEOUT_MS = exports.MatrixPollError = exports.MIN_SPACING_MS = exports.MAX_JOINS_PER_POLL = exports.syncFilter = exports.nextBatchOf = exports.joinedRooms = exports.invitesOf = exports.SYNC_TIMELINE_LIMITS = exports.SYNC_FILTER = exports.BATCH_KIND = exports.inviteDecision = exports.directOf = exports.activeMembers = exports.UNREADABLE_TTL_MS = exports.textContent = exports.fitted = exports.editContent = exports.MAX_CONTENT_BYTES = exports.sanitizeMatrixHtml = exports.neutraliseRoomPing = exports.isAllowedHref = exports.htmlToPlain = exports.escapeHtml = exports.decodeEntities = exports.txnIdOf = exports.serverOf = exports.isUserId = exports.isRoomId = exports.isEventId = exports.instanceOfUser = exports.eventRawId = exports.contentDigest = exports.pollCodeOf = exports.failureResult = exports.backoffMs = exports.outcomeOf = exports.isAccessToken = exports.homeserverBase = exports.MatrixConnector = exports.MAX_QUEUED_PER_ROOM = void 0;
+exports.stripReplyFallback = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.parseOneEvent = exports.parseMatrixBody = exports.SYNC_TIMEOUT_MS = exports.MatrixPollError = exports.MIN_SPACING_MS = exports.MAX_JOINS_PER_POLL = exports.syncFilter = exports.nextBatchOf = exports.joinedRooms = exports.invitesOf = exports.SYNC_TIMELINE_LIMITS = exports.SYNC_FILTER = exports.BATCH_KIND = exports.isClosedAccess = exports.inviteDecision = exports.directOf = exports.activeMembers = exports.UNREADABLE_TTL_MS = exports.textContent = exports.fitted = exports.editContent = exports.MAX_CONTENT_BYTES = exports.sanitizeMatrixHtml = exports.neutraliseRoomPing = exports.isAllowedHref = exports.htmlToPlain = exports.escapeHtml = exports.decodeEntities = exports.txnIdOf = exports.serverOf = exports.sameUser = exports.isUserId = exports.isRoomId = exports.isEventId = exports.instanceOfUser = exports.eventRawId = exports.contentDigest = exports.pollCodeOf = exports.failureResult = exports.backoffMs = exports.outcomeOf = exports.isAccessToken = exports.homeserverBase = exports.MatrixConnector = exports.MAX_QUEUED_PER_ROOM = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -27,6 +27,7 @@ Object.defineProperty(exports, "instanceOfUser", { enumerable: true, get: functi
 Object.defineProperty(exports, "isEventId", { enumerable: true, get: function () { return ids_js_1.isEventId; } });
 Object.defineProperty(exports, "isRoomId", { enumerable: true, get: function () { return ids_js_1.isRoomId; } });
 Object.defineProperty(exports, "isUserId", { enumerable: true, get: function () { return ids_js_1.isUserId; } });
+Object.defineProperty(exports, "sameUser", { enumerable: true, get: function () { return ids_js_1.sameUser; } });
 Object.defineProperty(exports, "serverOf", { enumerable: true, get: function () { return ids_js_1.serverOf; } });
 Object.defineProperty(exports, "txnIdOf", { enumerable: true, get: function () { return ids_js_1.txnIdOf; } });
 var html_js_1 = require("./html.js");
@@ -46,6 +47,7 @@ Object.defineProperty(exports, "UNREADABLE_TTL_MS", { enumerable: true, get: fun
 Object.defineProperty(exports, "activeMembers", { enumerable: true, get: function () { return rooms_js_1.activeMembers; } });
 Object.defineProperty(exports, "directOf", { enumerable: true, get: function () { return rooms_js_1.directOf; } });
 Object.defineProperty(exports, "inviteDecision", { enumerable: true, get: function () { return rooms_js_1.inviteDecision; } });
+Object.defineProperty(exports, "isClosedAccess", { enumerable: true, get: function () { return rooms_js_1.isClosedAccess; } });
 var syncBody_js_1 = require("./syncBody.js");
 Object.defineProperty(exports, "BATCH_KIND", { enumerable: true, get: function () { return syncBody_js_1.BATCH_KIND; } });
 Object.defineProperty(exports, "SYNC_FILTER", { enumerable: true, get: function () { return syncBody_js_1.SYNC_FILTER; } });

@@ -32,7 +32,7 @@ export { SECRET_MASK, fixtureLeaks, maskKnownSecrets, redactDeep } from './redac
 export type { Redactor } from './redaction.js';
 export { ConnectorTracer, looksRandom, sanitizeFields } from './trace.js';
 export type { TraceFields, TraceInput, TraceLevel, TraceRecord, TraceSink } from './trace.js';
-export { checkReachable, checkResolved, embeddedIpv4, isBlockedAddress, isLocalName, validateTargetUrl } from './netGuard.js';
+export { checkReachable, checkResolved, embeddedIpv4, isAddressRefused, isAlwaysBlockedAddress, isBlockedAddress, isLocalName, validateTargetUrl } from './netGuard.js';
 export type { AddressGuard, NetGuardCode, UrlVerdict } from './netGuard.js';
 export { HTTP_ERROR_CODES, defaultAddressGuard, fetchHttpClient, guardedHttpClient, guardedLookup, httpFailure, isHttpErrorCode, isRetryableRequest, safeHttpClient } from './http.js';
 export type { HttpClient, HttpErrorCode, HttpMethod, HttpRequest, HttpResponse } from './http.js';

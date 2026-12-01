@@ -168,17 +168,20 @@ function fetchHttpClient(fetchImpl = fetch) {
         },
     };
 }
-/** The default guard: the system resolver (A and AAAA, as answered now) and the blocked ranges. */
-function defaultAddressGuard(allowPrivate = false) {
-    return { allowPrivate, resolve: (hostname) => (0, promises_1.lookup)(hostname, { all: true, verbatim: true }), isBlocked: netGuard_js_1.isBlockedAddress };
+/**
+ * The default guard: the system resolver (A and AAAA, as answered now) and the blocked ranges. `strictPrivate` (only
+ * meaningful with `allowPrivate`): link-local and metadata addresses stay refused and `http` reaches non-public addresses only.
+ */
+function defaultAddressGuard(allowPrivate = false, strictPrivate = false) {
+    return { allowPrivate, ...(strictPrivate ? { strictPrivate } : {}), resolve: (hostname) => (0, promises_1.lookup)(hostname, { all: true, verbatim: true }), isBlocked: netGuard_js_1.isBlockedAddress };
 }
-/** The `lookup` hook of a socket: the addresses it may connect to, judged AT CONNECTION TIME (DNS rebinding included). */
-function guardedLookup(guard) {
+/** The `lookup` hook of a socket: the addresses it may connect to, judged AT CONNECTION TIME (DNS rebinding included); `plain`: the target is `http`. */
+function guardedLookup(guard, plain = false) {
     return (hostname, options, callback) => {
         const refused = () => callback(Object.assign(new Error('ADDRESS_REFUSED'), { code: 'ADDRESS_REFUSED' }), '', 0);
         if (!guard.allowPrivate && (0, netGuard_js_1.isLocalName)(hostname))
             return refused();
-        void (0, netGuard_js_1.checkResolved)(hostname, guard).then((resolved) => {
+        void (0, netGuard_js_1.checkResolved)(hostname, guard, plain).then((resolved) => {
             if (typeof resolved === 'string')
                 return refused();
             const wanted = options.family === 4 || options.family === 6 ? resolved.filter((entry) => entry.family === options.family) : resolved;
@@ -233,7 +236,7 @@ function exchange({ url, request, guard }) {
         const payload = request.bodyBytes ?? request.body;
         if (payload !== undefined)
             headers['content-length'] = String(Buffer.byteLength(payload));
-        const options = { method: request.method, headers, lookup: guardedLookup(guard), agent: false, timeout: timeoutMs };
+        const options = { method: request.method, headers, lookup: guardedLookup(guard, url.protocol === 'http:'), agent: false, timeout: timeoutMs };
         const req = transport.request(url, options, (res) => collect(res, request.maxBodyBytes ?? DEFAULT_MAX_BODY, request.responseType === 'bytes', finish));
         // Two clocks: the socket's idle timeout (nothing arrives) and a hard deadline (a body dripped one byte at a time); and the
         // caller's own `signal`, which ends the exchange the same way (the connection is destroyed, the body no longer read).
@@ -262,7 +265,7 @@ function guardedHttpClient(guard = defaultAddressGuard()) {
             if (!verdict.ok)
                 return httpFailure(verdict.code);
             const host = verdict.url.hostname.replace(/^\[|\]$/g, '');
-            if ((0, node_net_1.isIP)(host) !== 0 && !guard.allowPrivate && guard.isBlocked(host))
+            if ((0, node_net_1.isIP)(host) !== 0 && (0, netGuard_js_1.isAddressRefused)(host, guard, verdict.url.protocol === 'http:'))
                 return httpFailure('ADDRESS_REFUSED');
             try {
                 return await exchange({ url: verdict.url, request, guard });

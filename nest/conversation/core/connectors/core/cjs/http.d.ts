@@ -71,10 +71,13 @@ export declare function safeHttpClient(client: HttpClient): HttpClient;
  * connector's own endpoint); a URL a user supplied goes through `guardedHttpClient`.
  */
 export declare function fetchHttpClient(fetchImpl?: typeof fetch): HttpClient;
-/** The default guard: the system resolver (A and AAAA, as answered now) and the blocked ranges. */
-export declare function defaultAddressGuard(allowPrivate?: boolean): AddressGuard;
-/** The `lookup` hook of a socket: the addresses it may connect to, judged AT CONNECTION TIME (DNS rebinding included). */
-export declare function guardedLookup(guard: AddressGuard): LookupFunction;
+/**
+ * The default guard: the system resolver (A and AAAA, as answered now) and the blocked ranges. `strictPrivate` (only
+ * meaningful with `allowPrivate`): link-local and metadata addresses stay refused and `http` reaches non-public addresses only.
+ */
+export declare function defaultAddressGuard(allowPrivate?: boolean, strictPrivate?: boolean): AddressGuard;
+/** The `lookup` hook of a socket: the addresses it may connect to, judged AT CONNECTION TIME (DNS rebinding included); `plain`: the target is `http`. */
+export declare function guardedLookup(guard: AddressGuard, plain?: boolean): LookupFunction;
 /**
  * The client for URLs a USER supplied (RB3 b): the URL validated (`https`, or `http` for an administrator's target; no
  * credentials), a literal IP judged before the request, a name judged in the socket's `lookup` at connection time,

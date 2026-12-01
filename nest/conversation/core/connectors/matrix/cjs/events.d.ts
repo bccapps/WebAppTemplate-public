@@ -14,6 +14,8 @@ export interface EventSite {
     readonly instance: string;
     /** The bot's own user id: its events are never read. */
     readonly self: string;
+    /** Lower-case server names the person of a direct room may be on (`allowedServers`); absent = any. */
+    readonly allowedServers?: ReadonlySet<string>;
 }
 /** One batch entry: the room must be direct, the sender its other member, the room unencrypted, the event an `m.text` message. */
 export declare function parseOneEvent(entry: unknown, site: EventSite, context: ParseContext): ParsedUpdate;

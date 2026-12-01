@@ -68,6 +68,8 @@ function locate(entry, site) {
         return { type: 'ignored', code: 'NO_SENDER', updateRef };
     return { roomId: entry.roomId, event, eventId, sender: event.sender, updateRef };
 }
+/** The person's server is an allowed one (no list: any). */
+const isAllowedPeer = (peer, site) => site.allowedServers === undefined || site.allowedServers.has((0, ids_js_1.serverOf)(peer));
 /** One batch entry: the room must be direct, the sender its other member, the room unencrypted, the event an `m.text` message. */
 function parseOneEvent(entry, site, context) {
     const at = locate(entry, site);
@@ -77,7 +79,7 @@ function parseOneEvent(entry, site, context) {
     const ignored = (code) => ({ type: 'ignored', code, updateRef: at.updateRef });
     if (at.sender === site.self)
         return ignored('OWN_EVENT');
-    if (room.direct !== true || room.peer !== at.sender)
+    if (room.direct !== true || room.peer !== at.sender || !isAllowedPeer(at.sender, site))
         return ignored('NOT_DIRECT');
     if (room.encrypted !== false || at.event.type === 'm.room.encrypted')
         return ignored('ENCRYPTED_ROOM');
