@@ -30,6 +30,8 @@ async function loopbackDaemon(): Promise<Daemon> {
   const server = createServer((socket: Socket) => {
     stats.connections += 1;
     stats.open += 1;
+    // A client-side destroy reaches this socket as ECONNRESET: without a handler it is an uncaught error (flaky under load).
+    socket.on('error', () => undefined);
     socket.on('close', () => void (stats.open -= 1));
     let buffer = '';
     socket.on('data', (chunk) => {
