@@ -4,7 +4,7 @@ import type { MessageActions, MessageItem } from '../types.js';
 /** The raw text of a message's own `text` parts: what its author edits (never shown as a plan, never sent unchanged). */
 export declare function ownText(message: Message): string;
 export interface BubbleActionsProps {
-    message: Message;
+    item: MessageItem;
     actions?: MessageActions;
     /** The app's own gestures (`slots.bubble.menu`), at the end of the row. */
     menu?: ReactNode;
@@ -13,6 +13,7 @@ export interface BubbleActionsProps {
 export declare function actionsFor(item: MessageItem, actions: MessageActions): MessageActions;
 /**
  * The gestures on one message: reply (`text { replyTo }`), edit, delete, reaction: each one input, rights decided by the host. An app
- * that owns reply or edit (`onReply`, `onEdit`) is called instead of the inline field; its own menu closes the row.
+ * that owns reply, edit or delete (`onReply`, `onEdit`, `onDelete`) is called instead of the inline field or of the `delete` output;
+ * its own menu closes the row.
  */
-export declare function BubbleActions({ message, actions, menu }: BubbleActionsProps): ReactElement | null;
+export declare function BubbleActions({ item, actions, menu }: BubbleActionsProps): ReactElement | null;

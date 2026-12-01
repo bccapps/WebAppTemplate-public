@@ -304,6 +304,14 @@ export interface MessageActions {
     onReply?(message: Message): void;
     /** Edit is the app's: this runs instead of the inline edit field (e.g. the app opens its `Composer` in edit mode, `ComposerProps.edit`). */
     onEdit?(message: Message): void;
+    /**
+     * Delete is the app's: this runs instead of the kit's own `delete` output (e.g. the app asks for a confirmation first), with the
+     * whole item (the same one `canAct` receives). The kit emits nothing then; the app emits the `delete` input itself once it is
+     * sure, with `useEmit()` inside the kit's provider: `emit({ type: 'delete', target: { messageId, author, at } })`, the three
+     * fields of `item.message` (`id`, `author`, `at`). Rights are unchanged: `delete` and `canAct(item, 'delete')` still decide
+     * whether the gesture is drawn at all.
+     */
+    onDelete?(item: MessageItem): void;
     /** Reactions offered (the host's palette); empty or absent: none (the `quest` profile has none). */
     reactions?: string[];
 }

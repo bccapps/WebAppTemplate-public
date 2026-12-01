@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+f709428",
+  "stamp": "0.1.0+b08e7d5",
   "coreApi": 1,
   "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "5bc71d069264cc9ce9e16a713305a659f79a457edfead7cbb08a1ea7c2cf6f55",
+      "sha256": "bbfb81af4fdb20b4db913d977fbdd1459b8a4b18d7191df52ed141e410a4edb7",
       "path": "VERSION"
     },
     {
@@ -2592,11 +2592,11 @@
       "path": "kits/react/components/ActivityIndicator.js"
     },
     {
-      "sha256": "524fdba7d83349699b57845357e357205e9cc58ba933477f08bf4e68c196969c",
+      "sha256": "9cc270f0fc3d7e358f2afdffcf933a1f85a9e90c50ff14a302847a5b4cbd448b",
       "path": "kits/react/components/BubbleActions.d.ts"
     },
     {
-      "sha256": "915b6f007ad92b7a007fd63040b5515cdab2393cc5293b407ae19db9b62d369b",
+      "sha256": "8852045451207cf58dd87bbe0fdcdfe9c02d30d8161c3a059ad3efe1058e36dc",
       "path": "kits/react/components/BubbleActions.js"
     },
     {
@@ -2644,7 +2644,7 @@
       "path": "kits/react/components/MessageBubble.d.ts"
     },
     {
-      "sha256": "773ee394414dafdba7c9ac101c9c83e0cd9473cba268e7bc627250fe7b5079ea",
+      "sha256": "1544363e4eb9e4a7f87e83c3ff56dc6d8b2096e33a726a39d88d081bd4434357",
       "path": "kits/react/components/MessageBubble.js"
     },
     {
@@ -2980,7 +2980,7 @@
       "path": "kits/react/tone.js"
     },
     {
-      "sha256": "370733a560a4fc2663fada94e6c7bf491f57ba7453b2eb38ef3f41c24919dda3",
+      "sha256": "4495b3f0c0cc45cf6a7618f7a72399f1bdf1b2415aa9fa0023af92c3f8bfccd2",
       "path": "kits/react/types.d.ts"
     },
     {
