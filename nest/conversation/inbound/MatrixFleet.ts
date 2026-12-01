@@ -11,7 +11,7 @@ import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { InstanceRoleService } from '../../common/services/InstanceRoleService';
 import { ingestPolled, type Connector, type IngestedUpdate, type ParseContext } from '../core/connectors/core/cjs';
-import type { MatrixConnector, PollHealth } from '../core/connectors/matrix/cjs';
+import { isUserId, type MatrixBatch, type MatrixConnector, type PollHealth } from '../core/connectors/matrix/cjs';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { PollLoop, type PollSlot } from '../poll/PollLoop';
@@ -37,6 +37,21 @@ export const STALE_AFTER_BAD_REQUESTS = 3;
 export const STALE_MIN_AGE_MS = 10 * 60_000;
 /** The codes of a poll that stops sends through the account (the shared health, `sendRefusal`): the token is another account's, or refused. */
 const ACCOUNT_REFUSED_CODES: ReadonlySet<string> = new Set(['ACCOUNT_MISMATCH', 'TOKEN_INVALID']);
+
+/** The sender label the connector gives (`senderLabel`) stops at 64 characters (`LABEL_MAX` of its events, the core's `SENDER_LABEL_MAX`); a Matrix user id may be 255 bytes. */
+const CONNECTOR_LABEL_MAX = 64;
+
+/**
+ * An inbound update whose sender label the connector left off because her Matrix user id is past its 64-character cap, with that id restored from the poll's raw
+ * events (`senders`: keyed reference → user id, built by `MatrixFleet.noteLongSenders`). The id is a CANDIDATE only by construction: it is the very string the
+ * keyed reference `sender.ref` was computed from, and `ConversationChannelDeliveries.verifiedPeerOf` re-checks it against the link's `sender_ref` before any send.
+ * Any other update, an update that has a label, or a reference no event of the batch explains comes back unchanged. Pure.
+ */
+export function withSenderLabel(update: IngestedUpdate, senders: ReadonlyMap<string, string>): IngestedUpdate {
+  if (update.type !== 'inbound' || update.senderLabel !== undefined) return update;
+  const sender = senders.get(update.inbound.sender.ref);
+  return sender === undefined ? update : { ...update, senderLabel: sender };
+}
 
 /** The failure words the fleet reports; any other word is `OTHER`, except `HTTP_<status>` (a fixed shape: what a settings page shows next to the account). */
 export const MATRIX_POLL_CODES = [
@@ -313,33 +328,46 @@ export class MatrixFleet implements OnModuleDestroy {
   }
 
   private async poll(slot: MatrixSlot, poll: MatrixConnector): Promise<MatrixTickOutcome> {
-    const result = await ingestPolled(this.persistingPoller(slot, poll), { context: this.parseContext(), tracer: connectorTracerOf(this.log) });
+    const senders = new Map<string, string>();
+    const result = await ingestPolled(this.persistingPoller(slot, poll, senders), { context: this.parseContext(), tracer: connectorTracerOf(this.log) });
     await slot.persisting;
     const health = poll.pollHealth();
     if (slot.lost) return this.lost(slot, 0);
     if (result.ok === false) return this.failed(slot, result.detail ?? result.code, health);
     if (!(await this.states.renew(MATRIX, slot.instance, slot.owner, this.clock(), this.options.matrixLeaseMs))) return this.lost(slot, 0);
-    return this.process(slot, result.updates, health);
+    return this.process(slot, result.updates, health, senders);
   }
 
   /**
    * The connector `ingestPolled` polls: the real one, whose `poll` also writes the resume token. The connector moves its token on SYNCHRONOUSLY when a poll
    * starts (everything before it was handed on and, by this very cycle, handled), so the write begins at once, beside the long poll.
    */
-  private persistingPoller(slot: MatrixSlot, poll: MatrixConnector): Connector {
+  private persistingPoller(slot: MatrixSlot, poll: MatrixConnector, senders: Map<string, string>): Connector {
     return new Proxy(poll, {
       get: (target, property) => {
         if (property === 'poll') {
           return () => {
             const batch = target.poll();
             slot.persisting = this.persist(slot, target.since);
-            return batch;
+            return batch.then((body) => (this.noteLongSenders(body, senders), body));
           };
         }
         const value: unknown = Reflect.get(target, property, target);
         return typeof value === 'function' ? value.bind(target) : value;
       },
     }) as Connector;
+  }
+
+  /**
+   * The senders of the batch whose user id is past the connector's label cap (64 characters, 255 bytes at most by the spec), by the keyed reference the connector
+   * gives their messages: the host restores their label (`withSenderLabel`), so a link made by such a person keeps her user id as its candidate peer. Never traced.
+   */
+  private noteLongSenders(batch: MatrixBatch, senders: Map<string, string>): void {
+    const refOf = this.parseContext().refOf;
+    for (const { event } of batch.events) {
+      const sender = typeof event === 'object' && event !== null ? (event as { sender?: unknown }).sender : undefined;
+      if (typeof sender === 'string' && sender.length > CONNECTOR_LABEL_MAX && isUserId(sender)) senders.set(refOf(sender), sender);
+    }
   }
 
   /** Stores the token the connector resumes from (owner only, renewing the lease). A write that finds the lease gone marks the batch to drop. Never throws. */
@@ -390,10 +418,11 @@ export class MatrixFleet implements OnModuleDestroy {
     return { status: 'lost', delayMs: this.options.matrixIdleMs, handled };
   }
 
-  private async process(slot: MatrixSlot, updates: readonly IngestedUpdate[], health: PollHealth): Promise<MatrixTickOutcome> {
+  private async process(slot: MatrixSlot, updates: readonly IngestedUpdate[], health: PollHealth, senders: ReadonlyMap<string, string>): Promise<MatrixTickOutcome> {
     const context = this.router.contextFor(MATRIX, slot.sender as Connector, 'sync', this.clock());
     const tally = { handled: 0, unhandled: 0, failed: 0, ignored: 0 };
-    for (const update of updates) {
+    for (const polled of updates) {
+      const update = withSenderLabel(polled, senders);
       if (slot.stopped || !this.isCurrent(slot) || !(await this.states.renew(MATRIX, slot.instance, slot.owner, this.clock(), this.options.matrixLeaseMs))) return this.lost(slot, tally.handled);
       if (update.type === 'ignored') this.ignore(slot, update.code, tally);
       else tally[await this.dispatch(update, context)] += 1;

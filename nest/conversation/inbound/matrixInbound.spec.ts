@@ -31,6 +31,7 @@ import { FakeMatrixHomeserver, MATRIX_ALICE, MATRIX_BOT, MATRIX_ROOM, fakeMatrix
 import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
 import { ConversationChannelDeliveries, PEER_UNVERIFIED, TEXT_LIMITS } from './ConversationChannelDeliveries';
 import { MatrixChannelProvider } from './InboundChannelProviders';
+import { withSenderLabel } from './MatrixFleet';
 import { INBOUND_ROUTES, MATRIX_PRESS_RULE, isInboundChannel, isInstanceOf, linkCodeOf, routeOf } from './inboundConstants';
 import { InboundInstances, matrixServersOf } from './InboundInstances';
 import { resolveInboundOptions, type InboundInstanceSpec, type MatrixInstanceSpec } from './inboundOptions';
@@ -237,7 +238,7 @@ describe('Matrix — deliveries', () => {
     expect(traces).toEqual([`conversation.channel.matrix.delivered ok {"status":"sent","instance":"${INSTANCE}"}`]);
   });
 
-  it('fails CLOSED: a label its keyed reference does not vouch for (another id, an edited one), no label (an id past 64 characters, a label left off) or an empty one is no peer — nothing is sent, the code is PEER_UNVERIFIED and no id is traced', async () => {
+  it('fails CLOSED: a label its keyed reference does not vouch for (another id, an edited one), no label (a link made before the label was kept, a label left off) or an empty one is no peer — nothing is sent, the code is PEER_UNVERIFIED and no id is traced', async () => {
     const aliceRef = matrixRefOf(MATRIX_ALICE);
     const cases: Array<Partial<ConvChannelLinkEntity>> = [
       { label: '@eve:matrix.test', senderRef: aliceRef },
@@ -256,6 +257,20 @@ describe('Matrix — deliveries', () => {
       expect(traces).toEqual([`conversation.channel.matrix.delivered info {"status":"failed","code":"PEER_UNVERIFIED","instance":"${INSTANCE}"}`]);
       expect(traces.join('')).not.toMatch(/@(alice|eve)|!room1abc|r1:/);
     }
+  });
+
+  it('a Matrix user id past the old 64-character label (up to the 255 bytes of the spec) is a verified peer like a short one: kept as the label, vouched for by its keyed reference, sent with it as the connector\'s peer; the same id without its label stays PEER_UNVERIFIED', async () => {
+    const long = `@${'l'.repeat(200)}:matrix.test`;
+    expect(long.length).toBeGreaterThan(64);
+    const seen: Array<ResolvedDelivery | undefined> = [];
+    const { deliveries, traces } = deliveriesOf({ label: long, senderRef: matrixRefOf(long) }, async (request) => (seen.push(channelDeliveryFor(request)), { status: 'sent' }));
+    expect(deliveries.verifiedPeerOf({ label: long, senderRef: matrixRefOf(long) })).toBe(long);
+    expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'k-long', text: 'Salut' })).toMatchObject({ status: 'sent' });
+    expect(seen[0]).toMatchObject({ target: { address: MATRIX_ROOM, peer: long } });
+    expect(traces.join('')).not.toContain('lllll');
+    // A label cut to the old column, or another id under the same reference, is no peer.
+    expect(deliveries.verifiedPeerOf({ label: long.slice(0, 64), senderRef: matrixRefOf(long) })).toBeNull();
+    expect(deliveries.verifiedPeerOf({ label: null, senderRef: matrixRefOf(long) })).toBeNull();
   });
 
   it('a link made before the peer check (label = her user id, kept when it fits 64 characters) keeps working: nothing to migrate; a Slack or Discord link never gets a peer', async () => {
@@ -356,19 +371,41 @@ describe('Matrix — the router', () => {
     expect(await context.identityOf(text(alice, 'x', '!new:matrix.test'))).toMatchObject({ userId: 7, address: '!new:matrix.test' });
     expect(moved).toEqual([['l1', '!new:matrix.test']]);
     expect(await context.identityOf(text(ref('@eve:matrix.test'), 'x', '!eve:matrix.test'))).toBeNull();
-    expect(await context.identityOf(text(alice, 'x', `!${'r'.repeat(70)}:matrix.test`))).toMatchObject({ userId: 7 });
-    expect(moved).toHaveLength(1);
+    // A room id past the old 64-character column is followed now (254 at most); one past the column is answered but never stored.
+    const wide = `!${'r'.repeat(70)}:matrix.test`;
+    expect(await context.identityOf(text(alice, 'x', wide))).toMatchObject({ userId: 7, address: wide });
+    expect(moved).toEqual([['l1', '!new:matrix.test'], ['l1', wide]]);
+    const huge = `!${'r'.repeat(260)}:matrix.test`;
+    expect(await context.identityOf(text(alice, 'x', huge))).toMatchObject({ userId: 7, address: huge });
+    expect(moved).toHaveLength(2);
   });
 
-  it('a link attempt carries the room as its address, and a label longer than the column (an account id may be 255 characters) is left off, never cut', async () => {
+  it('a link attempt carries the room as its address; her Matrix user id is the label up to the column (320: an id is 255 characters at most, so a long one — past the old 64 — is kept), one past the column is left off, never cut', async () => {
     const redeemed: RedeemInput[] = [];
     const { router: subject, ref } = router([], [], redeemed);
     const context = subject.contextFor('matrix', { channel: 'matrix', instance: INSTANCE } as unknown as Connector, 'sync', 1);
     const sender = ref(MATRIX_ALICE);
     await subject.dispatch(text(sender, `${CODE}`, MATRIX_ROOM, MATRIX_ALICE), context);
-    await subject.dispatch(text(sender, CODE, MATRIX_ROOM, `@${'l'.repeat(120)}:matrix.test`), context);
-    expect(redeemed).toHaveLength(2);
+    const long = `@${'l'.repeat(120)}:matrix.test`;
+    await subject.dispatch(text(sender, CODE, MATRIX_ROOM, long), context);
+    await subject.dispatch(text(sender, CODE, MATRIX_ROOM, `@${'l'.repeat(400)}:matrix.test`), context);
+    expect(redeemed).toHaveLength(3);
     expect(redeemed[0]).toMatchObject({ channel: 'matrix', instance: INSTANCE, code: CODE, address: MATRIX_ROOM, label: MATRIX_ALICE });
-    expect('label' in redeemed[1]).toBe(false);
+    expect(redeemed[1]).toMatchObject({ label: long });
+    expect('label' in redeemed[2]).toBe(false);
+  });
+
+  it('withSenderLabel restores a missing label from the batch\'s senders by keyed reference only: a label the connector gave, a reference no event explains, a press or an ignored update come back unchanged', () => {
+    const { ref } = router([], [], []);
+    const long = `@${'l'.repeat(100)}:matrix.test`;
+    const senders = new Map([[ref(long), long]]);
+    expect(withSenderLabel(text(ref(long), 'x', MATRIX_ROOM), senders)).toMatchObject({ senderLabel: long });
+    const given = text(ref(long), 'x', MATRIX_ROOM, '@given:matrix.test');
+    expect(withSenderLabel(given, senders)).toBe(given);
+    const stranger = text(ref('@eve:matrix.test'), 'x', MATRIX_ROOM);
+    expect(withSenderLabel(stranger, senders)).toBe(stranger);
+    expect('senderLabel' in withSenderLabel(stranger, senders)).toBe(false);
+    const ignored = { type: 'ignored', code: 'EMPTY', updateRef: 'matrix:x:$e' } as IngestedUpdate;
+    expect(withSenderLabel(ignored, senders)).toBe(ignored);
   });
 });

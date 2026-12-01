@@ -12,7 +12,8 @@ export { ChannelProviders, type ConversationChannelProvider } from '../channels/
 export type { ConversationChannelBotDto, ConversationChannelDto, ConversationChannelLinkDto, ConversationLinkCodeDto } from '../channels/channelDtos';
 export { ConversationChannelsController } from '../channels/ConversationChannelsController';
 export { TelegramChannelProvider } from '../channels/TelegramChannelProvider';
-export { ConversationLinkListeners, type ConversationLinkListener, type LinkAttemptEvent, type LinkRemovedEvent } from '../links/linkListeners';
+export { ConversationLinkListeners, type ConversationLinkListener, type LinkAttemptEvent, type LinkRefusedEvent, type LinkRefusalCode, type LinkRemovedEvent } from '../links/linkListeners';
+export { ConversationLinkRefusals, type RefusalReport } from '../links/ConversationLinkRefusals';
 export { ConversationLinkService, ConversationLinkError, type IssuedCode } from '../links/ConversationLinkService';
 export { ConversationLinkMaintenance, type LinkPurgeCounts } from '../links/ConversationLinkMaintenance';
 export { ConversationMessageRefs, isOpaqueSubject, type MessageRefHit, type MessageRefInput } from '../links/ConversationMessageRefs';

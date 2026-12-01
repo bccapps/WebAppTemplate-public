@@ -237,9 +237,13 @@ describe('InboundUpdateRouter — the chain', () => {
     const command = { ...slackText(sender, ''), inbound: { ...(slackText(sender, '') as Extract<IngestedUpdate, { type: 'inbound' }>).inbound, input: { type: 'command', name: 'agenthub', args: ['link', CODE] } } } as IngestedUpdate;
     await router.dispatch(command, context);
     expect(world.redeemed).toHaveLength(3);
-    // An address longer than a link holds is never linked (nothing truncated): the code is not spent.
-    await router.dispatch(mail(ref('email', 'x@y'), CODE, undefined, `${'a'.repeat(60)}@example.test`), mailContext);
+    // An address longer than a link holds (254 characters) is never linked (nothing truncated): the code is not spent; one past the old 64-character column is now linked, as its own label.
+    await router.dispatch(mail(ref('email', 'x@y'), CODE, undefined, `${'a'.repeat(250)}@example.test`), mailContext);
     expect(world.redeemed).toHaveLength(3);
+    const long = `${'a'.repeat(60)}@example.test`;
+    await router.dispatch(mail(ref('email', 'x@y'), CODE, undefined, long), mailContext);
+    expect(world.redeemed).toHaveLength(4);
+    expect(world.redeemed[3]).toMatchObject({ channel: 'email', address: long, label: long });
   });
 
   it('isolates a handler that throws or overruns (violation, the next update still runs), and says when nobody handled it', async () => {
@@ -387,7 +391,9 @@ describe('InboundUpdateRouter — WhatsApp (lot C9.5)', () => {
     expect(labelOf('whatsapp', WA_PERSON, 'Ana Test')).toEqual({});
     expect(labelOf('email', 'a@b.test', undefined)).toEqual({ label: 'a@b.test' });
     expect(labelOf('slack', 'D1', 'Ana')).toEqual({ label: 'Ana' });
-    expect(labelOf('matrix', 'r', 'x'.repeat(65))).toEqual({});
+    expect(labelOf('matrix', 'r', 'x'.repeat(65))).toEqual({ label: 'x'.repeat(65) });
+    expect(labelOf('matrix', 'r', 'x'.repeat(320))).toEqual({ label: 'x'.repeat(320) });
+    expect(labelOf('matrix', 'r', 'x'.repeat(321))).toEqual({});
   });
 
   it('identity is the link of THIS instance only: the same person on another business number, or an unlinked one, is nobody; a reply names a message sent to her only', async () => {

@@ -72,8 +72,10 @@ export type InboundVerdict = 'handled' | 'unhandled' | 'failed';
 const senderRefOf = (update: IngestedUpdate): string | undefined =>
   update.type === 'inbound' ? update.inbound.sender.ref : update.type === 'press' ? update.envelope.sender.ref : undefined;
 
-/** Longest address a link keeps (`conv_channel_link.address`, `label`: 64 characters). */
-export const LINK_ADDRESS_MAX = 64;
+/** Longest address a link keeps (`conv_channel_link.address`: 254 characters since 2026-12-01, was 64). */
+export const LINK_ADDRESS_MAX = 254;
+/** Longest label a link keeps (`conv_channel_link.label`: 320 characters since 2026-12-01, was 64): a Matrix user id (255 characters at most) or an e-mail address fits. */
+export const LINK_LABEL_MAX = 320;
 
 /** The text a link attempt is read from: a message's text, or a command's arguments (Slack `/agenthub link <code>`). */
 function attemptTextOf(update: InboundMessage): string | null {
@@ -86,13 +88,13 @@ function attemptTextOf(update: InboundMessage): string | null {
 /**
  * The label a new link keeps (for its owner's linking screen): an e-mail link its address (« which mailbox »); a WhatsApp or a Signal link NONE (lots C9.5, C9.6:
  * the only facts are a phone number or an ACI — the address, never shown — and a profile name the person chose, which is neither needed nor kept); any other channel
- * the sender's label when the channel gives one, never one past the column (a Matrix account id may be 255 characters, the label holds 64: such a link has no label
- * rather than a cut one). Pure.
+ * the sender's label when the channel gives one, never one past the column (`LINK_LABEL_MAX`, 320: a Matrix user id of 255 characters at most fits; a longer one is left
+ * off rather than cut). Pure.
  */
 export function labelOf(channel: InboundChannel, address: string, senderLabel: string | undefined): { label?: string } {
   if (channel === 'whatsapp' || channel === 'signal') return {};
   if (channel === 'email') return { label: address };
-  return senderLabel === undefined || senderLabel.length > LINK_ADDRESS_MAX ? {} : { label: senderLabel };
+  return senderLabel === undefined || senderLabel.length > LINK_LABEL_MAX ? {} : { label: senderLabel };
 }
 
 /**
@@ -114,7 +116,7 @@ export class InboundLinkCodeHandler implements InboundUpdateHandler {
     const address = update.reply?.address;
     if (code === null || address === undefined) return false;
     if (address.length > LINK_ADDRESS_MAX) {
-      // `conv_channel_link.address` (and the e-mail label) hold 64 characters: a longer address is never linked (nothing truncated, the code stays unspent).
+      // `conv_channel_link.address` holds 254 characters (the e-mail label, 320, always fits): a longer address is never linked (nothing truncated, the code stays unspent).
       traceChannel(this.log, context.channel, 'inbound', 'info', { code: 'LINK_ADDRESS_TOO_LONG', instance: context.instance });
       return true;
     }

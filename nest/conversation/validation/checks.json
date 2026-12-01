@@ -1407,7 +1407,7 @@
       "id": "conversation.channel.matrix.peer",
       "module": "conversation",
       "title": "Un envoi Matrix ne part jamais vers un salon dont l'autre membre n'est pas la personne liée, ni sans pouvoir le vérifier",
-      "description": "ConversationChannelDeliveries.sendText / verifiedPeerOf (lot C9.4) : l'identifiant Matrix de la personne (le libellé de sa liaison, un candidat) n'est donné au connecteur comme pair (MatrixTarget.peer) que si sa référence à clé égale le sender_ref de la liaison ; le connecteur relit les membres du salon : un autre compte que le pair = PEER_MISMATCH (échec permanent, rien n'est posté, pas de nouvelle tentative). Une liaison sans identifiant attesté (libellé absent ou qui ne correspond pas) est refusée AVANT tout appel : PEER_UNVERIFIED (échec fermé). Trace .delivered, info, le code seulement : jamais un identifiant Matrix, une référence ni un salon.",
+      "description": "ConversationChannelDeliveries.sendText / verifiedPeerOf (lot C9.4) : l'identifiant Matrix de la personne (le libellé de sa liaison, un candidat) n'est donné au connecteur comme pair (MatrixTarget.peer) que si sa référence à clé égale le sender_ref de la liaison ; le connecteur relit les membres du salon : un autre compte que le pair = PEER_MISMATCH (échec permanent, rien n'est posté, pas de nouvelle tentative). Une liaison sans identifiant attesté (libellé absent ou qui ne correspond pas) est refusée AVANT tout appel : PEER_UNVERIFIED (échec fermé). Un identifiant Matrix de plus de 64 caractères (jusqu'aux 255 octets de la spec) est un pair vérifié comme un autre : son libellé tient dans la colonne de 320 caractères, rendu à la liaison depuis l'événement du poll (MatrixFleet.withSenderLabel), vérifié par sa référence à clé. Trace .delivered, info, le code seulement : jamais un identifiant Matrix, une référence ni un salon.",
       "scenario": "Une personne liée à Matrix quitte son salon direct avec le robot et un autre compte y entre ; sa liaison ancienne n'a pas de libellé ; une notification pour elle part.",
       "expect": {
         "traces": [
@@ -1423,6 +1423,34 @@
         "instance": "string"
       },
       "mustNotHappen": []
+    },
+    {
+      "id": "conversation.channel.matrix.peer-notice",
+      "module": "conversation",
+      "title": "Un envoi Matrix refusé sur le pair prévient l'hôte une fois par liaison et par jour, sans identifiant",
+      "description": "ConversationLinkRefusals (décision du 2026-12-01) : un envoi refusé PEER_MISMATCH ou PEER_UNVERIFIED (le connecteur : un autre compte dans le salon ; l'hôte : une liaison sans identifiant attesté) signale sa liaison au crochet onLinkRefused de l'hôte (ConversationLinkListener, ids opaques et code seulement : jamais une adresse, un salon, un numéro ni un identifiant de compte), AU PLUS UNE FOIS PAR LIAISON ET PAR 24 H, en mémoire (rien n'est stocké) ; une rafale d'envois refusés fait une seule demande. Un crochet qui échoue ne casse jamais l'envoi : trace violation NOTICE_FAILED (la liaison peut être signalée de nouveau après 15 min). Trace .peer, info NOTICE_REQUESTED, champs : le code et la raison du refus seulement.",
+      "scenario": "Une personne liée à Matrix dont la liaison ne correspond plus (un autre compte dans son salon, une liaison dont l'adresse a été altérée ou qu'on ne peut plus vérifier) reçoit une notification : l'envoi est refusé, elle est prévenue une fois par ses autres canaux.",
+      "expect": {
+        "traces": [
+          "conversation.channel.matrix.peer"
+        ],
+        "outcome": "info"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "code": [
+          "NOTICE_REQUESTED",
+          "NOTICE_FAILED"
+        ],
+        "refusal": [
+          "PEER_MISMATCH",
+          "PEER_UNVERIFIED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.channel.matrix.peer:violation"
+      ]
     },
     {
       "id": "conversation.channel.whatsapp.refused",
@@ -1489,6 +1517,34 @@
         "instance": "string"
       },
       "mustNotHappen": []
+    },
+    {
+      "id": "conversation.channel.whatsapp.peer-notice",
+      "module": "conversation",
+      "title": "Un envoi WhatsApp refusé sur le pair prévient l'hôte une fois par liaison et par jour, sans identifiant",
+      "description": "ConversationLinkRefusals (décision du 2026-12-01) : un envoi refusé PEER_MISMATCH ou PEER_UNVERIFIED (l'hôte : une adresse qui n'est pas le numéro de la liaison) signale sa liaison au crochet onLinkRefused de l'hôte (ConversationLinkListener, ids opaques et code seulement : jamais une adresse, un salon, un numéro ni un identifiant de compte), AU PLUS UNE FOIS PAR LIAISON ET PAR 24 H, en mémoire (rien n'est stocké) ; une rafale d'envois refusés fait une seule demande. Un crochet qui échoue ne casse jamais l'envoi : trace violation NOTICE_FAILED (la liaison peut être signalée de nouveau après 15 min). Trace .peer, info NOTICE_REQUESTED, champs : le code et la raison du refus seulement.",
+      "scenario": "Une personne liée à WhatsApp dont la liaison ne correspond plus (un autre compte dans son salon, une liaison dont l'adresse a été altérée ou qu'on ne peut plus vérifier) reçoit une notification : l'envoi est refusé, elle est prévenue une fois par ses autres canaux.",
+      "expect": {
+        "traces": [
+          "conversation.channel.whatsapp.peer"
+        ],
+        "outcome": "info"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "code": [
+          "NOTICE_REQUESTED",
+          "NOTICE_FAILED"
+        ],
+        "refusal": [
+          "PEER_MISMATCH",
+          "PEER_UNVERIFIED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.channel.whatsapp.peer:violation"
+      ]
     },
     {
       "id": "conversation.matrix.poll-single",
@@ -1584,6 +1640,34 @@
       },
       "mustNotHappen": [
         "conversation.channel.signal.delivered:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.signal.peer-notice",
+      "module": "conversation",
+      "title": "Un envoi Signal refusé sur le pair prévient l'hôte une fois par liaison et par jour, sans identifiant",
+      "description": "ConversationLinkRefusals (décision du 2026-12-01) : un envoi refusé PEER_MISMATCH ou PEER_UNVERIFIED (l'hôte : une adresse qui n'est pas l'ACI de la liaison) signale sa liaison au crochet onLinkRefused de l'hôte (ConversationLinkListener, ids opaques et code seulement : jamais une adresse, un salon, un numéro ni un identifiant de compte), AU PLUS UNE FOIS PAR LIAISON ET PAR 24 H, en mémoire (rien n'est stocké) ; une rafale d'envois refusés fait une seule demande. Un crochet qui échoue ne casse jamais l'envoi : trace violation NOTICE_FAILED (la liaison peut être signalée de nouveau après 15 min). Trace .peer, info NOTICE_REQUESTED, champs : le code et la raison du refus seulement.",
+      "scenario": "Une personne liée à Signal dont la liaison ne correspond plus (un autre compte dans son salon, une liaison dont l'adresse a été altérée ou qu'on ne peut plus vérifier) reçoit une notification : l'envoi est refusé, elle est prévenue une fois par ses autres canaux.",
+      "expect": {
+        "traces": [
+          "conversation.channel.signal.peer"
+        ],
+        "outcome": "info"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "code": [
+          "NOTICE_REQUESTED",
+          "NOTICE_FAILED"
+        ],
+        "refusal": [
+          "PEER_MISMATCH",
+          "PEER_UNVERIFIED"
+        ]
+      },
+      "mustNotHappen": [
+        "conversation.channel.signal.peer:violation"
       ]
     },
     {

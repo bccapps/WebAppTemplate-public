@@ -18,7 +18,9 @@ import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { withChannelDelivery } from '../host/channelDeliveryContext';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
+import { ConversationLinkRefusals } from '../links/ConversationLinkRefusals';
 import { ConversationLinkService } from '../links/ConversationLinkService';
+import { isLinkRefusalCode } from '../links/linkListeners';
 import { isOpaqueSubject } from '../links/ConversationMessageRefs';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationDirectory, type ConversationLog, type ResolvedDelivery } from '../ports';
 import { sameRef, traceChannel, type InboundChannel } from './inboundConstants';
@@ -123,6 +125,11 @@ export class ConversationChannelDeliveries {
     @Optional() private readonly matrixFleet?: MatrixFleet,
     /** WhatsApp's in-process window notes (lot C9.5): a message handled a moment ago in this process, not yet on the link. Absent: the link's stored time alone. */
     @Optional() private readonly windows?: WhatsAppWindows,
+    /**
+     * The hook behind « tell the person her link was refused » (decision of 2026-12-01): a send refused on the peer (`PEER_MISMATCH`, `PEER_UNVERIFIED`) reports its link
+     * here, at most once a day per link. Absent: nothing reported. Never awaited, never able to fail the send.
+     */
+    @Optional() private readonly refusals?: ConversationLinkRefusals,
   ) {}
 
   /** Whether the person has a link on a running instance of `channel` (a channel « ready » for her). */
@@ -144,9 +151,10 @@ export class ConversationChannelDeliveries {
   /**
    * The Matrix user id the linked person writes from, which the connector re-checks against the other member of her direct room at every send
    * (`MatrixTarget.peer`: `PEER_MISMATCH` when it is somebody else), or null when the link cannot vouch for one (the send is then refused: `PEER_UNVERIFIED`).
-   * The link stores only a KEYED hash of the sender (`sender_ref`, not reversible) and the connector's `senderLabel` — the user id itself, kept when it
-   * fits the 64-character `label` column — as a CANDIDATE: it is trusted only when its keyed reference (the very `refOf` the connector hashed the sender
-   * with) equals the link's `sender_ref`. A label that was edited, masked, cut, absent (an id past 64 characters) or made under another key is no peer.
+   * The link stores only a KEYED hash of the sender (`sender_ref`, not reversible) and the connector's `senderLabel` — the user id itself, kept in the
+   * 320-character `label` column (a Matrix id is 255 bytes at most; the connector's own label stops at 64, `MatrixFleet` restores a longer one from the poll's event) —
+   * as a CANDIDATE: it is trusted only when its keyed reference (the very `refOf` the connector hashed the sender with) equals the link's `sender_ref`. A label that
+   * was edited, masked, cut, absent (a link made before the label was widened, for an id past 64 characters) or made under another key is no peer.
    */
   verifiedPeerOf(link: Pick<ConvChannelLinkEntity, 'label' | 'senderRef'>): string | null {
     const { label, senderRef } = link;
@@ -214,16 +222,16 @@ export class ConversationChannelDeliveries {
     if (refused !== null) return this.done(channel, target.instance, { status: 'failed', failure: 'unauthorized', code: refused });
     // Matrix: fail CLOSED. No verified peer, no send (never a send without the connector's check of who the room's other member is).
     const peer = channel === 'matrix' ? this.verifiedPeerOf(link) : undefined;
-    if (peer === null) return this.done(channel, target.instance, { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED });
+    if (peer === null) return this.refusedOn(link, input, { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED });
     const gated = channel === 'whatsapp' ? this.whatsappPreflight(link) : channel === 'signal' ? this.signalPreflight(link) : null;
-    if (gated !== null) return this.done(channel, target.instance, gated);
+    if (gated !== null) return this.refusedOn(link, input, gated);
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;
     const request = { requestId: requestCounter, channel, recipient, key, edit: false, plan } as DeliverRequest;
     const delivery = this.deliveryOf(input, target, peer);
     try {
       const result = await withChannelDelivery({ channel, recipient, key, delivery }, () => this.connectors.registry.deliver(request));
-      return this.done(channel, target.instance, result);
+      return this.refusedOn(link, input, result);
     } catch {
       return this.done(channel, target.instance, { status: 'failed', failure: 'transient', code: 'DELIVERY_THREW' });
     }
@@ -243,6 +251,15 @@ export class ConversationChannelDeliveries {
       account: input.channel === 'whatsapp' ? userRawId(target.instance, target.address) : input.channel === 'signal' ? signalUserRawId(target.instance, target.address) : target.address,
       ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
     };
+  }
+
+  /**
+   * The result of a send to `link`'s person (`done`), and, when the peer no longer matches the link (`PEER_MISMATCH`, `PEER_UNVERIFIED`), the link reported to
+   * `ConversationLinkRefusals` (fire and forget: the notice is the host's, deduped per link per day, and a failing hook never changes this result).
+   */
+  private refusedOn(link: ConvChannelLinkEntity, input: ChannelTextSend, result: DeliveryResult): ChannelSendResult {
+    if (result.status === 'failed' && isLinkRefusalCode(result.code)) void this.refusals?.report({ userId: input.userId, channel: input.channel, linkId: link.id, code: result.code }).catch(() => undefined);
+    return this.done(input.channel, link.instance, result);
   }
 
   private done(channel: InboundChannel, instance: string | null, result: DeliveryResult): ChannelSendResult {

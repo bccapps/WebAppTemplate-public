@@ -16,7 +16,9 @@ import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { channelDeliveryFor } from '../host/channelDeliveryContext';
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
+import { ConversationLinkRefusals } from '../links/ConversationLinkRefusals';
 import type { ConversationLinkService } from '../links/ConversationLinkService';
+import { ConversationLinkListeners, type LinkRefusedEvent } from '../links/linkListeners';
 import type { ConversationDirectory, ConversationLog, ResolvedDelivery } from '../ports';
 import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
 import { userRawId, WINDOW_MS } from '../core/connectors/whatsapp/cjs';
@@ -26,13 +28,13 @@ import { ConversationChannelDeliveries, OUTSIDE_WINDOW, PEER_UNVERIFIED, TEXT_LI
 import type { InboundInstances } from './InboundInstances';
 import { WhatsAppWindows } from './whatsappWindows';
 
-function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows) {
+function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows, refusals?: ConversationLinkRefusals, delivered?: DeliveryResult) {
   const seen: Array<{ request: DeliverRequest; target: ResolvedDelivery | undefined; other: ResolvedDelivery | undefined }> = [];
   const connectors = {
     registry: {
       deliver: async (request: DeliverRequest): Promise<DeliveryResult> => {
         seen.push({ request, target: channelDeliveryFor(request), other: channelDeliveryFor({ ...request, key: `${request.key}x` }) });
-        return { status: 'sent' };
+        return delivered ?? { status: 'sent' };
       },
     },
   } as unknown as ConversationConnectors;
@@ -41,7 +43,7 @@ function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], 
   const directory: ConversationDirectory = { isActive: async () => !inactive, isAdmin: async () => false };
   const traces: string[] = [];
   const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
-  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows);
+  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows, refusals);
   return { deliveries, seen, traces };
 }
 
@@ -164,3 +166,58 @@ describe('ConversationChannelDeliveries — WhatsApp (lot C9.5)', () => {
   });
 });
 
+describe('ConversationChannelDeliveries — a refused peer reports its link (decision of 2026-12-01)', () => {
+  beforeAll(() => useTestKeyEnv());
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const text = { userId: 7, channel: 'whatsapp' as const, key: 'k1', text: 'Bonjour' };
+
+  /** A WhatsApp link whose address is NOT the number its keyed reference was made from, a host listener that records (or throws), the real refusals service. */
+  function rig(options: { hook?: (event: LinkRefusedEvent) => void; delivered?: DeliveryResult; forged?: boolean } = {}) {
+    const keys = new ConversationKeyService();
+    const address = options.forged === false ? WA_PERSON : WA_OTHER;
+    const link = { id: 'link-1', instance: WA_NUMBER_ID, address, senderRef: keys.refHasher().ref('whatsapp', userRawId(WA_NUMBER_ID, WA_PERSON)), lastInboundAt: Date.now() - 3_600_000 };
+    const listeners = new ConversationLinkListeners();
+    const events: LinkRefusedEvent[] = [];
+    listeners.register({ onLinkRefused: (event) => (events.push(event), options.hook?.(event)) });
+    const traces: string[] = [];
+    const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
+    const refusals = new ConversationLinkRefusals(listeners, log);
+    return { events, refusals, refusalTraces: traces, ...build([link], [WA_NUMBER_ID], false, keys, undefined, refusals, options.delivered) };
+  }
+
+  it('PEER_UNVERIFIED: the link is reported ONCE however many sends are refused (a flood), with ids and the code only; the refused sends keep their result and nothing leaves', async () => {
+    const { deliveries, events, seen, traces, refusalTraces } = rig();
+    for (let at = 0; at < 50; at += 1) expect(await deliveries.sendText({ ...text, key: `k${at}` })).toMatchObject({ status: 'failed', code: PEER_UNVERIFIED });
+    await flush();
+    expect(seen).toHaveLength(0);
+    expect(events).toEqual([{ userId: 7, channel: 'whatsapp', linkId: 'link-1', code: 'PEER_UNVERIFIED' }]);
+    expect(JSON.stringify([events, traces, refusalTraces])).not.toContain(WA_OTHER);
+    expect(JSON.stringify([events, traces, refusalTraces])).not.toContain(WA_PERSON);
+    expect(refusalTraces).toEqual(['conversation.channel.whatsapp.peer info {"code":"NOTICE_REQUESTED","refusal":"PEER_UNVERIFIED"}']);
+  });
+
+  it('PEER_MISMATCH from the connector is reported the same way; any other outcome (sent, another code) reports nothing', async () => {
+    const mismatch = rig({ forged: false, delivered: { status: 'failed', failure: 'permanent', code: 'PEER_MISMATCH' } });
+    expect(await mismatch.deliveries.sendText(text)).toMatchObject({ status: 'failed', code: 'PEER_MISMATCH' });
+    await flush();
+    expect(mismatch.events).toEqual([{ userId: 7, channel: 'whatsapp', linkId: 'link-1', code: 'PEER_MISMATCH' }]);
+    for (const delivered of [undefined, { status: 'failed', failure: 'transient', code: 'RATE_LIMITED' } as DeliveryResult]) {
+      const quiet = rig({ forged: false, ...(delivered === undefined ? {} : { delivered }) });
+      await quiet.deliveries.sendText(text);
+      await flush();
+      expect(quiet.events).toEqual([]);
+    }
+  });
+
+  it('a host hook that throws never breaks the send (same result, no unhandled rejection) and is traced by its code, a violation; without the service nothing is reported', async () => {
+    const { deliveries, events, refusalTraces: traces } = rig({ hook: () => { throw new Error('boom: +15550000001'); } });
+    expect(await deliveries.sendText(text)).toEqual({ status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED, instance: WA_NUMBER_ID });
+    await flush();
+    expect(events).toHaveLength(1);
+    expect(traces).toContain('conversation.channel.whatsapp.peer violation {"code":"NOTICE_FAILED","refusal":"PEER_UNVERIFIED"}');
+    expect(traces.join('')).not.toContain('boom');
+    const keys = new ConversationKeyService();
+    const bare = build([{ id: 'l', instance: WA_NUMBER_ID, address: WA_OTHER, senderRef: keys.refHasher().ref('whatsapp', userRawId(WA_NUMBER_ID, WA_PERSON)), lastInboundAt: Date.now() }], [WA_NUMBER_ID], false, keys);
+    expect(await bare.deliveries.sendText(text)).toMatchObject({ code: PEER_UNVERIFIED });
+  });
+});

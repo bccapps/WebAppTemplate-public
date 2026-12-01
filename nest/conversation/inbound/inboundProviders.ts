@@ -11,6 +11,7 @@ import { Inject, Injectable, Optional, type OnApplicationBootstrap, type Provide
 import { ChannelProviders } from '../channels/ChannelProviders';
 import { PressBindings } from '../host/pressBindings';
 import type { ConversationNotifyOptions } from '../notify/notifyOptions';
+import { ConversationLinkRefusals } from '../links/ConversationLinkRefusals';
 import { ConversationChannelDeliveries } from './ConversationChannelDeliveries';
 import { inboundControllerOf, type ConversationInboundController } from './ConversationInboundController';
 import { discordHttpClient } from './channelHttpClient';
@@ -104,6 +105,7 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     InboundLinkCodeHandler,
     InboundUpdateRouter,
     InboundWebhooks,
+    ConversationLinkRefusals,
     ConversationChannelDeliveries,
     SlackChannelProvider,
     EmailChannelProvider,

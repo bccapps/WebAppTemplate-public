@@ -508,6 +508,20 @@ export function describeMatrixFleet(name: string, database: () => HarnessDatabas
       expect(rig.router.texts()).toEqual(['fine']);
     });
 
+    it('a Matrix user id past the connector\'s 64-character label is handed on WITH her id as the label (restored from the poll\'s own event, matching the keyed reference); a short id keeps the connector\'s label; nothing is traced', async () => {
+      await tick();
+      const long = `@${'l'.repeat(120)}:matrix.test`;
+      homeserver.directRoom(OTHER_ROOM, long);
+      homeserver.say(OTHER_ROOM, long, 'from a long id');
+      homeserver.say(MATRIX_ROOM, MATRIX_ALICE, 'from a short id');
+      await tick();
+      const keys = new ConversationKeyService();
+      const labelled = (text: string) => rig.router.seen.find((update) => update.type === 'inbound' && update.inbound.input.type === 'text' && update.inbound.input.text === text);
+      expect(labelled('from a long id')).toMatchObject({ senderLabel: long, inbound: { sender: { ref: keys.refHasher().ref('matrix', long) } } });
+      expect(labelled('from a short id')).toMatchObject({ senderLabel: MATRIX_ALICE });
+      expect(JSON.stringify(rig.log.records)).not.toContain('lllll');
+    });
+
     it('nothing secret is traced, stored or reported: the access token appears in no log line, no state row, no status, and in no URL', async () => {
       await tick();
       homeserver.refuseToken = true;

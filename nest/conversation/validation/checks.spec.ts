@@ -36,9 +36,9 @@ function sources(dir: string): string[] {
 
 /**
  * `traceChannel` (`inbound/inboundConstants.ts`) builds `conversation.channel.<channel>.<kind>` at run time: the names its call sites can write (`refused`
- * for any path, `inbound` for the two channels, `delivered` for Slack, the only channel `ConversationChannelDeliveries` sends on).
+ * for any path, `inbound` for the two channels, `delivered` for Slack, the only channel `ConversationChannelDeliveries` sends on, `peer` for the three channels whose sends are refused on the peer: `ConversationLinkRefusals`).
  */
-const CHANNEL_TRACES = ['discord.delivered', 'discord.inbound', 'discord.refused', 'email.inbound', 'email.refused', 'matrix.delivered', 'matrix.inbound', 'matrix.refused', 'signal.delivered', 'signal.inbound', 'signal.refused', 'slack.delivered', 'slack.inbound', 'slack.refused', 'unknown.refused', 'whatsapp.delivered', 'whatsapp.inbound', 'whatsapp.refused'].map((name) => `conversation.channel.${name}`);
+const CHANNEL_TRACES = ['discord.delivered', 'discord.inbound', 'discord.refused', 'email.inbound', 'email.refused', 'matrix.delivered', 'matrix.inbound', 'matrix.peer', 'matrix.refused', 'signal.delivered', 'signal.inbound', 'signal.peer', 'signal.refused', 'slack.delivered', 'slack.inbound', 'slack.refused', 'unknown.refused', 'whatsapp.delivered', 'whatsapp.inbound', 'whatsapp.peer', 'whatsapp.refused'].map((name) => `conversation.channel.${name}`);
 
 /** Trace names written in the module's code: `trace('<name>'`, the names the mappers return (`check: '<name>'`) and those of `traceChannel(`. */
 function emitted(): Set<string> {
@@ -92,6 +92,20 @@ describe('validation registry (checks.json)', () => {
     expect(fields[2]).not.toHaveProperty('ref');
     expect(fields[3]).toMatchObject({ conversations: 1, tickets: 2, deliveries: 3, handles: 4 });
     expect(fields[4].conversationId).not.toBe('q:agenthub:abc');
+  });
+
+  it('keeps the fields of the refused-link traces (the code and the refusal verbatim, an identifier of the link or the person dropped)', () => {
+    const lines: Array<Record<string, unknown>> = [];
+    configureValidationTrace({ env: { APP_ENV: 'dev', VALIDATION_TRACE: 'on' }, sink: { write: (line: string) => { lines.push(JSON.parse(line)); return true; } }, log: () => undefined, checkRoots: [dirname(root)] });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { vtrace } = require('../../common/validation') as typeof import('../../common/validation');
+    vtrace('conversation.channel.matrix.peer', 'info', { code: 'NOTICE_REQUESTED', refusal: 'PEER_MISMATCH', address: '!room:example.org', linkId: 'link-1' });
+    vtrace('conversation.channel.signal.peer', 'violation', { code: 'NOTICE_FAILED', refusal: 'PEER_UNVERIFIED' });
+    expect(lines).toHaveLength(2);
+    const fields = lines.map((line) => line.fields as Record<string, unknown>);
+    expect(fields[0]).toEqual({ code: 'NOTICE_REQUESTED', refusal: 'PEER_MISMATCH', _droppedFields: 2 });
+    expect(JSON.stringify(fields[0])).not.toMatch(/room|link-1/);
+    expect(fields[1]).toEqual({ code: 'NOTICE_FAILED', refusal: 'PEER_UNVERIFIED' });
   });
 
   it('keeps the fields of the tickets, erasure and index traces (the ticket id is fingerprinted, the proof never appears, an undeclared field is dropped)', () => {

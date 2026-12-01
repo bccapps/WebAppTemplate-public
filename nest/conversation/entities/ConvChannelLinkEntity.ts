@@ -41,12 +41,15 @@ export class ConvChannelLinkEntity {
   @Column({ name: 'sender_ref', type: 'varchar', length: 64 })
   senderRef: string;
 
-  /** Where to write to the person (Telegram: the private chat id). Personal data. */
-  @Column({ type: 'varchar', length: 64 })
+  /** Where to write to the person (Telegram: the private chat id). Personal data. 254 characters (an e-mail address, a Matrix room id), widened from 64 on 2026-12-01 (pure widening). */
+  @Column({ type: 'varchar', length: 254 })
   address: string;
 
-  /** `@handle`, for the linking screen only. Personal data, never traced. */
-  @Column({ type: 'varchar', length: 64, nullable: true })
+  /**
+   * `@handle`, for the linking screen only; a Matrix link also keeps the person's Matrix user id here (255 characters at most by the spec): the CANDIDATE the delivery
+   * checks against `sender_ref` (`ConversationChannelDeliveries.verifiedPeerOf`). 320 characters (an e-mail label), widened from 64 on 2026-12-01 (pure widening). Personal data, never traced.
+   */
+  @Column({ type: 'varchar', length: 320, nullable: true })
   label: string | null;
 
   @Column({ type: 'varchar', length: 12 })

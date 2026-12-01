@@ -172,8 +172,8 @@ export function signalPressRule(selfUuidOf: (instance: string) => string | null)
   };
 }
 
-/** The three traces of a channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */
-export type InboundTraceKind = 'inbound' | 'delivered' | 'refused';
+/** The traces of a channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused` / `.peer` (the security notice of a link whose peer no longer matches). Ids and codes only. */
+export type InboundTraceKind = 'inbound' | 'delivered' | 'refused' | 'peer';
 
 export function traceChannel(log: ConversationLog, channel: string, kind: InboundTraceKind, outcome: ConversationTraceOutcome, fields: Record<string, string | number | boolean>): void {
   log.trace(`conversation.channel.${isInboundChannel(channel) ? channel : 'unknown'}.${kind}`, outcome, fields);
