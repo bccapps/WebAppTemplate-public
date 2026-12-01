@@ -7,6 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import { timingSafeEqual } from 'node:crypto';
 import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRef } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import { eventRawId as matrixEventRawId } from '../core/connectors/matrix/cjs';
@@ -115,6 +116,13 @@ export type InboundTraceKind = 'inbound' | 'delivered' | 'refused';
 export function traceChannel(log: ConversationLog, channel: string, kind: InboundTraceKind, outcome: ConversationTraceOutcome, fields: Record<string, string | number | boolean>): void {
   log.trace(`conversation.channel.${isInboundChannel(channel) ? channel : 'unknown'}.${kind}`, outcome, fields);
 }
+
+/** Two keyed references compared in constant time (a reference is a secret-derived value: never `===`). */
+export const sameRef = (a: string, b: string): boolean => {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+};
 
 /** A link code (32 random bytes, base64url, 43 characters: `ConversationLinkService.issueCode`). */
 const CODE = /^[A-Za-z0-9_-]{43}$/;

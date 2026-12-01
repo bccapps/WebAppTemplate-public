@@ -13,7 +13,7 @@
 import { beforeAll, describe, expect, it } from '@jest/globals';
 import type { LocaleService } from '../../common/services/LocaleService';
 import { eventRawId } from '../core/connectors/matrix/cjs';
-import type { Connector, DeliveryResult, IngestedUpdate } from '../core/connectors/core/cjs';
+import type { Connector, DeliveryResult, IngestedUpdate, RenderPlan } from '../core/connectors/core/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import type { ConversationCardResolver } from '../host/ConversationCardResolver';
@@ -25,11 +25,11 @@ import type { ConversationLinkService, RedeemInput } from '../links/Conversation
 import type { ConversationMessageRefs } from '../links/ConversationMessageRefs';
 import type { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import { NotifyKeys } from '../notify/NotifyKeys';
-import { ConversationSecretError, type ConversationDirectory, type ConversationLog, type ConversationSecretKind } from '../ports';
+import { ConversationSecretError, type ConversationDirectory, type ConversationLog, type ConversationSecretKind, type ResolvedDelivery } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
 import { FakeMatrixHomeserver, MATRIX_ALICE, MATRIX_BOT, MATRIX_ROOM, fakeMatrixToken } from '../testing/matrixHomeserver.testkit';
 import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
-import { ConversationChannelDeliveries, TEXT_LIMITS } from './ConversationChannelDeliveries';
+import { ConversationChannelDeliveries, PEER_UNVERIFIED, TEXT_LIMITS } from './ConversationChannelDeliveries';
 import { MatrixChannelProvider } from './InboundChannelProviders';
 import { INBOUND_ROUTES, MATRIX_PRESS_RULE, isInboundChannel, isInstanceOf, linkCodeOf, routeOf } from './inboundConstants';
 import { InboundInstances, matrixServersOf } from './InboundInstances';
@@ -195,22 +195,102 @@ describe('Matrix — instances', () => {
   });
 });
 
+/** The keyed reference the connector gives a Matrix sender (what a link stores as `sender_ref`). */
+const matrixRefOf = (userId: string): string => {
+  useTestKeyEnv();
+  return new ConversationKeyService().refHasher().ref('matrix', userId);
+};
+
+/** Deliveries to person 7 on `INSTANCE` with this link (`label` / `senderRef` as the module wrote them), through `registry`; `sendText` is what the app calls. */
+function deliveriesOf(link: Partial<ConvChannelLinkEntity>, registry: (request: DeliverRequest) => Promise<DeliveryResult>) {
+  useTestKeyEnv();
+  const keys = new ConversationKeyService();
+  const connectors = { registry: { deliver: registry } } as unknown as ConversationConnectors;
+  const links = { linksOf: async () => [{ instance: INSTANCE, address: MATRIX_ROOM, ...link }] as ConvChannelLinkEntity[] } as unknown as ConversationLinkService;
+  const instances = { get: (_channel: string, instance: string) => (instance === INSTANCE ? { instance } : undefined) } as unknown as InboundInstances;
+  const directory: ConversationDirectory = { isActive: async () => true, isAdmin: async () => false };
+  const traces: string[] = [];
+  const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
+  const deliveries = new ConversationChannelDeliveries(instances, links, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys);
+  return { deliveries, traces };
+}
+
+/** The registry's part for a spec: hands the target the delivery host would resolve (this call chain only) to the connector, as the registry does. */
+const throughConnector = (connector: Connector) => async (request: DeliverRequest): Promise<DeliveryResult> => {
+  const resolved = channelDeliveryFor(request);
+  if (resolved === undefined) return { status: 'failed', failure: 'permanent', code: 'NO_TARGET' };
+  const outcome = await connector.execute({ target: resolved.target, key: request.key, plan: request.plan as RenderPlan, buttons: [] });
+  return outcome.result;
+};
+
 describe('Matrix — deliveries', () => {
-  it('to the person\'s room (her link), through the instance; the target reaches the delivery host for that request only', async () => {
-    const seen: Array<{ request: DeliverRequest; target: unknown }> = [];
-    const connectors = { registry: { deliver: async (request: DeliverRequest): Promise<DeliveryResult> => (seen.push({ request, target: channelDeliveryFor(request) }), { status: 'sent' }) } } as unknown as ConversationConnectors;
-    const links = { linksOf: async () => [{ instance: 'gone:matrix.test', address: '!old:matrix.test' }, { instance: INSTANCE, address: MATRIX_ROOM }] as ConvChannelLinkEntity[] } as unknown as ConversationLinkService;
-    const instances = { get: (_channel: string, instance: string) => (instance === INSTANCE ? { instance } : undefined) } as unknown as InboundInstances;
-    const directory: ConversationDirectory = { isActive: async () => true, isAdmin: async () => false };
-    const traces: string[] = [];
-    const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
-    const deliveries = new ConversationChannelDeliveries(instances, links, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log);
+  beforeAll(() => useTestKeyEnv());
+
+  it('to the person\'s room (her link), through the instance; the target reaches the delivery host for that request only, with her VERIFIED Matrix user id as the peer', async () => {
+    const seen: Array<{ request: DeliverRequest; target: ResolvedDelivery | undefined }> = [];
+    const registry = async (request: DeliverRequest): Promise<DeliveryResult> => (seen.push({ request, target: channelDeliveryFor(request) }), { status: 'sent' });
+    const { deliveries, traces } = deliveriesOf({ label: MATRIX_ALICE, senderRef: matrixRefOf(MATRIX_ALICE) }, registry);
     expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'k1', text: 'Salut', conversationId: 'msg:c1', replyRefs: { subject: '' } })).toEqual({ status: 'sent', instance: INSTANCE });
-    // The seam for the peer the connector will be told to expect (the vendored connector's send has no such field yet): nothing to pass today.
-    expect(await deliveries.expectedPeerOf(7, 'matrix', INSTANCE)).toBeNull();
     expect(seen[0].request).toMatchObject({ channel: 'matrix', recipient: 'u:7', key: 'k1' });
-    expect(seen[0].target).toMatchObject({ target: { address: MATRIX_ROOM }, instance: INSTANCE, userId: 7, replyRefs: { subject: '' } });
+    expect(seen[0].target).toMatchObject({ target: { address: MATRIX_ROOM, peer: MATRIX_ALICE }, instance: INSTANCE, userId: 7, replyRefs: { subject: '' } });
     expect(traces).toEqual([`conversation.channel.matrix.delivered ok {"status":"sent","instance":"${INSTANCE}"}`]);
+  });
+
+  it('fails CLOSED: a label its keyed reference does not vouch for (another id, an edited one), no label (an id past 64 characters, a label left off) or an empty one is no peer — nothing is sent, the code is PEER_UNVERIFIED and no id is traced', async () => {
+    const aliceRef = matrixRefOf(MATRIX_ALICE);
+    const cases: Array<Partial<ConvChannelLinkEntity>> = [
+      { label: '@eve:matrix.test', senderRef: aliceRef },
+      { label: MATRIX_ALICE.toUpperCase(), senderRef: aliceRef },
+      { label: MATRIX_ALICE, senderRef: matrixRefOf('@eve:matrix.test') },
+      { label: MATRIX_ALICE, senderRef: '' },
+      { label: null, senderRef: aliceRef },
+      { label: '', senderRef: aliceRef },
+    ];
+    for (const link of cases) {
+      let reached = 0;
+      const { deliveries, traces } = deliveriesOf(link, async () => (reached += 1, { status: 'sent' }));
+      const result = await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'k-closed', text: 'Salut' });
+      expect(result).toEqual({ status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED, instance: INSTANCE });
+      expect(reached).toBe(0);
+      expect(traces).toEqual([`conversation.channel.matrix.delivered info {"status":"failed","code":"PEER_UNVERIFIED","instance":"${INSTANCE}"}`]);
+      expect(traces.join('')).not.toMatch(/@(alice|eve)|!room1abc|r1:/);
+    }
+  });
+
+  it('a link made before the peer check (label = her user id, kept when it fits 64 characters) keeps working: nothing to migrate; a Slack or Discord link never gets a peer', async () => {
+    const { deliveries } = deliveriesOf({ label: MATRIX_ALICE, senderRef: matrixRefOf(MATRIX_ALICE) }, async () => ({ status: 'sent' }));
+    expect(deliveries.verifiedPeerOf({ label: MATRIX_ALICE, senderRef: matrixRefOf(MATRIX_ALICE) })).toBe(MATRIX_ALICE);
+    expect(deliveries.verifiedPeerOf({ label: null, senderRef: matrixRefOf(MATRIX_ALICE) })).toBeNull();
+    const targets: unknown[] = [];
+    const { deliveries: slack } = deliveriesOf({ label: null, senderRef: 'x', address: 'D01' }, async (request) => (targets.push(channelDeliveryFor(request)?.target), { status: 'sent' }));
+    expect(await slack.sendText({ userId: 7, channel: 'slack', key: 'k-slack', text: 'Salut' })).toMatchObject({ status: 'sent' });
+    expect(targets).toEqual([{ address: 'D01' }]);
+  });
+
+  it('PEER_MISMATCH from the connector on a fake homeserver: another person in her room after linking — permanent, nothing posted, traced by code only; the same send with her in the room goes out', async () => {
+    const homeserver = await FakeMatrixHomeserver.start();
+    try {
+      homeserver.directRoom(MATRIX_ROOM, MATRIX_ALICE);
+      const { instances, registered } = build([spec({ homeserver: homeserver.url, allowPrivate: true })], { 'tok-1': { owner: null, kind: 'matrix.accessToken', value: homeserver.token } });
+      await instances.start();
+      const link = { label: MATRIX_ALICE, senderRef: matrixRefOf(MATRIX_ALICE) };
+      const { deliveries, traces } = deliveriesOf(link, throughConnector(registered[0]));
+      expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'p1', text: 'bonjour' })).toMatchObject({ status: 'sent' });
+      expect(homeserver.sentTo(MATRIX_ROOM)).toHaveLength(1);
+      // Alice left and Eve was invited in: still two members, still « direct » — only the peer check sees it.
+      homeserver.directRoom(MATRIX_ROOM, '@eve:matrix.test');
+      expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'p2', text: 'secret' })).toEqual({ status: 'failed', failure: 'permanent', code: 'PEER_MISMATCH', instance: INSTANCE });
+      expect(homeserver.sentTo(MATRIX_ROOM)).toHaveLength(1);
+      expect(traces.at(-1)).toBe(`conversation.channel.matrix.delivered info {"status":"failed","code":"PEER_MISMATCH","instance":"${INSTANCE}"}`);
+      expect(traces.join('')).not.toMatch(/@(alice|eve)|!room1abc|r1:/);
+      // Her case is not a retry loop: the same key refused again is the same answer, still nothing posted.
+      expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'p2', text: 'secret' })).toMatchObject({ status: 'failed', code: 'PEER_MISMATCH' });
+      expect(homeserver.sentTo(MATRIX_ROOM)).toHaveLength(1);
+      homeserver.directRoom(MATRIX_ROOM, MATRIX_ALICE);
+      expect(await deliveries.sendText({ userId: 7, channel: 'matrix', key: 'p3', text: 'de retour' })).toMatchObject({ status: 'sent' });
+    } finally {
+      await homeserver.stop();
+    }
   });
 
   it('end to end on a fake homeserver: the registered sender posts plain text in the direct room, the bot never mentions the room, an edit by a stranger is not a reply', async () => {
@@ -225,7 +305,8 @@ describe('Matrix — deliveries', () => {
       expect(sent.content['m.mentions']).toEqual({});
       expect(sent.body).not.toContain('@room');
       // A room that grew since is refused before anything is sent (the connector re-reads the members).
-      homeserver.rooms.set(MATRIX_ROOM, { members: [MATRIX_BOT, MATRIX_ALICE, '@eve:matrix.test'], encrypted: false });
+      homeserver.directRoom(MATRIX_ROOM, MATRIX_ALICE);
+      homeserver.rooms.get(MATRIX_ROOM)?.members.push('@eve:matrix.test');
       const refused = await registered[0].execute({ target: { address: MATRIX_ROOM }, key: 'd2', plan: { markup: 'plain', chunks: ['again'], buttons: [], fallbackReplies: [], attachments: [] }, buttons: [] });
       expect(refused.result).toMatchObject({ status: 'failed', failure: 'permanent', code: 'NOT_DIRECT' });
       expect(homeserver.sentTo(MATRIX_ROOM)).toHaveLength(1);

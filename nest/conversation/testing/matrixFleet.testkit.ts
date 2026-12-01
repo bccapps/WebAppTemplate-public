@@ -121,9 +121,12 @@ export async function buildMatrixRig(db: OpenDatabase, homeserver: FakeMatrixHom
 function deliveriesOf(rig: MatrixRig): { deliveries: ConversationChannelDeliveries; sent: string[] } {
   const sent: string[] = [];
   const connectors = { registry: { deliver: async (request: { key: string }): Promise<DeliveryResult> => (sent.push(request.key), { status: 'sent' }) } } as unknown as ConversationConnectors;
-  const links = { linksOf: async () => [{ instance: MATRIX_INSTANCE, address: MATRIX_ROOM }] } as unknown as ConversationLinkService;
+  // Her link as the module writes it: the room, her Matrix user id as the label, the keyed reference of that id (the delivery verifies the one against the other).
+  const keys = new ConversationKeyService();
+  const link = { instance: MATRIX_INSTANCE, address: MATRIX_ROOM, label: MATRIX_ALICE, senderRef: keys.refHasher().ref('matrix', MATRIX_ALICE) };
+  const links = { linksOf: async () => [link] } as unknown as ConversationLinkService;
   const directory: ConversationDirectory = { isActive: async () => true, isAdmin: async () => false };
-  const deliveries = new ConversationChannelDeliveries(rig.instances, links, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, rig.log, rig.fleet);
+  const deliveries = new ConversationChannelDeliveries(rig.instances, links, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, rig.log, keys, rig.fleet);
   return { deliveries, sent };
 }
 

@@ -8,7 +8,7 @@
  */
 
 // The generic inbound channels (lots C9.1 e-mail inbound, C9.2 Slack, C9.3 Discord, C9.4 Matrix — polled): the app's API.
-export { ConversationChannelDeliveries, TEXT_LIMITS, plainTextPlan } from './ConversationChannelDeliveries';
+export { ConversationChannelDeliveries, PEER_UNVERIFIED, TEXT_LIMITS, plainTextPlan } from './ConversationChannelDeliveries';
 export type { ChannelSendResult, ChannelTextSend, DeliveringChannel, TextLimits } from './ConversationChannelDeliveries';
 export { ConversationInboundController, INBOUND_WEBHOOK_PATH, inboundControllerOf } from './ConversationInboundController';
 export { DiscordChannelProvider, EmailChannelProvider, MatrixChannelProvider, SlackChannelProvider } from './InboundChannelProviders';

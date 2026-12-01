@@ -1386,7 +1386,7 @@
       "id": "conversation.channel.matrix.delivered",
       "module": "conversation",
       "title": "Une livraison à une personne sur Matrix part vers SON salon direct, réservée une fois",
-      "description": "ConversationChannelDeliveries.sendText (lot C9.4) : l'adresse est le salon direct d'où la personne a écrit en dernier (sa liaison par code sur un compte en marche : jamais une adresse donnée par l'application ou par une mise à jour) ; le connecteur relit les membres du salon avant chaque envoi (un tiers entré : NOT_DIRECT, rien ne part ; salon devenu chiffré : ENCRYPTED_ROOM), morceaux de 8000 unités, trois au plus, aucune mention possible ; réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (la réponse « Répondre » y revient). Avant la réservation, un envoi par un compte dont la dernière relève (santé partagée) a dit ACCOUNT_MISMATCH ou TOKEN_INVALID est refusé sans appel du connecteur, jusqu'à une relève réussie ou un jeton remplacé et vérifié. ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, RATE_LIMITED, TOKEN_INVALID, ACCOUNT_MISMATCH, ROOM_FORBIDDEN, NOT_DIRECT, ENCRYPTED_ROOM…).",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.4) : l'adresse est le salon direct d'où la personne a écrit en dernier (sa liaison par code sur un compte en marche : jamais une adresse donnée par l'application ou par une mise à jour) ; le connecteur relit les membres du salon avant chaque envoi (un tiers entré : NOT_DIRECT, rien ne part ; salon devenu chiffré : ENCRYPTED_ROOM), morceaux de 8000 unités, trois au plus, aucune mention possible ; réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (la réponse « Répondre » y revient). Avant la réservation, un envoi par un compte dont la dernière relève (santé partagée) a dit ACCOUNT_MISMATCH ou TOKEN_INVALID est refusé sans appel du connecteur, jusqu'à une relève réussie ou un jeton remplacé et vérifié. ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, RATE_LIMITED, TOKEN_INVALID, ACCOUNT_MISMATCH, ROOM_FORBIDDEN, NOT_DIRECT, PEER_*, ENCRYPTED_ROOM…).",
       "scenario": "Une notification d'une personne liée à Matrix part (règle qui nomme Matrix) ; la personne teste son canal ; la personne a quitté le salon.",
       "expect": {
         "traces": [
@@ -1395,6 +1395,27 @@
         "outcome": "ok"
       },
       "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "status": "string",
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.channel.matrix.peer",
+      "module": "conversation",
+      "title": "Un envoi Matrix ne part jamais vers un salon dont l'autre membre n'est pas la personne liée, ni sans pouvoir le vérifier",
+      "description": "ConversationChannelDeliveries.sendText / verifiedPeerOf (lot C9.4) : l'identifiant Matrix de la personne (le libellé de sa liaison, un candidat) n'est donné au connecteur comme pair (MatrixTarget.peer) que si sa référence à clé égale le sender_ref de la liaison ; le connecteur relit les membres du salon : un autre compte que le pair = PEER_MISMATCH (échec permanent, rien n'est posté, pas de nouvelle tentative). Une liaison sans identifiant attesté (libellé absent ou qui ne correspond pas) est refusée AVANT tout appel : PEER_UNVERIFIED (échec fermé). Trace .delivered, info, le code seulement : jamais un identifiant Matrix, une référence ni un salon.",
+      "scenario": "Une personne liée à Matrix quitte son salon direct avec le robot et un autre compte y entre ; sa liaison ancienne n'a pas de libellé ; une notification pour elle part.",
+      "expect": {
+        "traces": [
+          "conversation.channel.matrix.delivered"
+        ],
+        "outcome": "info"
+      },
+      "severity": "high",
       "since": "2026-12-01",
       "fields": {
         "status": "string",

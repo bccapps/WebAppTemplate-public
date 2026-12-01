@@ -8,7 +8,6 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { timingSafeEqual } from 'node:crypto';
 import { resolvePress, type Connector, type IngestedUpdate, type PressResult } from '../core/connectors/core/cjs';
 import { mailboxOf } from '../core/connectors/email/cjs';
 import { ConversationCardResolver } from '../host/ConversationCardResolver';
@@ -20,7 +19,7 @@ import { ConversationMessageRefs, LAST_SENT_WINDOW_MS, type MessageRefHit } from
 import { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
-import { linkCodeOf, traceChannel, type InboundChannel } from './inboundConstants';
+import { linkCodeOf, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
 
 export type InboundPress = Extract<IngestedUpdate, { type: 'press' }>;
@@ -70,12 +69,6 @@ export type InboundVerdict = 'handled' | 'unhandled' | 'failed';
 
 const senderRefOf = (update: IngestedUpdate): string | undefined =>
   update.type === 'inbound' ? update.inbound.sender.ref : update.type === 'press' ? update.envelope.sender.ref : undefined;
-
-const sameRef = (a: string, b: string): boolean => {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && timingSafeEqual(left, right);
-};
 
 /** Longest address a link keeps (`conv_channel_link.address`, `label`: 64 characters). */
 export const LINK_ADDRESS_MAX = 64;

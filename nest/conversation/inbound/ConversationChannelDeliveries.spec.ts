@@ -15,6 +15,7 @@ import type { DeliverRequest } from '../core/kits/nest';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { channelDeliveryFor } from '../host/channelDeliveryContext';
 import type { ConversationConnectors } from '../host/ConversationConnectors';
+import type { ConversationKeyService } from '../host/ConversationKeyService';
 import type { ConversationLinkService } from '../links/ConversationLinkService';
 import type { ConversationDirectory, ConversationLog, ResolvedDelivery } from '../ports';
 import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
@@ -36,7 +37,7 @@ function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], 
   const directory: ConversationDirectory = { isActive: async () => !inactive, isAdmin: async () => false };
   const traces: string[] = [];
   const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
-  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log);
+  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, {} as unknown as ConversationKeyService);
   return { deliveries, seen, traces };
 }
 
@@ -48,6 +49,8 @@ describe('ConversationChannelDeliveries', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0].request).toMatchObject({ channel: 'slack', recipient: 'u:7', key: 'k1', edit: false });
     expect(seen[0].target).toMatchObject({ target: { address: 'D01' }, instance: 'T01', userId: 7, conversationId: 'msg:c1', replyRefs: { subject: '' } });
+    // Only Matrix names a peer: a Slack target is the address alone.
+    expect(seen[0].target?.target).toEqual({ address: 'D01' });
     expect(seen[0].other).toBeUndefined();
     expect(channelDeliveryFor(seen[0].request)).toBeUndefined();
     expect(traces).toEqual(['conversation.channel.slack.delivered ok {"status":"sent","instance":"T01"}']);
