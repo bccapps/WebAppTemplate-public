@@ -1,10 +1,10 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { Message, MessagePart, Participant, RenderButton, RenderPlan } from '../../facade/esm/index.js';
 import type { TextDecorator } from './decorate.js';
 import type { Translate } from './i18n.js';
 import type { SkinSpec } from './skinTypes.js';
 import type { BubbleTone } from './tone.js';
-import type { Answerable, DraftsPort, KitPorts, MessageItem } from './types.js';
+import type { Answerable, DraftsPort, KitPorts, MessageItem, NoticeItem } from './types.js';
 /** What an app's card slot receives: the same inputs as `ActionCard` (contract §2.4), and no way to add or remove an action. */
 export interface CardSlotProps {
     cardType: string;
@@ -36,11 +36,35 @@ export interface BubbleSlots {
     header?: ComponentType<BubbleSlotProps>;
     aside?: ComponentType<BubbleSlotProps>;
     footer?: ComponentType<BubbleSlotProps>;
+    /** The app's own gestures (pin, open the thread…), at the end of the gesture row, next to reply, edit, delete and the reactions. Not drawn for a deleted message. */
+    menu?: ComponentType<BubbleSlotProps>;
+}
+/** What the avatar slot receives: who wrote the group, as the thread knows them. */
+export interface AvatarSlotProps {
+    author: string;
+    participant: Participant | undefined;
+    /** The display name (host data, drawn as text). */
+    name: string;
+    tone: BubbleTone;
+}
+/** What a notice slot receives: the item, its plan, and the kit's own `NoticeView` of it (`children`), which the slot may wrap, extend or replace. */
+export interface NoticeSlotProps {
+    item: NoticeItem;
+    plan: RenderPlan;
+    children: ReactNode;
 }
 /** App-owned renderings (contract §2.4): a rich card by `cardType`, the places of a bubble, the decoration of text runs. The level-1 conformance is judged without any. */
 export interface KitSlots {
     cards?: Record<string, ComponentType<CardSlotProps>>;
     bubble?: BubbleSlots;
+    /**
+     * The avatar of an author group, drawn outside the bubble, before it: once per run of messages of one author (every message when
+     * `groupAuthors` is off), for the tones `theirs` and `agent` only (your own and the system's lines have none). Following messages of
+     * the run keep an empty column of `--vcc-avatar-size`. The slot reads nothing but its props: it adds no gesture.
+     */
+    avatar?: ComponentType<AvatarSlotProps>;
+    /** The rendering of a thread notice (`NoticeItem`): an app's interactive notice row. A gesture it offers leaves through `useEmit()`. */
+    notice?: ComponentType<NoticeSlotProps>;
     /** Draws parts of the plan's text apart (mentions…) without being able to change a character of it: see `TextDecorator`. */
     textDecorator?: TextDecorator;
 }

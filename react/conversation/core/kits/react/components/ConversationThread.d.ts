@@ -5,7 +5,10 @@ import type { FollowOptions } from '../thread/useFollow.js';
 import type { MessageActions, ThreadItem } from '../types.js';
 export interface ConversationThreadProps {
     conversation: Conversation;
-    /** In order, each message with the plan projected for this surface (the host projects through the `project` port). */
+    /**
+     * In order, each message with the plan projected for this surface (the host projects through the `project` port), the notices, the
+     * questions, and the rows of the app (`HostItem`: a line between messages, a run of messages folded behind a toggle).
+     */
     items: ThreadItem[];
     status?: 'loading' | 'ready' | 'loadingOlder';
     threadId?: string;
@@ -13,6 +16,8 @@ export interface ConversationThreadProps {
     selfId?: string;
     /** Mark of the host: the first unread message (a separator names it). */
     unreadFromMessageId?: string;
+    /** The unread separator carries its words (« New messages ») instead of being a bare rule. Default: off. */
+    unreadLabel?: boolean;
     actions?: MessageActions;
     onLoadOlder?: () => void;
     onRetry?: (messageId: string) => void;
@@ -27,6 +32,11 @@ export interface ConversationThreadProps {
      * itself (give it a height in your layout) unless `container` names the element that scrolls. Default: off.
      */
     follow?: boolean | FollowOptions;
+    /**
+     * The bottom of the thread came into view (`true`) or left it (`false`): once at mount, then at each change. The app marks the
+     * conversation read while it is visible. Reads the scroller and threshold of `follow` (the thread itself by default).
+     */
+    onAtBottomChange?: (atBottom: boolean) => void;
 }
 /**
  * The thread of a conversation: its messages, notices and questions in order, the unread separator, « load earlier », and the

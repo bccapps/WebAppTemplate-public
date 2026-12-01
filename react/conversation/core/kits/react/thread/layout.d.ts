@@ -31,6 +31,8 @@ export interface ThreadRow {
     day: string | null;
     /** Follows a message of the same author (the header collapses). */
     grouped: boolean;
+    /** For a host row: the rows of its own `items`, laid out in the same sweep (empty when it has none). */
+    rows?: ThreadRow[];
 }
 export interface LayoutOptions {
     days: DayOptions | false;
@@ -44,6 +46,8 @@ export declare function itemKey(item: ThreadItem): string;
 export declare function dayKey(at: number, timeZone?: string): string | null;
 /** Whole days from `from` to `to` (two `YYYY-MM-DD` keys); `null` when either is unreadable. */
 export declare function dayDistance(from: string, to: string): number | null;
+/** Every item the kit draws itself, in order, the rows of the app (`HostItem`) opened up: what scrolling, reading and counting look at. */
+export declare function flattenItems(items: ThreadItem[]): ThreadItem[];
 /** Where the separators and the collapsed headers go: a pure function of the items and the options. */
 export declare function layoutRows(items: ThreadItem[], options: LayoutOptions): ThreadRow[];
 /** Whether a message is folded: the app's decision first, then the length of its plan's text. */

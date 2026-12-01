@@ -27,13 +27,19 @@ async function dispatchSafely(ports, output) {
 }
 /**
  * The one way out (contract §2.2): wraps a contract input with its send id and hands it to the host. Only ids go to the
- * trace (R11): the input type, the send id, the conversation id, the host's code: never a text or a typed value.
+ * trace (R11): the input type, the send id, the conversation id, the host's code: never a text or a typed value. A `group` (the
+ * files of a grouped send, `FilesPort.grouped`) rides on the same output; the trace only counts them.
  */
-export async function sendInput(ports, input, conversationId) {
+export async function sendInput(ports, input, conversationId, group) {
     const sendId = newSendId(ports);
-    const ids = { kind: input.type, sendId, ...(conversationId === undefined ? {} : { conversationId }) };
+    const ids = {
+        kind: input.type,
+        sendId,
+        ...(conversationId === undefined ? {} : { conversationId }),
+        ...(group === undefined ? {} : { files: group.attachments.length }),
+    };
     trace(ports, 'conv.kit.output', ids);
-    const result = await dispatchSafely(ports, { input, sendId });
+    const result = await dispatchSafely(ports, group === undefined ? { input, sendId } : { input, sendId, group });
     trace(ports, 'conv.kit.outcome', { ...ids, ok: result.ok, ...(result.ok ? {} : { code: result.code }) });
     return result;
 }

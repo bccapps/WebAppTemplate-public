@@ -17,6 +17,8 @@
 
 .vcc-thread { display: flex; flex-direction: column; gap: 0.5rem; }
 .vcc-unread { width: 100%; border: 0; border-top: 1px solid var(--vcc-text-muted); }
+.vcc-unread--label { display: flex; align-items: center; gap: 0.75rem; border: 0; color: var(--vcc-text-muted); font-size: 0.85em; }
+.vcc-unread--label::before, .vcc-unread--label::after { content: ''; flex: 1; border-top: 1px solid var(--vcc-text-muted); }
 .vcc-empty { color: var(--vcc-text-muted); }
 .vcc-thread[data-vcc-follow] { overflow-y: auto; min-height: 0; }
 .vcc-day { display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0; color: var(--vcc-day-fg); font-size: 0.85em; }
@@ -24,6 +26,10 @@
 .vcc-newmsgs { position: sticky; bottom: 0.5rem; align-self: center; }
 .vcc-newmsgs:empty { display: none; }
 
+.vcc-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.vcc-row[data-vcc-tone='mine'] { justify-content: flex-end; }
+.vcc-row__avatar { flex: none; width: var(--vcc-avatar-size); }
+.vcc-row > .vcc-bubble { min-width: 0; }
 .vcc-bubble { max-width: 46rem; padding: 0.5rem 0.75rem; border-radius: 0.75rem; overflow-wrap: anywhere; }
 .vcc-bubble--mine { background: var(--vcc-bubble-mine-bg); color: var(--vcc-bubble-mine-fg); align-self: flex-end; }
 .vcc-bubble--theirs { background: var(--vcc-bubble-theirs-bg); color: var(--vcc-bubble-theirs-fg); align-self: flex-start; }
@@ -104,6 +110,11 @@
 .vcc-composer { display: flex; flex-direction: column; gap: 0.35rem; }
 .vcc-composer__field { background: var(--vcc-composer-bg); color: var(--vcc-composer-fg); border: 1px solid var(--vcc-composer-border); border-radius: 0.4rem; padding: 0.4rem 0.6rem; font: inherit; resize: vertical; }
 .vcc-composer__bar { display: flex; gap: 0.5rem; justify-content: flex-end; flex-wrap: wrap; }
+.vcc-composer__counter { margin: 0; text-align: end; color: var(--vcc-text-muted); font-size: 0.85em; }
+.vcc-composer__counter[data-vcc-limit='reached'] { color: var(--vcc-error-fg); }
+.vcc-composer__editing { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; color: var(--vcc-text-muted); font-size: 0.9em; }
+.vcc-file__state { color: var(--vcc-text-muted); font-size: 0.85em; }
+.vcc-file__state--refused { color: var(--vcc-error-fg); }
 .vcc-composer__hint { margin: 0; color: var(--vcc-text-muted); font-size: 0.9em; }
 .vcc-mentions { list-style: none; margin: 0; padding: 0.2rem; max-height: 12rem; overflow-y: auto; background: var(--vcc-mention-bg); color: var(--vcc-mention-fg); border: 1px solid var(--vcc-mention-border); border-radius: 0.4rem; }
 .vcc-mention { display: flex; gap: 0.5rem; align-items: baseline; padding: 0.25rem 0.5rem; border-left: 3px solid var(--vcc-mention-bg); cursor: pointer; unicode-bidi: isolate; }

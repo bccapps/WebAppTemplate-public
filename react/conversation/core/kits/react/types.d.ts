@@ -7,14 +7,25 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import type { ReactElement, ReactNode } from 'react';
-import type { InboundInput, Message, Notice, ProfileRef, ProjectInput, RenderPlan, Text, Ticket, UtilRequest, UtilResponse } from '../../facade/esm/index.js';
+import type { InboundInput, Message, MessageTarget, Notice, ProfileRef, ProjectInput, RenderPlan, Text, Ticket, UtilRequest, UtilResponse } from '../../facade/esm/index.js';
 export type MaybePromise<T> = T | Promise<T>;
 /** The skins of the kit: one component tree, the skin picks the profile, the leaf primitives and the token table. */
 export type SkinId = 'web' | 'scene';
-/** What a kit hands to the host (contract §2.2): a contract input with its send id, or a focus. Never the envelope. */
+/**
+ * The files that travel with one output when the host asked for grouped sends (`FilesPort.grouped`, contract §10.1): every ready
+ * file of the send in the order shown, the first one being the file `input` itself names. Never present otherwise.
+ */
+export interface OutputGroup {
+    attachments: PickedAttachment[];
+}
+/**
+ * What a kit hands to the host (contract §2.2): a contract input with its send id, or a focus. Never the envelope. `group` only
+ * accompanies an `attachment` input, and only for a host that opted in with `FilesPort.grouped`.
+ */
 export type KitOutput = {
     input: InboundInput;
     sendId: string;
+    group?: OutputGroup;
 } | {
     focus: {
         target?: string;
@@ -66,6 +77,18 @@ export interface AttachmentsPort {
     /** Lets the person pick and upload a file: the host answers with the opaque reference, or `null` when nothing was picked. */
     pick?(): Promise<PickedAttachment | null>;
 }
+/**
+ * What the app says about one staged file: still being uploaded (Send waits), ready, or refused with the app's own reason
+ * (drawn as text; the file stays listed, with its remove button, and is not sent).
+ */
+export type FileStatus = {
+    state: 'uploading';
+} | {
+    state: 'ready';
+} | {
+    state: 'refused';
+    reason: string;
+};
 /** The files the person staged in the composer, sent with the message; the app uploads and owns them (opaque `ref`s). */
 export interface FilesPort {
     /** Opens the app's picker and uploads what was chosen: the file(s) as opaque references, or `null` (or `[]`) when nothing was picked. */
@@ -74,6 +97,19 @@ export interface FilesPort {
     remove?(file: PickedAttachment): MaybePromise<void>;
     /** Most files that can be staged at once; default: no limit. */
     maxFiles?: number;
+    /**
+     * Per-file state, for an app that uploads after `pick` has returned: `pick` hands back the files at once, with their opaque `ref`s,
+     * and this tells what became of each (default, or `undefined`: ready). A port that throws counts as ready.
+     */
+    status?(ref: string): FileStatus | undefined;
+    /** Tells the kit that some `status` changed (it asks again); returns the way to stop listening. */
+    subscribe?(listener: () => void): () => void;
+    /**
+     * One send for the whole set: the text (possibly empty) and every ready file leave as ONE output, an `attachment` input for the
+     * first file (the text as its caption) carrying `group` with all the files; the app turns it into a single message. Default: one
+     * `attachment` output per file, the core's only way to receive files (docs/inbound.md §5).
+     */
+    grouped?: boolean;
 }
 /** A person (or anything the app can name in a message) offered after an `@` in the composer. */
 export interface MentionSuggestion {
@@ -116,15 +152,54 @@ export interface ComposerSuggestion {
     /** Instead of a line, the chip invokes this command (an `invoke` input). */
     command?: string;
     slots?: Record<string, string>;
+    /**
+     * Instead of anything the kit sends or fills, the chip runs this action of the app, which gets the field to clear or replace
+     * (a failure shows `ACTION_FAILED`). Wins over `command` and `mode`; nothing is emitted by the kit.
+     */
+    run?(field: ComposerHandle): MaybePromise<void>;
 }
 export interface SuggestionsContext {
     conversationId?: string;
     threadId?: string;
+    /** The text of the field, only for a port that asked for it (`byText`). */
+    text?: string;
 }
 /** The app's current offers; `subscribe` tells the kit when they change. */
 export interface SuggestionsPort {
     list(context: SuggestionsContext): MaybePromise<ComposerSuggestion[]>;
     subscribe?(listener: () => void): () => void;
+    /**
+     * Asks `list` again as the person types, with the text of the field in `context.text`, once typing paused for `debounceMs` (host
+     * clock; default 250). Default: `list` is asked at mount and when `subscribe` fires, never with the text.
+     */
+    byText?: boolean | {
+        debounceMs?: number;
+    };
+}
+/**
+ * What the app can do with the field of the composer, from a `ref` on `Composer` or from a suggestion's `run`. It reads and writes
+ * the field and takes the focus; it never sends (a send is the person's gesture, or a suggestion's own line).
+ */
+export interface ComposerHandle {
+    /** Puts the focus in the field. */
+    focus(): void;
+    /** Replaces the text of the field (the caret goes to its end) and takes the focus. */
+    setText(text: string): void;
+    /** Empties the field (staged files stay). */
+    clear(): void;
+    /** The text of the field right now. */
+    getText(): string;
+}
+/** The text of an edit the composer offers: see `ComposerProps.edit`. */
+export interface ComposerEdit {
+    /** The message edited, as the host's store knows it (the contract's `MessageTarget`). */
+    target: MessageTarget;
+    /** The message's own text, put in the field when the edit opens. */
+    text: string;
+    /** Escape or the Cancel button: the app leaves the edit (the `edit` prop goes away). Without it there is no Cancel button. */
+    onCancel?(): void;
+    /** The app took the edit (the `edit` output went through): leave the edit. */
+    onDone?(): void;
 }
 export interface ThemePort {
     /** Extra `--vcc-*` custom properties set on the kit root (a theme may rather override them in CSS). */
@@ -180,17 +255,32 @@ export interface NoticeItem {
     notice: Notice;
     plan: RenderPlan;
 }
+/**
+ * A row of the app in the thread (contract §10.1): drawn by `render`, which receives the rows of `items` already drawn by the kit
+ * (same layout, bubbles, separators), or `undefined` when the row has none. A line between two messages is a host row without
+ * `items`; « N exchanges » folded behind one toggle is a host row without `items` while folded, and with the run as `items` once open.
+ */
+export interface HostItem {
+    kind: 'host';
+    id: string;
+    render(children: ReactNode | undefined): ReactNode;
+    items?: ThreadItem[];
+}
 export interface TicketItem {
     kind: 'ticket';
     ticket: Ticket;
     plan: RenderPlan;
     answerable?: Answerable;
 }
-export type ThreadItem = MessageItem | NoticeItem | TicketItem;
+export type ThreadItem = MessageItem | NoticeItem | TicketItem | HostItem;
 export interface MessageActions {
     reply?: boolean;
     edit?: boolean;
     delete?: boolean;
+    /** Reply is the app's: this runs instead of the inline reply field (e.g. the app quotes the message in its `Composer`). */
+    onReply?(message: Message): void;
+    /** Edit is the app's: this runs instead of the inline edit field (e.g. the app opens its `Composer` in edit mode, `ComposerProps.edit`). */
+    onEdit?(message: Message): void;
     /** Reactions offered (the host's palette); empty or absent: none (the `quest` profile has none). */
     reactions?: string[];
 }

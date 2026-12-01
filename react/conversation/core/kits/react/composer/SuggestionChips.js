@@ -9,10 +9,19 @@ import { jsx as _jsx } from "react/jsx-runtime";
  */
 import { useEffect, useState } from 'react';
 import { useKit } from '../context.js';
-/** The app's current offers: asked at mount and whenever the port says they changed; a failing port shows none. */
-export function useSuggestions(context) {
+import { useDebounced } from '../hooks.js';
+const DEFAULT_DEBOUNCE_MS = 250;
+/**
+ * The app's current offers: asked at mount and whenever the port says they changed; a failing port shows none. A port with `byText`
+ * is also asked as the person types, with the text of the field in `context.text`, once typing paused (host clock).
+ */
+export function useSuggestions(base, text = '') {
     const port = useKit().ports.suggestions;
     const [list, setList] = useState([]);
+    const byText = port?.byText;
+    const debounceMs = typeof byText === 'object' ? (byText.debounceMs ?? DEFAULT_DEBOUNCE_MS) : DEFAULT_DEBOUNCE_MS;
+    const typed = useDebounced(text, debounceMs, Boolean(byText));
+    const context = byText ? { ...base, text: typed } : base;
     const contextKey = JSON.stringify(context);
     useEffect(() => {
         if (port === undefined) {

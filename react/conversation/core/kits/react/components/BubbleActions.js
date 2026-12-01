@@ -56,16 +56,20 @@ function ReactionButtons({ message, reactions, run }) {
     };
     return (_jsx(_Fragment, { children: reactions.map((reaction) => (_jsx(Button, { kind: "plain", "aria-pressed": reacted.has(reaction), "aria-label": t('conv.message.react', { reaction }), onClick: () => void react(reaction), children: reaction }, reaction))) }));
 }
-/** The gestures on one message: reply (`text { replyTo }`), edit, delete, reaction: each one input, rights decided by the host. */
-export function BubbleActions({ message, actions }) {
+const NO_ACTIONS = {};
+/**
+ * The gestures on one message: reply (`text { replyTo }`), edit, delete, reaction: each one input, rights decided by the host. An app
+ * that owns reply or edit (`onReply`, `onEdit`) is called instead of the inline field; its own menu closes the row.
+ */
+export function BubbleActions({ message, actions = NO_ACTIONS, menu }) {
     const { skin, t } = useKit();
     const { Button } = skin.primitives;
     const run = useRun();
     const [mode, setMode] = useState(null);
     const target = { messageId: message.id, author: message.author, at: message.at };
     const reactions = actions.reactions ?? [];
-    if (!actions.reply && !actions.edit && !actions.delete && reactions.length === 0)
+    if (!actions.reply && !actions.edit && !actions.delete && reactions.length === 0 && !menu)
         return null;
     const threaded = message.threadId === undefined ? {} : { threadId: message.threadId };
-    return (_jsxs("div", { className: "vcc-bubble__actions", children: [actions.reply ? _jsx(Button, { kind: "plain", onClick: () => setMode('reply'), children: t('conv.message.reply') }) : null, actions.edit ? _jsx(Button, { kind: "plain", onClick: () => setMode('edit'), children: t('conv.message.edit') }) : null, actions.delete ? _jsx(Button, { kind: "plain", onClick: () => void run({ type: 'delete', target }), children: t('conv.message.delete') }) : null, _jsx(ReactionButtons, { message: message, reactions: reactions, run: run }), mode === 'edit' ? _jsx(InlineEditor, { initial: ownText(message), onDone: () => setMode(null), submit: (text) => run({ type: 'edit', target, text }) }) : null, mode === 'reply' ? _jsx(InlineEditor, { initial: "", onDone: () => setMode(null), submit: (text) => run({ type: 'text', text, replyTo: message.id, ...threaded }) }) : null] }));
+    return (_jsxs("div", { className: "vcc-bubble__actions", children: [actions.reply ? _jsx(Button, { kind: "plain", onClick: () => (actions.onReply ? actions.onReply(message) : setMode('reply')), children: t('conv.message.reply') }) : null, actions.edit ? _jsx(Button, { kind: "plain", onClick: () => (actions.onEdit ? actions.onEdit(message) : setMode('edit')), children: t('conv.message.edit') }) : null, actions.delete ? _jsx(Button, { kind: "plain", onClick: () => void run({ type: 'delete', target }), children: t('conv.message.delete') }) : null, _jsx(ReactionButtons, { message: message, reactions: reactions, run: run }), menu, mode === 'edit' ? _jsx(InlineEditor, { initial: ownText(message), onDone: () => setMode(null), submit: (text) => run({ type: 'edit', target, text }) }) : null, mode === 'reply' ? _jsx(InlineEditor, { initial: "", onDone: () => setMode(null), submit: (text) => run({ type: 'text', text, replyTo: message.id, ...threaded }) }) : null] }));
 }

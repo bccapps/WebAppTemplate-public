@@ -10,6 +10,7 @@ import { useCallback, useState } from 'react';
 import { RECOGNISE_MAX, inputOfLine, parseSlash } from '../composerLogic.js';
 import { useKit } from '../context.js';
 import { useEmit } from '../hooks.js';
+import { useFileStatus } from './useFileStatus.js';
 /** `intentOfLine` for a line, at send time (the field's own hint may be a tick behind). */
 function useRecogniser(props) {
     const { core } = useKit().ports;
@@ -32,42 +33,70 @@ function useRecogniser(props) {
  */
 export function useSend(props, field, stopTyping) {
     const emit = useEmit();
+    const { files: filesPort } = useKit().ports;
     const recognise = useRecogniser(props);
     const [pending, setPending] = useState(0);
     const [error, setError] = useState(null);
     const { setText, setFiles } = field;
-    const sendFiles = async (line, files) => {
-        const caption = line.trim() === '' ? undefined : line;
-        setText('');
-        setFiles([]);
-        stopTyping();
-        setPending((n) => n + 1);
+    const files = useFileStatus(field.files);
+    const { edit, maxLength } = props;
+    const hasText = field.text.trim() !== '';
+    const over = maxLength !== undefined && field.text.length > maxLength;
+    const canSend = props.lock === undefined && !over && (edit ? hasText : !files.uploading && (hasText || files.ready.length > 0));
+    const emitFiles = async (list, caption) => {
+        if (filesPort?.grouped === true) {
+            const [first] = list;
+            if (first === undefined)
+                return { sent: 0, failure: null };
+            const { ref, mime, name, size } = first;
+            const result = await emit({ type: 'attachment', ref, mime, name, size, ...(caption === undefined ? {} : { caption }) }, { attachments: list });
+            return result.ok ? { sent: list.length, failure: null } : { sent: 0, failure: result.code };
+        }
         let sent = 0;
-        let failure = null;
-        for (const file of files) {
+        for (const file of list) {
             const { ref, mime, name, size } = file;
             const result = await emit({ type: 'attachment', ref, mime, name, size, ...(sent === 0 && caption !== undefined ? { caption } : {}) });
-            if (!result.ok) {
-                failure = result.code;
-                break;
-            }
+            if (!result.ok)
+                return { sent, failure: result.code };
             sent += 1;
         }
+        return { sent, failure: null };
+    };
+    const sendFiles = async (line, list) => {
+        const caption = line.trim() === '' ? undefined : line;
+        const going = new Set(list.map((file) => file.ref));
+        setText('');
+        setFiles((current) => current.filter((file) => !going.has(file.ref)));
+        stopTyping();
+        setPending((n) => n + 1);
+        const { sent, failure } = await emitFiles(list, caption);
         setPending((n) => n - 1);
         if (failure === null)
             return;
         setError(failure);
-        setFiles((current) => [...files.slice(sent), ...current]);
+        setFiles((current) => [...list.slice(sent), ...current]);
         if (sent === 0 && caption !== undefined)
             setText((current) => (current === '' ? line : current));
     };
+    const sendEdit = async (line, target) => {
+        setError(null);
+        setPending((n) => n + 1);
+        const result = await emit({ type: 'edit', target: target.target, text: line });
+        setPending((n) => n - 1);
+        if (!result.ok)
+            return setError(result.code);
+        stopTyping();
+        target.onDone?.();
+    };
     const submit = async () => {
-        const line = field.text;
-        if (props.lock !== undefined)
+        if (!canSend)
             return;
-        if (field.files.length > 0)
-            return sendFiles(line, field.files);
-        if (line.trim() === '')
+        const line = field.text;
+        if (edit)
+            return sendEdit(line, edit);
+        if (files.ready.length > 0)
+            return sendFiles(line, files.ready);
+        if (!hasText)
             return;
         const intent = parseSlash(line) === null ? await recognise(line) : undefined;
         const { replyTo, replyToCard, threadId } = props;
@@ -100,5 +129,5 @@ export function useSend(props, field, stopTyping) {
         if (!result.ok)
             setError(result.code);
     };
-    return { pending, error, setError, submit, offer };
+    return { files, canSend, pending, error, setError, submit, offer };
 }

@@ -1,5 +1,6 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, Ref } from 'react';
 import type { CommandSpec, IntentEntry, SlotEntry } from '../../../facade/esm/index.js';
+import type { ComposerEdit, ComposerHandle } from '../types.js';
 export interface ComposerShortcut {
     command: string;
     /** The host's label for the shortcut (a menu entry of the app). */
@@ -28,8 +29,22 @@ export interface ComposerProps {
     replyToCard?: string;
     threadId?: string;
     shortcuts?: ComposerShortcut[];
-    /** Emit `typing` while the person types (default true). */
+    /** Emit `typing` while the person types (default true; never while an edit is open). */
     typingEvents?: boolean;
+    /** What the app can do with the field (focus it, read it, replace it, clear it): `ref={…}` gets a `ComposerHandle`. */
+    ref?: Ref<ComposerHandle>;
+    /** The longest text the field takes (UTF-16 units, like the field itself); a counter shows near the limit and Send waits past it. Default: none. */
+    maxLength?: number;
+    /**
+     * Edit mode: the field shows this message's text (the field and the staged files it held come back when the edit closes, drafts are
+     * paused meanwhile), the button reads « Save », and the output is `edit { target, text }`, never a `text` or a command. No intent
+     * chips, offers, hints, typing signal, files or shortcuts while it is open.
+     */
+    edit?: ComposerEdit;
+    /** Escape in the field (when no mention list is open and no edit is: the edit's `onCancel` takes it then), e.g. to leave a quote. */
+    onEscape?: () => void;
+    /** ArrowUp in an empty field (not while an edit is open), e.g. to open the last own message in edit mode. */
+    onArrowUpEmpty?: () => void;
 }
 /**
  * The field of a conversation. Enter sends, Shift+Enter breaks the line; `/name args` goes out as `command`; a line the core
@@ -38,6 +53,8 @@ export interface ComposerProps {
  * field is not blocked between two quick lines (the burst is the core's); a locked field says why and sends nothing.
  *
  * Optional, through ports (the composer is complete without any): `mentions` (`@` suggestions, keyboard-driven), `drafts` (the field
- * kept per conversation, in memory by default), `files` (files staged and sent with the message), `suggestions` (the app's chips above the field).
+ * kept per conversation, in memory by default), `files` (files staged and sent with the message: per-file state, one grouped send),
+ * `suggestions` (the app's chips above the field, fed by the typed text). Optional, through props: `edit` (edit mode), `maxLength`,
+ * `onEscape`, `onArrowUpEmpty`, and a `ref` that focuses, reads and replaces the field.
  */
 export declare function Composer(props: ComposerProps): ReactElement;

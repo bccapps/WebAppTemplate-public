@@ -7,16 +7,14 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { ThreadContext, useKit } from '../context.js';
 import { useEmit, useNow } from '../hooks.js';
 import { sendFocus } from '../output.js';
-import { DaySeparator } from '../thread/DaySeparator.js';
-import { isFolded, isMessage, layoutRows } from '../thread/layout.js';
+import { flattenItems, isMessage, layoutRows } from '../thread/layout.js';
+import { ThreadRows } from '../thread/ThreadRows.js';
+import { useAtBottom } from '../thread/useAtBottom.js';
 import { useFollow } from '../thread/useFollow.js';
-import { MessageBubble } from './MessageBubble.js';
-import { NoticeView } from './NoticeView.js';
-import { QuestionCard } from './QuestionCard.js';
 const lastMessage = (items) => [...items].reverse().find(isMessage);
 /** Reports `read { messageId }` once, when the last message of someone else becomes visible. */
 function useReadReceipt(last, selfId) {
@@ -45,30 +43,26 @@ function useReadReceipt(last, selfId) {
  * message of someone else is seen, and a `focus` when the person enters the thread.
  */
 export function ConversationThread(props) {
-    const { conversation, items, status = 'ready', threadId, selfId, unreadFromMessageId, actions, onLoadOlder, onRetry, fold } = props;
+    const { conversation, items, status = 'ready', threadId, selfId, unreadFromMessageId, unreadLabel = false, actions, onLoadOlder, onRetry, fold, onAtBottomChange } = props;
     const days = props.daySeparators === true ? {} : props.daySeparators || false;
     const group = props.groupAuthors === true ? {} : props.groupAuthors || false;
     const followOptions = props.follow === true ? {} : props.follow || false;
     const { ports, skin, t } = useKit();
     const { Button } = skin.primitives;
     const sectionRef = useRef(null);
-    const follow = useFollow(followOptions, sectionRef, items, selfId);
+    const flat = useMemo(() => flattenItems(items), [items]);
+    const follow = useFollow(followOptions, sectionRef, flat, selfId);
+    useAtBottom(onAtBottomChange, sectionRef, followOptions, items);
     const now = useNow(days !== false, 60_000);
     const rows = useMemo(() => layoutRows(items, { days, group, unreadFromMessageId }), [items, days === false ? false : days.timeZone, group === false ? false : group.windowMs, unreadFromMessageId]);
-    const last = lastMessage(items);
+    const last = lastMessage(flat);
     const readRef = useReadReceipt(last, selfId);
+    const env = { days, now, last, readRef, unreadFromMessageId, unreadLabel, fold, actions, onRetry };
     const context = useMemo(() => ({ conversationId: conversation.id, participants: conversation.participants, ...(selfId === undefined ? {} : { selfId }) }), [conversation.id, conversation.participants, selfId]);
     const onFocus = (event) => {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
             return;
         void sendFocus(ports, threadId);
     };
-    return (_jsx(ThreadContext.Provider, { value: context, children: _jsxs("section", { ref: sectionRef, className: "vcc-thread", role: "log", "aria-label": t('conv.thread.label'), "data-vcc-status": status, "data-vcc-follow": followOptions !== false && followOptions.container === undefined ? '' : undefined, onFocus: onFocus, children: [status === 'loading' ? _jsx("p", { role: "status", children: t('conv.thread.loading') }) : null, status !== 'loading' && items.length === 0 ? _jsx("p", { className: "vcc-empty", children: t('conv.thread.empty') }) : null, onLoadOlder && status === 'ready' ? _jsx(Button, { kind: "plain", onClick: onLoadOlder, children: t('conv.thread.loadOlder') }) : null, status === 'loadingOlder' ? _jsx("p", { role: "status", children: t('conv.thread.loading') }) : null, rows.map(({ key, item, day, grouped }) => {
-                    if (item.kind === 'notice')
-                        return _jsx(NoticeView, { notice: item.notice, plan: item.plan }, key);
-                    if (item.kind === 'ticket')
-                        return _jsx(QuestionCard, { ticket: item.ticket, plan: item.plan, ...(item.answerable ? { answerable: item.answerable } : {}) }, key);
-                    const retry = onRetry ? () => onRetry(item.message.id) : undefined;
-                    return (_jsxs(Fragment, { children: [day === null ? null : _jsx(DaySeparator, { day: day, at: item.message.at, now: now, timeZone: days === false ? undefined : days.timeZone }), _jsxs("div", { ref: item === last ? readRef : undefined, children: [item.message.id === unreadFromMessageId ? _jsx("hr", { className: "vcc-unread", "aria-label": t('conv.thread.unread') }) : null, _jsx(MessageBubble, { item: item, grouped: grouped, fold: fold !== undefined && isFolded(item, fold), ...(actions ? { actions } : {}), ...(retry ? { onRetry: retry } : {}) })] })] }, key));
-                }), followOptions === false ? null : (_jsx("div", { className: "vcc-newmsgs", role: "status", children: follow.unseen > 0 ? _jsx(Button, { kind: "chip", onClick: follow.jump, children: t('conv.thread.newMessages', { count: follow.unseen }) }) : null }))] }) }));
+    return (_jsx(ThreadContext.Provider, { value: context, children: _jsxs("section", { ref: sectionRef, className: "vcc-thread", role: "log", "aria-label": t('conv.thread.label'), "data-vcc-status": status, "data-vcc-follow": followOptions !== false && followOptions.container === undefined ? '' : undefined, onFocus: onFocus, children: [status === 'loading' ? _jsx("p", { role: "status", children: t('conv.thread.loading') }) : null, status !== 'loading' && items.length === 0 ? _jsx("p", { className: "vcc-empty", children: t('conv.thread.empty') }) : null, onLoadOlder && status === 'ready' ? _jsx(Button, { kind: "plain", onClick: onLoadOlder, children: t('conv.thread.loadOlder') }) : null, status === 'loadingOlder' ? _jsx("p", { role: "status", children: t('conv.thread.loading') }) : null, _jsx(ThreadRows, { rows: rows, env: env }), followOptions === false ? null : (_jsx("div", { className: "vcc-newmsgs", role: "status", children: follow.unseen > 0 ? _jsx(Button, { kind: "chip", onClick: follow.jump, children: t('conv.thread.newMessages', { count: follow.unseen }) }) : null }))] }) }));
 }

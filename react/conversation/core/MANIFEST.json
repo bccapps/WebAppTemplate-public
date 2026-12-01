@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+5ddebed",
+  "stamp": "0.1.0+bcd30e4",
   "coreApi": 1,
   "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "e92fee52ee2d825663f194de0b2cae6d72b68fd93ed6bb6e52e230fe3690f9cf",
+      "sha256": "656c9a2d2ff9c6c519c7bde4702904a4717e8d7aa2ebd171ae33edbe14d06c23",
       "path": "VERSION"
     },
     {
@@ -2268,11 +2268,11 @@
       "path": "facade/esm/util.js"
     },
     {
-      "sha256": "7e73085f3d848e61967c6d32d88a1b73155afdc816e972f23ab5b8c4ff40c158",
+      "sha256": "fa4acec2b33a4493edb484c14cb177ff2ef9a254cacefcf6b50d55bcbbddfaf8",
       "path": "kits/messages/conversation.en.json"
     },
     {
-      "sha256": "2e908f082a1acc82e986064e438d7643ce174eb320711a53b7b286ee038f4f74",
+      "sha256": "2b18e366e8256a4eb40e7d750cbcdb61e3f589241bfadaabb0a748829587fa6e",
       "path": "kits/messages/conversation.fr.json"
     },
     {
@@ -2592,11 +2592,11 @@
       "path": "kits/react/components/ActivityIndicator.js"
     },
     {
-      "sha256": "de786b832da58fd44b902fab959dc77f0e0f711d23b43e8cd6f0ac3b52343202",
+      "sha256": "0b9273489ea40aa7ffa96e415087d028e850fb5fc69048f2ec6a5f5c6c6a5a5a",
       "path": "kits/react/components/BubbleActions.d.ts"
     },
     {
-      "sha256": "db018e24d1a78ab8a437dc682249d7b92c25dbeaf81b70ebed6d77476e4a6fed",
+      "sha256": "87a9b6b63a080966ae04a0f44660825ed4a231b76517397ffee853640064f561",
       "path": "kits/react/components/BubbleActions.js"
     },
     {
@@ -2608,19 +2608,19 @@
       "path": "kits/react/components/ChoiceChips.js"
     },
     {
-      "sha256": "9138f1df271e8d41406c80f2098cc2e5ed259f16166e487abd5641004d852bd6",
+      "sha256": "dc46726e7d486d58b7f0b633e57a9819d0ed36ba3094e72b3eb32fd30d0b1fbe",
       "path": "kits/react/components/Composer.d.ts"
     },
     {
-      "sha256": "9df6b72456c2a7829bf45782a480fc62daf800a4bf74e8391bf91b76ffa15717",
+      "sha256": "effb02efb31b9685bb9abc277543e4ce528290d446c73e9dae94367944a8a65c",
       "path": "kits/react/components/Composer.js"
     },
     {
-      "sha256": "4f36068157de06d68f0e2e355ba7dc0500035d1f0f75fd08536d3f777cb060c3",
+      "sha256": "69a813596f13547827de27cc05abd8882f0dd1f86be45eadf453c6fe46f4e61c",
       "path": "kits/react/components/ConversationThread.d.ts"
     },
     {
-      "sha256": "73e6cf48a306552eb982dea56a43849df9244bf4c977dc4014c7c3f5bc0b786a",
+      "sha256": "533078f83d8c14412937fe895ab41b888777b4756e43953daeb85a1255df6792",
       "path": "kits/react/components/ConversationThread.js"
     },
     {
@@ -2644,7 +2644,7 @@
       "path": "kits/react/components/MessageBubble.d.ts"
     },
     {
-      "sha256": "99a626ed08a9f05f945c4f8d300c0ba29107d0053d28fe9ebe24474a09f437fe",
+      "sha256": "fc171f74775eaccf1a53b0bfe10d6eb17522504b3edee4533c4d027d0f2e35c3",
       "path": "kits/react/components/MessageBubble.js"
     },
     {
@@ -2680,28 +2680,36 @@
       "path": "kits/react/composer/MentionList.js"
     },
     {
-      "sha256": "bb74fb2a4ae6368ce83a528c1dc190dd52c361ae167138a02d109c69f8f65642",
+      "sha256": "427adf5303f4fd0aeef4aa33dcecebf60c0f45b7550b04e35f92752966d64d88",
       "path": "kits/react/composer/StagedFiles.d.ts"
     },
     {
-      "sha256": "2c9566a8774bde2471902b16be69c8477e31c5525bf44abd7ba1673ed25c2110",
+      "sha256": "faca9f02bf280c886d2134fcb64410468c6fa25eabe918fc5df98aa5227b7a94",
       "path": "kits/react/composer/StagedFiles.js"
     },
     {
-      "sha256": "be7a60c61bb8db03f6f886fb03b45c5d621f6ab44e19c087a5ddae7e9388aed2",
+      "sha256": "b0271fd9591924d6af919af731413d8d7e2f4030faaacf844630f7449c7fd585",
       "path": "kits/react/composer/SuggestionChips.d.ts"
     },
     {
-      "sha256": "c37ac4c027bee0de4ba1b49b59365040f4741ad2a72031dec0002a45cd924bbf",
+      "sha256": "4237c4a68a52e92e52212e18ff481223b0bfa62df1d66bf1cd118397e753291e",
       "path": "kits/react/composer/SuggestionChips.js"
     },
     {
-      "sha256": "75d50ebeb55ad16284ad3b4bed2a8c492280fa2274d756c65b8def94fd7f0833",
+      "sha256": "9f7a6d7231c16dbe3a6b5a07204c18615fbd3f281af7362803c5c850183a0aff",
       "path": "kits/react/composer/useComposerField.d.ts"
     },
     {
-      "sha256": "d103c49db35bfd50c868d13405574a76ca1159a83b6164d030cc3d9316415b9f",
+      "sha256": "ddf47f06292c0303b6188ef968e84ec58d6f17a90890528827c1be3838312ef1",
       "path": "kits/react/composer/useComposerField.js"
+    },
+    {
+      "sha256": "c25d2730fe3024426f1649d653a0674e05be932fda300070b4fd2be32ad30ed1",
+      "path": "kits/react/composer/useFileStatus.d.ts"
+    },
+    {
+      "sha256": "b7110f0ce770bd61115b88adaae12a54008aaf586bdf3dc3d1dff56d63c08d5a",
+      "path": "kits/react/composer/useFileStatus.js"
     },
     {
       "sha256": "f0ccce9feafcff857f7c36066cd690183906f186b95e7debea97f4322249d204",
@@ -2712,11 +2720,11 @@
       "path": "kits/react/composer/useMentions.js"
     },
     {
-      "sha256": "c435d63ce916916558e00d54ff45aa354748d261e5618350bef928a6c4c35a0e",
+      "sha256": "4b69cebe4c9132a73f47527f1b220720343e9d7b0f1927f8995e57f2770c5286",
       "path": "kits/react/composer/useSend.d.ts"
     },
     {
-      "sha256": "b2bec9c7d892718c437ce55665b19d03a3613a9d1e2629d570ef1a183c66cdcf",
+      "sha256": "9e66eab2015d017ca71a30cae79a4886169f8f45a0a9acb66ed19554aefda1c9",
       "path": "kits/react/composer/useSend.js"
     },
     {
@@ -2728,7 +2736,7 @@
       "path": "kits/react/composerLogic.js"
     },
     {
-      "sha256": "f77ce23a2192394ba166a7952a7574eb105856dbf53a25065c64d10563b09c34",
+      "sha256": "0b28c4c36d225e87e1cb71451d5c8573b6763bbcd4b944377bf6c560ddd0f833",
       "path": "kits/react/context.d.ts"
     },
     {
@@ -2760,11 +2768,11 @@
       "path": "kits/react/drafts.js"
     },
     {
-      "sha256": "572f0d811a5617f968a593921d7ab4b012e7e3aad1d19ec69b283fcea4123af9",
+      "sha256": "97836522bad0ab1eb212cff8250d449021eaa23eadd00bae8522d5b9abbc0393",
       "path": "kits/react/hooks.d.ts"
     },
     {
-      "sha256": "7f4466e8d6c054383ef2690efd7cb276b9918a3470c2933a476187fe66d7d4a0",
+      "sha256": "79a9257bf7bef255d83fead8251ccc030d6b5ad78a4665d54da1b7ebd59a829b",
       "path": "kits/react/hooks.js"
     },
     {
@@ -2776,11 +2784,11 @@
       "path": "kits/react/i18n.js"
     },
     {
-      "sha256": "1224973dc7d81411785c2969aff5033fc4689007d7f65860bbcdf46a7338c328",
+      "sha256": "a2b5425c9d259b318ffdab0f853d6a7323dc9c40b026a98a5a2d6cf91b6311c2",
       "path": "kits/react/index.d.ts"
     },
     {
-      "sha256": "317f2b3ebaa870a2040098736133d4c4727d9639825735811a34769d769a5a78",
+      "sha256": "5ecd1b851df7d9da4d2fbf98bc723d01aeaea72a6473a5c2ac9621d4161fe1ad",
       "path": "kits/react/index.js"
     },
     {
@@ -2808,11 +2816,11 @@
       "path": "kits/react/md/inline.js"
     },
     {
-      "sha256": "dc216f2f2d11efb3d88298bd812ceca3ce581fa7c049fc2d441057267e484eaa",
+      "sha256": "acebb39cb9e8b14fceaa78eaebe447bdbe19fdede61835c0e10a1f04c456c5be",
       "path": "kits/react/output.d.ts"
     },
     {
-      "sha256": "4c7410a401a4948fca2186e55987890b9a2daf383922573b342c50bd531c9bf6",
+      "sha256": "611a7b1b54cd1da4883aaf21bdb10d5b6a6b0acc0aa40aa85f1342b14299722c",
       "path": "kits/react/output.js"
     },
     {
@@ -2892,11 +2900,11 @@
       "path": "kits/react/skins.js"
     },
     {
-      "sha256": "5d735f36515e6def3a6cab7f4a0828401acd7c2b1c570c80edfe8c7ee44c58a6",
+      "sha256": "4506f8e615c14223356683e32e50f48b3e3865c1e4444d8b78c8f3ba1f39fbc0",
       "path": "kits/react/styles/tokens.css"
     },
     {
-      "sha256": "2ebc54f2e9bebfe37dab29f0007e4686b20321adade6cc05f843752a81440889",
+      "sha256": "1d415867e8ba411743ce5414852fd235cd2b74f1ddeddda72acd11cd3f2faef8",
       "path": "kits/react/styles/vcc.css"
     },
     {
@@ -2924,12 +2932,28 @@
       "path": "kits/react/thread/DaySeparator.js"
     },
     {
-      "sha256": "ea92fa01b0819ac0ca40af6f68438e0cd9734fe020fe52bb5585bac12b6b2f9c",
+      "sha256": "f0740d66294b31e1b15d9a433723c29c8b741a04e861b883c1b94ee5b75c871a",
+      "path": "kits/react/thread/ThreadRows.d.ts"
+    },
+    {
+      "sha256": "fb25618d8b14f8ffef43affdf97365cbf230229337929b4f4af0058342b3793a",
+      "path": "kits/react/thread/ThreadRows.js"
+    },
+    {
+      "sha256": "b23b3e52f7948f85f30722e7ef6eddf806f4bb5d1c64c746dbecaf49295618f6",
       "path": "kits/react/thread/layout.d.ts"
     },
     {
-      "sha256": "d0b7cbeaa48b65aceff34ec5d5bd102f2cf5d1348d940e6fe2763db6490e889a",
+      "sha256": "7c069dddbe989c8e084a94fd8337c8a33420372e241c336cb5906f635f20cc6f",
       "path": "kits/react/thread/layout.js"
+    },
+    {
+      "sha256": "0dcb90b197355b3393abf2129207c3015a140777dfe285dae49dc65f3ebfd363",
+      "path": "kits/react/thread/useAtBottom.d.ts"
+    },
+    {
+      "sha256": "bbe9b325bf274898d5c2a5f588b0cc52b298ee78000ebc4ccc4def8ca502cb25",
+      "path": "kits/react/thread/useAtBottom.js"
     },
     {
       "sha256": "a3cc7271665e344a3bf94f2572ae120a214197541f785b76d0de557b1eee8edc",
@@ -2956,7 +2980,7 @@
       "path": "kits/react/tone.js"
     },
     {
-      "sha256": "7116300bf629125dbe94e61eadd8ee4cc161de72ac28c2a332a1e5c5804dc074",
+      "sha256": "b562baa9d3f4ab1f58ce85ea84d31190ef3dc065f411052036cec787e0095718",
       "path": "kits/react/types.d.ts"
     },
     {

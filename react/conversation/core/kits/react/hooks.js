@@ -13,7 +13,7 @@ import { sendInput } from './output.js';
 export function useEmit() {
     const { ports } = useKit();
     const { conversationId } = useThread();
-    return useCallback((input) => sendInput(ports, input, conversationId), [ports, conversationId]);
+    return useCallback((input, group) => sendInput(ports, input, conversationId, group), [ports, conversationId]);
 }
 /** The app's `openLink` for a link of a plan (a gesture opens it), or `undefined` when the app gave none. */
 export function useOpenLink() {
@@ -69,4 +69,29 @@ export function useCore(request, fn) {
             return null;
         return state.value;
     }, [state, key, fn]);
+}
+/**
+ * `value` once it has stayed the same for `ms` on the host's clock (never a system timer: the kit sets none). While `enabled` is off
+ * the value passes through at once and nothing is subscribed.
+ */
+export function useDebounced(value, ms, enabled) {
+    const { clock } = useKit().ports;
+    const [settled, setSettled] = useState(value);
+    useEffect(() => {
+        if (!enabled || Object.is(value, settled))
+            return undefined;
+        const since = clock.now();
+        let done = false;
+        const stop = clock.subscribe(() => {
+            if (done || clock.now() - since < ms)
+                return;
+            done = true;
+            setSettled(value);
+        }, Math.max(10, Math.floor(ms / 5)));
+        return () => {
+            done = true;
+            stop();
+        };
+    }, [clock, value, ms, enabled, settled]);
+    return enabled ? settled : value;
 }
