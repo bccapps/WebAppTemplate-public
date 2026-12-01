@@ -28,9 +28,10 @@ export function channelOf(channels: readonly ConversationChannelDto[] | null | u
 }
 
 /**
- * Lots C9.1 to C9.4: the text the person sends from the account to link — Slack: `link <code>` in a direct message to the app; Discord: the module's
+ * Lots C9.1 to C9.5: the text the person sends from the account to link — Slack: `link <code>` in a direct message to the app; Discord: the module's
  * slash command `/vx link code:<code>` typed in a direct message with the bot (HTTP interactions: a plain message never reaches the hub); Matrix:
- * `!start <code>` in a direct room with the bot (the Matrix connector's command convention: Element keeps `/…` for itself); e-mail: the code alone (first line).
+ * `!start <code>` in a direct room with the bot (the Matrix connector's command convention: Element keeps `/…` for itself); e-mail: the code alone (first line);
+ * WhatsApp: `link <code>` as a plain message to the business number (the person's first message also opens her 24-hour window).
  */
 export function linkMessageOf(channel: string, code: string): string {
   if (channel === 'email') return code;
@@ -39,9 +40,9 @@ export function linkMessageOf(channel: string, code: string): string {
 }
 
 /** The channels whose linking panel has words of its own; any other webhook channel uses Slack's. */
-const WORDED_CHANNELS: readonly string[] = ['slack', 'email', 'discord', 'matrix'];
+const WORDED_CHANNELS: readonly string[] = ['slack', 'email', 'discord', 'matrix', 'whatsapp'];
 
-/** The label key of a channel linked by code (`conversation.channels.<channel>.<key>`): Slack, e-mail, Discord and Matrix have their words, any other channel Slack's. */
+/** The label key of a channel linked by code (`conversation.channels.<channel>.<key>`): Slack, e-mail, Discord, Matrix and WhatsApp have their words, any other channel Slack's. */
 export function channelLabelKey(channel: string, key: string): string {
   return `conversation.channels.${WORDED_CHANNELS.includes(channel) ? channel : 'slack'}.${key}`;
 }

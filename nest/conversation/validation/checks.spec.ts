@@ -38,7 +38,7 @@ function sources(dir: string): string[] {
  * `traceChannel` (`inbound/inboundConstants.ts`) builds `conversation.channel.<channel>.<kind>` at run time: the names its call sites can write (`refused`
  * for any path, `inbound` for the two channels, `delivered` for Slack, the only channel `ConversationChannelDeliveries` sends on).
  */
-const CHANNEL_TRACES = ['discord.delivered', 'discord.inbound', 'discord.refused', 'email.inbound', 'email.refused', 'matrix.delivered', 'matrix.inbound', 'matrix.refused', 'slack.delivered', 'slack.inbound', 'slack.refused', 'unknown.refused'].map((name) => `conversation.channel.${name}`);
+const CHANNEL_TRACES = ['discord.delivered', 'discord.inbound', 'discord.refused', 'email.inbound', 'email.refused', 'matrix.delivered', 'matrix.inbound', 'matrix.refused', 'slack.delivered', 'slack.inbound', 'slack.refused', 'unknown.refused', 'whatsapp.delivered', 'whatsapp.inbound', 'whatsapp.refused'].map((name) => `conversation.channel.${name}`);
 
 /** Trace names written in the module's code: `trace('<name>'`, the names the mappers return (`check: '<name>'`) and those of `traceChannel(`. */
 function emitted(): Set<string> {

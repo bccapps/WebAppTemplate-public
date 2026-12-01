@@ -129,7 +129,7 @@ export class ConversationDeliveryHost implements DeliveryHost {
     this.pending.delete(request);
     const sent = record.result.status === 'sent';
     if (call.reservation !== null) await this.settleReservation(request, call.reservation, record, sent);
-    else if (sent && request.edit && call.deliveredId !== null) await this.updateRefs(call.deliveredId, record.sent);
+    else if (sent && request.edit && call.deliveredId !== null) await this.updateRefs(call.deliveredId, this.storedRefs(request.channel, record.sent));
     if (sent) await this.storeHandles(request, call, record);
     if (sent) await this.storeReplyRefs(request, call, record);
   }
@@ -170,10 +170,15 @@ export class ConversationDeliveryHost implements DeliveryHost {
       this.trace(request, 'info', 'NOT_SENT', record.result.status);
       return;
     }
-    const done = await this.deliveries.update({ id: held.id, owner: held.owner, state: 'reserved' }, { state: 'delivered', sentRefs: JSON.stringify(record.sent), updatedAt: Date.now() });
+    const done = await this.deliveries.update({ id: held.id, owner: held.owner, state: 'reserved' }, { state: 'delivered', sentRefs: JSON.stringify(this.storedRefs(request.channel, record.sent)), updatedAt: Date.now() });
     if (done.affected === 1) this.trace(request, 'ok', undefined, 'sent');
     // The reservation was taken over (the lease ran out during a slow send): the message went out, and so may have a second one.
     else this.trace(request, 'violation', 'DUPLICATE_SENT', 'sent');
+  }
+
+  /** The ids a delivery row keeps: the connector's own, or none when the channel's rule says they are personal data (`PressBindingRule.keepsSentIds`). */
+  private storedRefs(channel: string, sent: readonly string[]): readonly string[] {
+    return this.bindings.ruleOf(channel)?.keepsSentIds === false ? [] : sent;
   }
 
   private async updateRefs(id: string, refs: readonly string[]): Promise<void> {

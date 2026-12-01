@@ -35,6 +35,7 @@ import { INBOUND_ROUTES, MATRIX_PRESS_RULE, isInboundChannel, isInstanceOf, link
 import { InboundInstances, matrixServersOf } from './InboundInstances';
 import { resolveInboundOptions, type InboundInstanceSpec, type MatrixInstanceSpec } from './inboundOptions';
 import { InboundLinkCodeHandler, InboundUpdateRouter } from './InboundUpdateRouter';
+import type { WhatsAppWindows } from './whatsappWindows';
 import { MATRIX_NOTICE_KEYS, matrixLangOf, matrixNoticesOf } from './matrixNotices';
 
 const INSTANCE = MATRIX_BOT.slice(1);
@@ -68,7 +69,7 @@ function build(specs: InboundInstanceSpec[], values: Record<string, { owner: num
   const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
   const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
   const list = { current: specs };
-  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}), http, http, log, { list: async () => list.current }, locales);
+  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}), http, http, http, log, { list: async () => list.current }, {} as unknown as WhatsAppWindows, locales);
   return { instances, asked, registered, traces, list };
 }
 

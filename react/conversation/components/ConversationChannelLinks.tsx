@@ -17,7 +17,7 @@ import { ConversationChannelLinksView, type IssuedChannelCode } from './Conversa
 const CODE_REFRESH_MS = 3_000;
 
 export interface ConversationChannelLinksProps {
-  /** The channel linked by code (`slack`, `email`, `discord`). */
+  /** The channel linked by code (`slack`, `email`, `discord`, `matrix`, `whatsapp`). */
   channel: string;
   surface?: string;
   linkDisabled?: boolean;

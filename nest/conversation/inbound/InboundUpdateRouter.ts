@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { resolvePress, type Connector, type IngestedUpdate, type PressResult } from '../core/connectors/core/cjs';
 import { mailboxOf } from '../core/connectors/email/cjs';
 import { ConversationCardResolver } from '../host/ConversationCardResolver';
@@ -19,8 +19,10 @@ import { ConversationMessageRefs, LAST_SENT_WINDOW_MS, type MessageRefHit } from
 import { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
-import { linkCodeOf, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
+import { WhatsAppWindows } from './whatsappWindows';
+import { linkCodeOf, REDELIVERY_DEDUPED_CHANNELS, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
+import { SeenUpdates } from './seenUpdates';
 
 export type InboundPress = Extract<IngestedUpdate, { type: 'press' }>;
 export type InboundMessage = Extract<IngestedUpdate, { type: 'inbound' }>;
@@ -82,6 +84,18 @@ function attemptTextOf(update: InboundMessage): string | null {
 }
 
 /**
+ * The label a new link keeps (for its owner's linking screen): an e-mail link its address (« which mailbox »); a WhatsApp link NONE (lot C9.5: the only
+ * facts are a phone number — the address, never shown — and a profile name the person chose, which is neither needed nor kept); any other channel the sender's
+ * label when the channel gives one, never one past the column (a Matrix account id may be 255 characters, the label holds 64: such a link has no label rather
+ * than a cut one). Pure.
+ */
+export function labelOf(channel: InboundChannel, address: string, senderLabel: string | undefined): { label?: string } {
+  if (channel === 'whatsapp') return {};
+  if (channel === 'email') return { label: address };
+  return senderLabel === undefined || senderLabel.length > LINK_ADDRESS_MAX ? {} : { label: senderLabel };
+}
+
+/**
  * The module's handler, always first: an inbound message (or command) that IS a link code (`linkCodeOf`: the code alone, or `link <code>`) is consumed by
  * the link service whatever the outcome — the app's handlers never see a code, no trace names it. The answer to the person is the app's
  * (`ConversationLinkListeners`). The sender's keyed reference is the connector's (`sender.ref`), the address the one the channel says to answer.
@@ -110,9 +124,7 @@ export class InboundLinkCodeHandler implements InboundUpdateHandler {
       code,
       senderRef: update.inbound.sender.ref,
       address,
-      // An e-mail link shows its address to its owner (« which mailbox »); a Slack one its label when the channel gives one (never one past the column: a Matrix
-      // account id may be 255 characters, the label holds 64 — such a link has no label rather than a cut one).
-      ...(context.channel === 'email' ? { label: address } : update.senderLabel === undefined || update.senderLabel.length > LINK_ADDRESS_MAX ? {} : { label: update.senderLabel }),
+      ...labelOf(context.channel, address, update.senderLabel),
       ...(update.lang === undefined ? {} : { lang: update.lang }),
     });
     return true;
@@ -127,6 +139,7 @@ export class InboundLinkCodeHandler implements InboundUpdateHandler {
 @Injectable()
 export class InboundUpdateRouter {
   private readonly handlers: InboundUpdateHandler[] = [];
+  private readonly seen = new SeenUpdates();
 
   constructor(
     linkCodes: InboundLinkCodeHandler,
@@ -139,6 +152,8 @@ export class InboundUpdateRouter {
     @Inject(CONVERSATION_DIRECTORY) private readonly directory: ConversationDirectory,
     @Inject(CONVERSATION_INBOUND_OPTIONS) private readonly options: InboundRuntimeOptions,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
+    /** WhatsApp (lot C9.5): where the 24-hour window of each person is noted as her messages arrive. Absent: nothing is noted (the connector then never knows a window). */
+    @Optional() private readonly windows?: WhatsAppWindows,
   ) {
     this.handlers.push(linkCodes);
   }
@@ -172,8 +187,35 @@ export class InboundUpdateRouter {
     };
   }
 
-  /** Runs the chain on one update. A handler that throws (or overruns) ends it as `failed` (traced by code, never by message). */
+  /**
+   * Runs the chain on one update. A redelivered update of a channel that leaves its dedupe to the host (`REDELIVERY_DEDUPED_CHANNELS`: WhatsApp) is
+   * acknowledged as `handled` (traced `DUPLICATE_UPDATE`) before anything else runs. WhatsApp then notes the sender's 24-hour window (in memory, before any
+   * handler: an answer to this very message is within it; on her link BEFORE the chain too, so a long handler never delays it, and again after it for a link
+   * the chain just made), whatever the verdict. A handler that throws (or overruns) ends the chain as `failed` (traced by code, never by message; the update
+   * is then forgotten, so its redelivery runs again).
+   */
   async dispatch(update: IngestedUpdate, context: InboundUpdateContext): Promise<InboundVerdict> {
+    const ref = this.redeliveryRefOf(update, context);
+    if (ref !== undefined && this.seen.markOrSeen(context.instance, ref, context.now)) {
+      traceChannel(this.log, context.channel, 'inbound', 'info', { code: 'DUPLICATE_UPDATE', instance: context.instance });
+      return 'handled';
+    }
+    this.noteWindow(update, context);
+    const known = await this.touchLink(update, context);
+    const verdict = await this.runHandlers(update, context);
+    if (verdict === 'failed' && ref !== undefined) this.seen.forget(context.instance, ref);
+    if (!known && verdict === 'handled') await this.touchLink(update, context);
+    return verdict;
+  }
+
+  /** The stable reference a redelivery of this update carries, for a channel that leaves its dedupe to the host; else undefined. */
+  private redeliveryRefOf(update: IngestedUpdate, context: InboundUpdateContext): string | undefined {
+    if (!REDELIVERY_DEDUPED_CHANNELS.has(context.channel)) return undefined;
+    if (update.type === 'inbound') return update.inbound.updateRef;
+    return update.type === 'press' ? update.envelope.updateRef : undefined;
+  }
+
+  private async runHandlers(update: IngestedUpdate, context: InboundUpdateContext): Promise<InboundVerdict> {
     for (const handler of [...this.handlers]) {
       try {
         if (await this.within(Promise.resolve(handler.handle(update, context)))) return 'handled';
@@ -184,6 +226,26 @@ export class InboundUpdateRouter {
     }
     traceChannel(this.log, context.channel, 'inbound', 'info', { code: 'UNHANDLED', instance: context.instance, kind: update.type });
     return 'unhandled';
+  }
+
+  /** WhatsApp, an inbound message: the sender's window opens at the host's receive time (the connector's `t`; a replay can only renew a window she opened). */
+  private noteWindow(update: IngestedUpdate, context: InboundUpdateContext): void {
+    if (context.channel !== 'whatsapp' || update.type !== 'inbound' || update.reply?.address === undefined) return;
+    this.windows?.note(context.instance, update.reply.address, context.now);
+  }
+
+  /**
+   * WhatsApp: records the same time on the sender's link (shared across processes: a delivery in another one reads it). True when a link of the sender
+   * existed (and was brought up to date). A failure is traced, never thrown.
+   */
+  private async touchLink(update: IngestedUpdate, context: InboundUpdateContext): Promise<boolean> {
+    if (context.channel !== 'whatsapp' || update.type !== 'inbound') return false;
+    try {
+      return await this.links.touchInbound(context.channel, context.instance, update.inbound.sender.ref, context.now);
+    } catch {
+      traceChannel(this.log, context.channel, 'inbound', 'info', { code: 'WINDOW_NOT_RECORDED', instance: context.instance });
+      return false;
+    }
   }
 
   private within<T>(work: Promise<T>): Promise<T> {

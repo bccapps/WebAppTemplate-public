@@ -2,7 +2,7 @@
 
 CREATE TABLE "conv_card_handle" ("id" varchar(36) PRIMARY KEY NOT NULL, "handle" varchar(16) NOT NULL, "conversation_id" varchar(256) NOT NULL, "kind" varchar(12) NOT NULL, "card_ref" varchar(256) NOT NULL, "part_index" integer, "channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL DEFAULT (''), "user_id" integer, "account_ref" varchar(64) NOT NULL, "chat_ref" varchar(64) NOT NULL, "message_refs" text NOT NULL, "expires_at" bigint NOT NULL, "created_at" bigint NOT NULL);
 
-CREATE TABLE "conv_channel_link" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL, "user_id" integer NOT NULL, "sender_ref" varchar(64) NOT NULL, "address" varchar(64) NOT NULL, "label" varchar(64), "source" varchar(12) NOT NULL, "created_at" bigint NOT NULL);
+CREATE TABLE "conv_channel_link" ("id" varchar(36) PRIMARY KEY NOT NULL, "channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL, "user_id" integer NOT NULL, "sender_ref" varchar(64) NOT NULL, "address" varchar(64) NOT NULL, "label" varchar(64), "source" varchar(12) NOT NULL, "created_at" bigint NOT NULL, "last_inbound_at" bigint);
 
 CREATE TABLE "conv_connector_state" ("channel" varchar(32) NOT NULL, "instance" varchar(64) NOT NULL, "poll_offset" bigint, "poll_token" varchar(512), "lease_owner" varchar(36), "lease_until" bigint NOT NULL DEFAULT (0), "failures" integer NOT NULL DEFAULT (0), "last_code" varchar(48), "last_polled_at" bigint, "last_update_at" bigint, "updated_at" bigint NOT NULL, PRIMARY KEY ("channel", "instance"));
 

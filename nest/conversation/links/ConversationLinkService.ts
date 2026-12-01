@@ -14,6 +14,7 @@ import { In, IsNull, LessThan, MoreThan, Not, type Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import type { LinkOutcome, LinkPolicy, PendingLink } from '../core/types';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
+import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { ConvLinkCodeEntity } from '../entities/ConvLinkCodeEntity';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
@@ -190,9 +191,21 @@ export class ConversationLinkService {
   }
 
   /**
+   * Lot C9.5 (WhatsApp): records that the linked sender wrote at `at` (host ms) — her 24-hour window opens or is renewed. Two conditional statements on the
+   * sender's keyed reference (no read: nothing matches for a stranger), the stored time only ever moves forward.
+   * Returns whether a link of the sender took the time (false: no such link, or one already at or past `at`). Never throws for a missing link.
+   */
+  async touchInbound(channel: string, instance: string, senderRef: string, at: number): Promise<boolean> {
+    const first = await this.links.update({ channel, instance, senderRef, lastInboundAt: IsNull() }, { lastInboundAt: at });
+    const later = await this.links.update({ channel, instance, senderRef, lastInboundAt: LessThan(at) }, { lastInboundAt: at });
+    return (first.affected ?? 0) + (later.affected ?? 0) > 0;
+  }
+
+  /**
    * Removes one link of the user; another user's link, an unknown id and a malformed one are the same `NOT_FOUND`. ONE transaction: the signed buttons
    * already sent to that account are revoked FIRST (`conv_card_handle`, keyed by the account's reference = the link's `sender_ref`: unlinking takes back
-   * the right to answer), then the link is deleted. A failing revocation rolls everything back and throws: the link is still there, so the user retries,
+   * the right to answer), the person's delivery rows on that instance go with the link (`conv_delivery`: nothing of a delivery outlives the link it served),
+   * then the link is deleted. A failing revocation rolls everything back and throws: the link is still there, so the user retries,
    * and no card is left pressable by an account that is no longer linked. With `channel`, a link of another channel is the same `NOT_FOUND`.
    */
   async unlink(userId: number, linkId: string, channel?: string): Promise<void> {
@@ -200,6 +213,7 @@ export class ConversationLinkService {
     if (row === null) throw new ConversationLinkError('NOT_FOUND');
     const deleted = await this.links.manager.transaction(async (tx) => {
       await tx.delete(ConvCardHandleEntity, { channel: row.channel, instance: row.instance, accountRef: row.senderRef });
+      await tx.delete(ConvDeliveryEntity, { channel: row.channel, instance: row.instance, userId });
       return (await tx.delete(ConvChannelLinkEntity, { id: row.id, userId })).affected ?? 0;
     });
     if (deleted !== 1) throw new ConversationLinkError('NOT_FOUND');
@@ -213,12 +227,13 @@ export class ConversationLinkService {
     return [...new Set(rows.map((row) => row.userId))];
   }
 
-  /** A bot is gone (revoked, replaced): its links, codes and cards go with it. Returns the counts and the users whose links went (to tell them). */
+  /** A bot is gone (revoked, replaced): its links, codes, cards and delivery rows go with it. Returns the counts and the users whose links went (to tell them). */
   async removeInstance(channel: string, instance: string): Promise<{ links: number; codes: number; userIds: number[] }> {
     const userIds = await this.userIdsOfInstance(channel, instance);
     const links = await this.links.delete({ channel, instance });
     const codes = await this.codes.delete({ channel, instance });
     await this.handles.delete({ channel, instance });
+    await this.links.manager.delete(ConvDeliveryEntity, { channel, instance });
     return { links: links.affected ?? 0, codes: codes.affected ?? 0, userIds };
   }
 

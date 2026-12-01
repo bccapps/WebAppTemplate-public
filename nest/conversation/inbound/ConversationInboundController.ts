@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Controller, Param, Post, Req, Res, type Type } from '@nestjs/common';
+import { Controller, Get, Param, Post, Req, Res, type Type } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../../common/decorators/Public';
 import { INBOUND_DEFAULTS } from './inboundOptions';
@@ -21,6 +21,7 @@ interface RawRequest {
   headers?: Record<string, string | string[] | undefined>;
   rawBody?: unknown;
   body?: unknown;
+  query?: unknown;
 }
 
 interface RawResponse {
@@ -38,10 +39,34 @@ function headersOf(req: RawRequest): Record<string, string | undefined> {
   return out;
 }
 
+/** Whether the headers announce a request body (`Content-Length` above zero, or any `Transfer-Encoding`). */
+export function carriesBody(headers: Readonly<Record<string, string | undefined>>): boolean {
+  const length = Number(headers['content-length']);
+  return (Number.isFinite(length) && length > 0) || headers['transfer-encoding'] !== undefined;
+}
+
+/** The most query parameters and the longest value a handshake hands over (a verification has three short ones): anything beyond is dropped, never an error. */
+const QUERY_NAMES_MAX = 16;
+const QUERY_VALUE_MAX = 2048;
+const NO_BYTES = new Uint8Array(0);
+
+/** The first string value of each query parameter (`?a=1&a=2` → `a: '1'`; a nested object or a non-string is dropped), bounded. Pure. */
+export function queryOf(query: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (typeof query !== 'object' || query === null) return out;
+  for (const [name, value] of Object.entries(query as Record<string, unknown>).slice(0, QUERY_NAMES_MAX)) {
+    const first = Array.isArray(value) ? value[0] : value;
+    if (typeof first === 'string' && first.length <= QUERY_VALUE_MAX) out[name] = first;
+  }
+  return out;
+}
+
 /**
  * The webhooks of the channels the app declared (`inbound.instances`): `POST …/raw-webhooks/<channel>/<instance>[/<route>]` (e-mail: one route; Slack:
- * `events`, `interactivity`, `commands`). Public (the signature IS the authentication), rate-limited per client address. Only `req.rawBody`, the method and
- * the headers are read here; the answer is written as the channel expects it (a text challenge, an empty 200), never through the app's interceptors.
+ * `events`, `interactivity`, `commands`) and, for the channels that verify their URL first (WhatsApp, lot C9.5), the same path by `GET` — the unsigned
+ * handshake, whose query string is handed to the connector and nothing else. Public (the signature IS the authentication), rate-limited per client address.
+ * Only `req.rawBody`, the method, the headers (and a `GET`'s query) are read here; the answer is written as the channel expects it (a text challenge, an
+ * empty 200), never through the app's interceptors.
  * `forRoot` registers `inboundControllerOf(inbound.perMinute)`, this class under the app's budget; alone, it keeps the default one.
  */
 @Controller(INBOUND_WEBHOOK_PATH)
@@ -56,13 +81,42 @@ export class ConversationInboundController {
   }
 
   @Public()
+  @Get(':channel/:instance')
+  verifySingle(@Param('channel') channel: string, @Param('instance') instance: string, @Req() req: RawRequest, @Res() res: RawResponse): void {
+    this.answer(res, this.webhooks.receive(this.callOf(channel, instance, undefined, req)));
+  }
+
+  @Public()
+  @Get(':channel/:instance/:route')
+  verifyRouted(@Param('channel') channel: string, @Param('instance') instance: string, @Param('route') route: string, @Req() req: RawRequest, @Res() res: RawResponse): void {
+    this.answer(res, this.webhooks.receive(this.callOf(channel, instance, route, req)));
+  }
+
+  @Public()
   @Post(':channel/:instance/:route')
   routed(@Param('channel') channel: string, @Param('instance') instance: string, @Param('route') route: string, @Req() req: RawRequest, @Res() res: RawResponse): void {
     this.answer(res, this.webhooks.receive(this.callOf(channel, instance, route, req)));
   }
 
   private callOf(channel: string, instance: string, route: string | undefined, req: RawRequest) {
-    return { channel, instance, ...(route === undefined ? {} : { route }), method: req.method ?? 'POST', headers: headersOf(req), rawBody: req.rawBody, parsedBody: req.body };
+    const method = req.method ?? 'POST';
+    const verb = method.toUpperCase();
+    const bodyless = verb === 'GET' || verb === 'HEAD';
+    const headers = headersOf(req);
+    // A `GET` / `HEAD` carries no body: whatever the app-wide parser made of one (Express 5 parses a `GET` body) is never forwarded, only its presence is
+    // (`bodyOnHandshake`, a refusal traced at info level): an anonymous caller cannot make the module's own parser look like a violation. A `POST` is its
+    // raw bytes alone, and a body parsed before us stays the violation `READ_BEFORE_VERIFIED`.
+    return {
+      channel,
+      instance,
+      ...(route === undefined ? {} : { route }),
+      method,
+      headers,
+      rawBody: bodyless ? NO_BYTES : req.rawBody,
+      parsedBody: bodyless ? undefined : req.body,
+      ...(bodyless && carriesBody(headers) ? { bodyOnHandshake: true } : {}),
+      ...(verb === 'GET' ? { query: queryOf(req.query) } : {}),
+    };
   }
 
   private answer(res: RawResponse, answer: InboundAnswer): void {

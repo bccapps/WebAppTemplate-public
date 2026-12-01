@@ -23,6 +23,7 @@ import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { InboundInstances } from '../inbound/InboundInstances';
+import type { WhatsAppWindows } from '../inbound/whatsappWindows';
 import { resolveInboundOptions, type InboundInstanceSpec, type InboundRuntimeOptions, type MatrixInstanceSpec } from '../inbound/inboundOptions';
 import { MATRIX_PRESS_RULE } from '../inbound/inboundConstants';
 import { ConversationChannelDeliveries } from '../inbound/ConversationChannelDeliveries';
@@ -106,7 +107,7 @@ export async function buildMatrixRig(db: OpenDatabase, homeserver: FakeMatrixHom
   const options = resolveInboundOptions({});
   const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
   const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
-  const instances = new InboundInstances(new ConversationSecrets(secrets, log), connectors, new NotifyKeys(), options, http, http, log, { list: async () => common.list.current }, locales);
+  const instances = new InboundInstances(new ConversationSecrets(secrets, log), connectors, new NotifyKeys(), options, http, http, http, log, { list: async () => common.list.current }, {} as unknown as WhatsAppWindows, locales);
   const states = new ConnectorStateStore(db.dataSource.getRepository(ConvConnectorStateEntity));
   const router = new RecordingRouter();
   const role = { isWorker: () => true } as unknown as InstanceRoleService;

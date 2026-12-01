@@ -68,6 +68,15 @@ export const CONVERSATION_SECRET_KINDS = {
    * a URL, a body or a trace. It belongs to ONE account on ONE homeserver (the instance).
    */
   matrixAccessToken: 'matrix.accessToken',
+  /**
+   * The system-user access token of a WhatsApp business number (lot C9.5, Cloud API): sent in the `Authorization: Bearer …` header of the number's calls
+   * only (`graph.facebook.com`), never in a URL, a body or a trace. It belongs to ONE business number (the instance).
+   */
+  whatsappAccessToken: 'whatsapp.accessToken',
+  /** The app secret of the Meta app (lot C9.5): verifies the `X-Hub-Signature-256` of every notification before anything is read. */
+  whatsappAppSecret: 'whatsapp.appSecret',
+  /** The verify token typed in the webhook configuration (lot C9.5): the only value that makes the `GET` handshake answer (constant time). */
+  whatsappVerifyToken: 'whatsapp.verifyToken',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];

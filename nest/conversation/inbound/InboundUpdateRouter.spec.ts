@@ -24,7 +24,10 @@ import type { ConversationDirectory, ConversationLog, ConversationTraceOutcome }
 import { useTestKeyEnv } from '../testing/conversationHarness';
 import { DISCORD_APP, DISCORD_USER, discordCommand, discordHeaders, discordKeys, fakeDiscordToken } from '../testing/discordInteractions.testkit';
 import { resolveInboundOptions } from './inboundOptions';
-import { InboundLinkCodeHandler, InboundUpdateRouter, type InboundUpdateHandler } from './InboundUpdateRouter';
+import { InboundLinkCodeHandler, InboundUpdateRouter, labelOf, type InboundUpdateHandler } from './InboundUpdateRouter';
+import { WA_NUMBER_ID, WA_OTHER, WA_PERSON } from '../testing/whatsappWebhooks.testkit';
+import { SEEN_UPDATES_MAX, SEEN_UPDATES_TTL_MS, SeenUpdates } from './seenUpdates';
+import { WhatsAppWindows } from './whatsappWindows';
 
 const CODE = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCde';
 const ALICE = 7;
@@ -41,14 +44,23 @@ interface World {
   account: Map<number, string>;
   inactive: Set<number>;
   redeemed: RedeemInput[];
+  /** `touchInbound` calls: `[channel, instance, senderRef, at]`. */
+  touched?: Array<[string, string, string, number]>;
+  /** Makes `touchInbound` fail. */
+  touchFails?: boolean;
 }
 
-function build(world: World, handlerTimeoutMs = 30_000) {
+function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows) {
   useTestKeyEnv();
   const keys = new ConversationKeyService();
   const traces: Array<{ check: string; outcome: ConversationTraceOutcome; fields: Record<string, unknown> }> = [];
   const log: ConversationLog = { trace: (check, outcome, fields = {}) => void traces.push({ check, outcome, fields }) };
   const links = {
+    touchInbound: async (channel: string, instance: string, senderRef: string, at: number) => {
+      if (world.touchFails) throw new Error('database down');
+      (world.touched ??= []).push([channel, instance, senderRef, at]);
+      return world.links.some((link) => link.channel === channel && link.instance === instance && link.senderRef === senderRef);
+    },
     linkOfSender: async (channel: string, instance: string, senderRef: string) => world.links.find((link) => link.channel === channel && link.instance === instance && link.senderRef === senderRef) ?? null,
     redeem: async (input: RedeemInput) => {
       world.redeemed.push(input);
@@ -75,6 +87,7 @@ function build(world: World, handlerTimeoutMs = 30_000) {
     directory,
     { ...resolveInboundOptions(), handlerTimeoutMs },
     log,
+    windows,
   );
   const ref = (channel: string, raw: string) => keys.refHasher().ref(channel, raw);
   return { router, keys, traces, ref };
@@ -245,3 +258,152 @@ describe('InboundUpdateRouter — the chain', () => {
     expect(JSON.stringify(traces)).not.toContain('secret text');
   });
 });
+
+describe('InboundUpdateRouter — WhatsApp (lot C9.5)', () => {
+  beforeAll(() => useTestKeyEnv());
+
+  let counter = 0;
+  /** A message of `ref`; each one a NEW update reference unless `updateRef` repeats one (a redelivery). */
+  const waText = (ref: string, text: string, address = WA_PERSON, updateRef = `whatsapp:${WA_NUMBER_ID}:u${(counter += 1)}`): IngestedUpdate =>
+    ({ type: 'inbound', instance: WA_NUMBER_ID, inbound: { t: 1, channel: 'whatsapp', surface: 'whatsapp', sender: { ref, assurance: 'none' }, trust: 'untrusted', updateRef, input: { type: 'text', text } }, reply: { address }, senderLabel: 'Ana Test' }) as IngestedUpdate;
+  const whatsapp = (router: InboundUpdateRouter, now = 50_000) => router.contextFor('whatsapp', connector('whatsapp', WA_NUMBER_ID), 'webhook', now);
+
+  it('notes the sender\'s window before any handler (in memory, at the receive time) and on her link after the chain, whatever the verdict', async () => {
+    const world = empty();
+    const windows = new WhatsAppWindows(new ConversationKeyService());
+    const { router, ref } = build(world, 30_000, windows);
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    let seenInside: number | undefined;
+    router.register({ handle: () => ((seenInside = windows.lastInboundAt(WA_NUMBER_ID, WA_PERSON)), false) });
+    expect(await router.dispatch(waText(sender, 'hello'), whatsapp(router, 50_000))).toBe('unhandled');
+    expect(seenInside).toBe(50_000);
+    expect(world.touched).toEqual([['whatsapp', WA_NUMBER_ID, sender, 50_000]]);
+    // A later message moves it forward; an older one (a retry delivered late) never shortens it.
+    await router.dispatch(waText(sender, 'again'), whatsapp(router, 90_000));
+    await router.dispatch(waText(sender, 'late retry'), whatsapp(router, 60_000));
+    expect(windows.lastInboundAt(WA_NUMBER_ID, WA_PERSON)).toBe(90_000);
+    expect(world.touched?.map((call) => call[3])).toEqual([50_000, 90_000, 60_000]);
+  });
+
+  it('a REDELIVERED update (same update reference) is acknowledged as handled, traced DUPLICATE_UPDATE, and runs NOTHING again: no window note, no link touch, no handler', async () => {
+    const world = empty();
+    const windows = new WhatsAppWindows(new ConversationKeyService());
+    const { router, traces, ref } = build(world, 30_000, windows);
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    let ran = 0;
+    router.register({ handle: () => (ran += 1, false) });
+    const ofMeta = `whatsapp:${WA_NUMBER_ID}:upd1`;
+    expect(await router.dispatch(waText(sender, 'hello', WA_PERSON, ofMeta), whatsapp(router, 50_000))).toBe('unhandled');
+    expect(await router.dispatch(waText(sender, 'hello', WA_PERSON, ofMeta), whatsapp(router, 99_000))).toBe('handled');
+    expect(ran).toBe(1);
+    expect(windows.lastInboundAt(WA_NUMBER_ID, WA_PERSON)).toBe(50_000);
+    expect(world.touched).toHaveLength(1);
+    expect(traces.filter((trace) => trace.fields.code === 'DUPLICATE_UPDATE')).toEqual([{ check: 'conversation.channel.whatsapp.inbound', outcome: 'info', fields: { code: 'DUPLICATE_UPDATE', instance: WA_NUMBER_ID } }]);
+    // Another reference, or the same one on another business number, is a new update.
+    await router.dispatch(waText(sender, 'hello', WA_PERSON, `whatsapp:${WA_NUMBER_ID}:upd2`), whatsapp(router));
+    await router.dispatch(waText(sender, 'hello', WA_PERSON, ofMeta), router.contextFor('whatsapp', connector('whatsapp', '100000000000002'), 'webhook', 60_000));
+    expect(ran).toBe(3);
+  });
+
+  it('an update whose chain FAILED is forgotten (its redelivery runs again); a channel that does its own dedupe is never held back', async () => {
+    const world = empty();
+    const { router, ref } = build(world, 30_000, new WhatsAppWindows(new ConversationKeyService()));
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    let attempt = 0;
+    router.register({ handle: () => { attempt += 1; if (attempt === 1) throw new Error('boom'); return true; } });
+    const same = `whatsapp:${WA_NUMBER_ID}:upd9`;
+    expect(await router.dispatch(waText(sender, 'x', WA_PERSON, same), whatsapp(router))).toBe('failed');
+    expect(await router.dispatch(waText(sender, 'x', WA_PERSON, same), whatsapp(router))).toBe('handled');
+    expect(attempt).toBe(2);
+    expect(await router.dispatch(waText(sender, 'x', WA_PERSON, same), whatsapp(router))).toBe('handled');
+    expect(attempt).toBe(2);
+    // Slack keeps its own dedupe (the app's, by update reference): the router runs every update it is given.
+    const slack = router.contextFor('slack', connector('slack', 'T01'), 'events', 5);
+    await router.dispatch(slackText(ref('slack', 'usr:T01:U01'), 'hi'), slack);
+    await router.dispatch(slackText(ref('slack', 'usr:T01:U01'), 'hi'), slack);
+    expect(attempt).toBe(4);
+  });
+
+  it('the seen set is bounded in time and size: a reference older than 48 h runs again, the oldest of more than 10 000 are forgotten', () => {
+    const seen = new SeenUpdates(1000, 3);
+    expect(seen.markOrSeen('i', 'a', 0)).toBe(false);
+    expect(seen.markOrSeen('i', 'a', 999)).toBe(true);
+    expect(seen.markOrSeen('i', 'a', 1000)).toBe(false);
+    for (const ref of ['b', 'c', 'd']) seen.markOrSeen('i', ref, 1001);
+    expect(seen.markOrSeen('i', 'a', 1002)).toBe(false);
+    expect(seen.markOrSeen('i', 'd', 1003)).toBe(true);
+    expect(seen.markOrSeen('j', 'd', 1003)).toBe(false);
+    seen.forget('i', 'd');
+    expect(seen.markOrSeen('i', 'd', 1004)).toBe(false);
+    expect([SEEN_UPDATES_TTL_MS, SEEN_UPDATES_MAX]).toEqual([172_800_000, 10_000]);
+  });
+
+  it('touches an EXISTING link BEFORE the handlers run (a slow handler never delays it) and again after the chain only for a link the chain just made', async () => {
+    const world = empty();
+    const { router, ref } = build(world, 30_000, new WhatsAppWindows(new ConversationKeyService()));
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    world.links.push({ id: 'w1', channel: 'whatsapp', instance: WA_NUMBER_ID, userId: ALICE, senderRef: sender, address: WA_PERSON } as ConvChannelLinkEntity);
+    let touchedInside = 0;
+    router.register({ handle: () => ((touchedInside = world.touched?.length ?? 0), true) });
+    expect(await router.dispatch(waText(sender, 'hello'), whatsapp(router, 50_000))).toBe('handled');
+    expect(touchedInside).toBe(1);
+    expect(world.touched).toHaveLength(1);
+    // A sender with no link yet (the code message that creates it): touched before (nothing matches), again after the chain that linked her.
+    const fresh = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_OTHER}`);
+    expect(await router.dispatch(waText(fresh, `link ${CODE}`, WA_OTHER), whatsapp(router, 60_000))).toBe('handled');
+    expect(world.touched?.filter((call) => call[2] === fresh)).toHaveLength(2);
+  });
+
+  it('a stranger\'s message is noted in memory only as a keyed entry (never her number), the link write matches nothing; no other channel is touched', async () => {
+    const world = empty();
+    const windows = new WhatsAppWindows(new ConversationKeyService());
+    const { router, ref } = build(world, 30_000, windows);
+    await router.dispatch(waText(ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_OTHER}`), 'who is this', WA_OTHER), whatsapp(router));
+    expect(windows.lastInboundAt(WA_NUMBER_ID, WA_OTHER)).toBe(50_000);
+    expect(JSON.stringify(world.touched)).not.toContain(WA_OTHER);
+    const slack = router.contextFor('slack', connector('slack', 'T01'), 'events', 5);
+    await router.dispatch(slackText(ref('slack', 'usr:T01:U01'), 'hi'), slack);
+    expect(world.touched).toHaveLength(1);
+  });
+
+  it('a window write that fails is traced by code (no data) and never turns a handled update into a failure', async () => {
+    const world = empty();
+    world.touchFails = true;
+    const { router, traces, ref } = build(world, 30_000, new WhatsAppWindows(new ConversationKeyService()));
+    router.register({ handle: () => true });
+    expect(await router.dispatch(waText(ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`), 'hello'), whatsapp(router))).toBe('handled');
+    expect(traces).toContainEqual({ check: 'conversation.channel.whatsapp.inbound', outcome: 'info', fields: { code: 'WINDOW_NOT_RECORDED', instance: WA_NUMBER_ID } });
+    expect(JSON.stringify(traces)).not.toContain('database down');
+  });
+
+  it('a code sent to the business number links WITHOUT a label (no profile name kept, never the number as a label); the address is the person\'s wa_id', async () => {
+    const world = empty();
+    const { router, ref } = build(world, 30_000, new WhatsAppWindows(new ConversationKeyService()));
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    expect(await router.dispatch(waText(sender, `link ${CODE}`), whatsapp(router))).toBe('handled');
+    expect(world.redeemed).toHaveLength(1);
+    expect(world.redeemed[0]).toMatchObject({ channel: 'whatsapp', instance: WA_NUMBER_ID, code: CODE, senderRef: sender, address: WA_PERSON });
+    expect(world.redeemed[0].label).toBeUndefined();
+    expect(labelOf('whatsapp', WA_PERSON, 'Ana Test')).toEqual({});
+    expect(labelOf('email', 'a@b.test', undefined)).toEqual({ label: 'a@b.test' });
+    expect(labelOf('slack', 'D1', 'Ana')).toEqual({ label: 'Ana' });
+    expect(labelOf('matrix', 'r', 'x'.repeat(65))).toEqual({});
+  });
+
+  it('identity is the link of THIS instance only: the same person on another business number, or an unlinked one, is nobody; a reply names a message sent to her only', async () => {
+    const world = empty();
+    const { router, ref } = build(world, 30_000, new WhatsAppWindows(new ConversationKeyService()));
+    const sender = ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_PERSON}`);
+    world.links.push({ id: 'w1', channel: 'whatsapp', instance: WA_NUMBER_ID, userId: ALICE, senderRef: sender, address: WA_PERSON } as ConvChannelLinkEntity);
+    const here = whatsapp(router);
+    expect(await here.identityOf(waText(sender, 'hi'))).toEqual({ userId: ALICE, source: 'code', linkId: 'w1', address: WA_PERSON });
+    expect(await router.contextFor('whatsapp', connector('whatsapp', '100000000000002'), 'webhook', 1).identityOf(waText(sender, 'hi'))).toBeNull();
+    expect(await here.identityOf(waText(ref('whatsapp', `usr:${WA_NUMBER_ID}:${WA_OTHER}`), 'hi', WA_OTHER))).toBeNull();
+    const reply = { ...(waText(sender, 'ok') as Extract<IngestedUpdate, { type: 'inbound' }>), replyToRef: ref('whatsapp', 'msg:wamid.X') } as Extract<IngestedUpdate, { type: 'inbound' }>;
+    world.refs.set(`whatsapp|${WA_NUMBER_ID}|${ref('whatsapp', 'msg:wamid.X')}`, { conversationId: 'msg:c1', subject: '', userId: 99 });
+    expect(await here.replyTargetOf(reply, ALICE)).toBeNull();
+    world.refs.set(`whatsapp|${WA_NUMBER_ID}|${ref('whatsapp', 'msg:wamid.X')}`, { conversationId: 'msg:c1', subject: '', userId: ALICE });
+    expect(await here.replyTargetOf(reply, ALICE)).toMatchObject({ conversationId: 'msg:c1' });
+  });
+});
+

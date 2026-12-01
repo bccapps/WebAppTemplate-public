@@ -37,7 +37,7 @@ describe('ConversationChannelLinksView', () => {
     expect(linkMessageOf('slack', CODE)).toBe(`link ${CODE}`);
     expect(linkMessageOf('email', CODE)).toBe(CODE);
     expect(channelLabelKey('email', 'links')).toBe('conversation.channels.email.links');
-    expect(channelLabelKey('whatsapp', 'links')).toBe('conversation.channels.slack.links');
+    expect(channelLabelKey('signal', 'links')).toBe('conversation.channels.slack.links');
     // Lot C9.3: Discord has its words and its slash command (HTTP interactions: a plain direct message never reaches the hub).
     expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.discord.links');
     expect(linkMessageOf('discord', CODE)).toBe(`/vx link code:${CODE}`);
@@ -105,6 +105,20 @@ describe('ConversationChannelLinksView', () => {
     expect(html).toContain('[conversation.channels.matrix.codeHelp]');
     expect(html).toContain('[conversation.channels.matrix.copy]');
     expect(render({ name: 'matrix', channel: null })).toContain('[conversation.channels.matrix.unavailable]');
+  });
+
+  it('WhatsApp (lot C9.5): the business number to write to, the plain `link <code>` message, its own words (the number is kept to answer, never shown again)', () => {
+    expect(channelLabelKey('whatsapp', 'links')).toBe('conversation.channels.whatsapp.links');
+    expect(linkMessageOf('whatsapp', CODE)).toBe(`link ${CODE}`);
+    const whatsapp: ConversationChannelDto = { channel: 'whatsapp', available: true, bots: [{ instance: '100000000000001', scope: 'operator', username: 'Hub', address: '+15550000099' }], links: [] };
+    const value = { code: CODE, expiresAt: NOW + 300_000, instance: '100000000000001', username: 'Hub', address: '+15550000099' };
+    const html = render({ name: 'whatsapp', channel: whatsapp, code: { value, linksAtRequest: 0 }, onCopy: () => undefined });
+    expect(html).toContain('+15550000099');
+    expect(html).toContain('[conversation.channels.whatsapp.link]');
+    expect(html).toContain(`link ${CODE}`);
+    expect(html).toContain('[conversation.channels.whatsapp.codeHelp]');
+    expect(html).toContain('[conversation.channels.whatsapp.copy]');
+    expect(render({ name: 'whatsapp', channel: null })).toContain('[conversation.channels.whatsapp.unavailable]');
   });
 
   it('shows an error by its code only', () => {

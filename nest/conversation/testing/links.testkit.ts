@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { EntityManager } from 'typeorm';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
+import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConvLinkCodeEntity } from '../entities/ConvLinkCodeEntity';
 import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
 import { ConversationLinkError } from '../links/ConversationLinkService';
@@ -163,6 +164,38 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await rig.links.moveAddress('00000000-0000-4000-8000-000000000000', '3003')).toBe(false);
     });
 
+    it('touchInbound (lot C9.5, WhatsApp): the sender\'s last message time on her own link only, conditional, moving only forward; a stranger or another instance matches nothing', async () => {
+      await redeem((await issue(7)).code, 1001);
+      await redeem((await issue(8)).code, 1002);
+      // Both links share one creation instant: they are told apart by their owner, never by order.
+      const times = async () => Object.fromEntries((await linkRows()).map((row) => [row.userId, row.lastInboundAt]));
+      const mine = (await linkRows()).find((row) => row.userId === 7)!;
+      expect(mine.lastInboundAt).toBeNull();
+      const ref = mine.senderRef;
+      // It says whether a link took the time: yes for the first and a later one, no for an older one and for a stranger.
+      expect(await rig.links.touchInbound('telegram', OP, ref, 5_000)).toBe(true);
+      expect(await times()).toEqual({ 7: 5_000, 8: null });
+      expect(await rig.links.touchInbound('telegram', OP, ref, 4_000)).toBe(false);
+      expect((await times())[7]).toBe(5_000);
+      expect(await rig.links.touchInbound('telegram', OP, rig.keys.refHasher().ref('telegram', '777'), 99_000)).toBe(false);
+      expect(await rig.links.touchInbound('telegram', OP, ref, 9_000)).toBe(true);
+      expect((await times())[7]).toBe(9_000);
+      await rig.links.touchInbound('telegram', OP, ref, 9_000);
+      // The same account linked through ANOTHER bot is another link: touching one never moves the other.
+      await redeem((await issue(7, 'other-bot')).code, 1001, 'other-bot');
+      const bots = async () => Object.fromEntries((await linkRows()).filter((row) => row.userId === 7).map((row) => [row.instance, row.lastInboundAt]));
+      expect(await bots()).toEqual({ [OP]: 9_000, 'other-bot': null });
+      await rig.links.touchInbound('telegram', OP, ref, 12_000);
+      expect(await bots()).toEqual({ [OP]: 12_000, 'other-bot': null });
+      await rig.links.touchInbound('telegram', 'other-bot', ref, 3_000);
+      expect(await bots()).toEqual({ [OP]: 12_000, 'other-bot': 3_000 });
+      await rig.links.touchInbound('telegram', OP, ref, 9_000);
+      await rig.links.touchInbound('telegram', 'third-bot', ref, 99_000);
+      await rig.links.touchInbound('telegram', OP, rig.keys.refHasher().ref('telegram', '777'), 99_000);
+      expect(await bots()).toEqual({ [OP]: 12_000, 'other-bot': 3_000 });
+      expect((await times())[8]).toBeNull();
+    });
+
     it('only the owner can unlink: another user, an unknown id and a malformed one are the same NOT_FOUND, and the link stays', async () => {
       await redeem((await issue(7)).code, 1001);
       const [link] = await linkRows();
@@ -192,6 +225,24 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       await rig.links.unlink(7, link.id);
       expect((await cards()).map((card) => card.id)).toEqual(['other-account', 'other-bot']);
       expect(await linkRows()).toHaveLength(0);
+    });
+
+    const deliveryOf = (id: string, userId: number, instance: string = OP, channel = 'telegram') => ({ id, channel, instance, recipient: `u${userId}`, deliveryKey: `k:${id}`, state: 'delivered' as const, owner: 'o', reservedUntil: 0, userId, sentRefs: '["m1"]', createdAt: rig.clock.now, updatedAt: rig.clock.now });
+    const deliveries = async () => (await db.dataSource.getRepository(ConvDeliveryEntity).find({ order: { id: 'ASC' } })).map((row) => row.id);
+
+    it('unlinking takes the person\'s delivery rows on that bot with it (nothing of a delivery outlives its link), and no one else\'s', async () => {
+      await redeem((await issue(7)).code, 1001);
+      const [link] = await linkRows();
+      await db.dataSource.getRepository(ConvDeliveryEntity).insert([deliveryOf('mine', 7), deliveryOf('mine-other-bot', 7, P1), deliveryOf('mine-other-channel', 7, OP, 'slack'), deliveryOf('other-user', 8)]);
+      await rig.links.unlink(7, link.id);
+      expect(await deliveries()).toEqual(['mine-other-bot', 'mine-other-channel', 'other-user']);
+    });
+
+    it('removing a bot takes every delivery row of that bot with it, and the other bots\' stay', async () => {
+      await redeem((await issue(7)).code, 1001);
+      await db.dataSource.getRepository(ConvDeliveryEntity).insert([deliveryOf('a', 7), deliveryOf('b', 8), deliveryOf('c', 7, P1), deliveryOf('d', 7, OP, 'slack')]);
+      await rig.links.removeInstance('telegram', OP);
+      expect(await deliveries()).toEqual(['c', 'd']);
     });
 
     it('a failing revocation leaves the link in place (nothing half done), so the owner can retry; the retry unlinks and revokes', async () => {

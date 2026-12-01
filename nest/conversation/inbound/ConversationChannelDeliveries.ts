@@ -10,6 +10,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type { DeliveryResult, RenderPlan } from '../core/connectors/core/cjs';
 import type { MatrixTarget } from '../core/connectors/matrix/cjs';
+import { OUTSIDE_WINDOW, userRawId } from '../core/connectors/whatsapp/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
@@ -22,12 +23,13 @@ import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type Co
 import { sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { InboundInstances } from './InboundInstances';
 import { MatrixFleet } from './MatrixFleet';
+import { WhatsAppWindows, windowOpen } from './whatsappWindows';
 
 /** Life of the delivery row of a text (it has no button). */
 const TEXT_TTL_MS = 86_400_000;
 
 /** The channels a person can be sent a text on (an inbound mailbox only receives: the notifier sends the mails). */
-export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'matrix'>;
+export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'matrix' | 'whatsapp'>;
 
 /**
  * The code of a Matrix send refused BEFORE any call (permanent): the link holds no Matrix user id its keyed reference vouches for, so the room's other
@@ -35,15 +37,22 @@ export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord' | 'm
  */
 export const PEER_UNVERIFIED = 'PEER_UNVERIFIED';
 
-/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`; `matrix`: 8000 × 3). */
+/**
+ * The code of a WhatsApp send refused BEFORE any call (permanent, lot C9.5): the person's 24-hour customer-service window is closed or unknown — her last
+ * message to the business number is a day old or more, or the hub never recorded one. Only an approved template could go out then (not in this lot); the
+ * connector's own refusal and Meta's `131047` carry the same code.
+ */
+export { OUTSIDE_WINDOW };
+
+/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`; `matrix`: 8000 × 3; `whatsapp`: 4096 × 3, kept at 4000). */
 export interface TextLimits {
   chunkMax: number;
   chunksMax: number;
 }
 
-export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 } });
+export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 }, whatsapp: { chunkMax: 4_000, chunksMax: 3 } });
 
-/** One text to one person on a linked channel (Slack, Discord, Matrix): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
+/** One text to one person on a linked channel (Slack, Discord, Matrix, WhatsApp): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
 export interface ChannelTextSend {
   userId: number;
   channel: DeliveringChannel;
@@ -108,6 +117,8 @@ export class ConversationChannelDeliveries {
     private readonly keys: ConversationKeyService,
     /** Matrix's shared poll health: a send through an account known to be the wrong one is refused (RB3 L3). Absent: no such guard. */
     @Optional() private readonly matrixFleet?: MatrixFleet,
+    /** WhatsApp's in-process window notes (lot C9.5): a message handled a moment ago in this process, not yet on the link. Absent: the link's stored time alone. */
+    @Optional() private readonly windows?: WhatsAppWindows,
   ) {}
 
   /** Whether the person has a link on a running instance of `channel` (a channel « ready » for her). */
@@ -143,6 +154,34 @@ export class ConversationChannelDeliveries {
     }
   }
 
+  /**
+   * WhatsApp's two fail-closed gates (lot C9.5), judged BEFORE any reservation or call: (1) the address the link would send to must be the phone number the
+   * link's keyed `sender_ref` was made from (`ref('usr:<number id>:<wa_id>')` recomputed and compared in constant time: a row whose address was altered or
+   * pointed elsewhere is `PEER_UNVERIFIED`, nothing leaves); (2) the 24-hour window must be open — the later of the link's stored last message and this process's
+   * note — else `OUTSIDE_WINDOW`. Returns the refusal code, or the last message time to prime the connector's window with.
+   */
+  private whatsappGate(link: ConvChannelLinkEntity, now: number): { code: string } | { lastAt: number } {
+    if (!this.addressVouched(link)) return { code: PEER_UNVERIFIED };
+    const lastAt = Math.max(link.lastInboundAt ?? 0, this.windows?.lastInboundAt(link.instance, link.address) ?? 0);
+    return windowOpen(lastAt, now) ? { lastAt } : { code: OUTSIDE_WINDOW };
+  }
+
+  /** The WhatsApp refusal as a delivery result, or null when the send may go (the connector's window is then primed with the time the gates used). */
+  private whatsappPreflight(link: ConvChannelLinkEntity): DeliveryResult | null {
+    const gate = this.whatsappGate(link, Date.now());
+    if ('code' in gate) return { status: 'failed', failure: 'permanent', code: gate.code };
+    this.windows?.note(link.instance, link.address, gate.lastAt);
+    return null;
+  }
+
+  private addressVouched(link: Pick<ConvChannelLinkEntity, 'instance' | 'address' | 'senderRef'>): boolean {
+    try {
+      return sameRef(this.keys.refHasher().ref('whatsapp', userRawId(link.instance, link.address)), link.senderRef);
+    } catch {
+      return false;
+    }
+  }
+
   async sendText(input: ChannelTextSend): Promise<ChannelSendResult> {
     const { channel, userId, key } = input;
     if (input.replyRefs?.subject !== undefined && !isOpaqueSubject(input.replyRefs.subject)) return this.done(channel, null, { status: 'failed', failure: 'permanent', code: 'SUBJECT_NOT_OPAQUE' });
@@ -157,6 +196,8 @@ export class ConversationChannelDeliveries {
     // Matrix: fail CLOSED. No verified peer, no send (never a send without the connector's check of who the room's other member is).
     const peer = channel === 'matrix' ? this.verifiedPeerOf(link) : undefined;
     if (peer === null) return this.done(channel, target.instance, { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED });
+    const gated = channel === 'whatsapp' ? this.whatsappPreflight(link) : null;
+    if (gated !== null) return this.done(channel, target.instance, gated);
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;
     const request = { requestId: requestCounter, channel, recipient, key, edit: false, plan } as DeliverRequest;
@@ -180,7 +221,7 @@ export class ConversationChannelDeliveries {
       buttonsExpireAt: Date.now() + TEXT_TTL_MS,
       instance: target.instance,
       userId: input.userId,
-      account: target.address,
+      account: input.channel === 'whatsapp' ? userRawId(target.instance, target.address) : target.address,
       ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
     };
   }

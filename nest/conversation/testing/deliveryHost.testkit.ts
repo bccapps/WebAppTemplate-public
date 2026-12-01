@@ -47,6 +47,20 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       expect(rig.log.of('conversation.delivery').map((trace) => trace.outcome)).toEqual(['ok', 'info']);
     });
 
+    it('a channel whose rule keeps no sent id (`keepsSentIds: false`): the row says delivered with `[]`, a resend is still a duplicate, and the reply routing keeps its KEYED reference', async () => {
+      rig = buildDeliveryRig(db, { connector: new FakeConnector({ channel: 'private', onExecute: async () => ({ result: { status: 'sent' }, sent: ['wamid.PERSONAL15550000001'] }) }) });
+      rig.bindings.register('private', { ...TEST_RULE, keepsSentIds: false });
+      const refs = new ConversationMessageRefs(db.dataSource.getRepository(ConvMessageRefEntity), rig.keys);
+      rig.targets.set('private', 'u1', { account: '4242', target: { address: '9001' }, userId: 7, conversationId: 'card:x:1', replyRefs: { subject: 'x1' } });
+      expect((await rig.registry.deliver(deliverRequest({ channel: 'private' }))).status).toBe('sent');
+      expect(await rows()).toMatchObject([{ state: 'delivered', userId: 7, sentRefs: '[]' }]);
+      expect(JSON.stringify(await rows())).not.toContain('PERSONAL');
+      expect((await rig.registry.deliver(deliverRequest({ channel: 'private' }))).status).toBe('duplicate');
+      expect(rig.connector.executed).toHaveLength(1);
+      const replyRef = rig.keys.refHasher().ref('private', TEST_RULE.sentRawId('bot1', '9001', 'wamid.PERSONAL15550000001'));
+      expect(await refs.lookup('private', 'bot1', replyRef)).toEqual({ conversationId: 'card:x:1', subject: 'x1', userId: 7 });
+    });
+
     it('replyRefs: the sent messages become keyed references of the conversation AFTER `sent` only, for an account only (never a raw id)', async () => {
       const refs = new ConversationMessageRefs(db.dataSource.getRepository(ConvMessageRefEntity), rig.keys);
       rig.targets.set('test', 'u2', { account: '4243', target: { address: '9002' }, userId: 8, conversationId: 'card:x:1', replyRefs: { subject: 'x1' } });

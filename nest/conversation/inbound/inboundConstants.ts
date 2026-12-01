@@ -12,24 +12,42 @@ import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRe
 import { mailRawId } from '../core/connectors/email/cjs';
 import { eventRawId as matrixEventRawId } from '../core/connectors/matrix/cjs';
 import { messageRawId as slackMessageRawId, parseSentRef } from '../core/connectors/slack/cjs';
+import { messageRawId as whatsappMessageRawId } from '../core/connectors/whatsapp/cjs';
 import type { PressBindingRule } from '../host/pressBindings';
 import type { ConversationLog, ConversationTraceOutcome } from '../ports';
 
 /**
- * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4): each webhook one received on
+ * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4, C9.5): each webhook one received on
  * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix is POLLED instead (no route: `MatrixFleet`), but shares the instances, the
  * router, the links and the deliveries.
  */
-export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix'] as const;
+export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix', 'whatsapp'] as const;
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 
 export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
 
 /**
  * The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one; Discord one
- * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there).
+ * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there); WhatsApp one (its « Callback URL »: the `GET` handshake and the signed
+ * `POST` notifications share it, only the method differs).
  */
-export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [] });
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [], whatsapp: ['webhook'] });
+
+/**
+ * The channels whose endpoint is first checked by an UNSIGNED `GET` handshake (lot C9.5: Meta's `hub.mode` / `hub.verify_token` / `hub.challenge`, made when the
+ * callback URL is saved). A generic switch: the route only lets a `GET` through for these channels, the CONNECTOR decides whether it answers (its own verify
+ * token, in constant time); every other channel accepts `POST` alone.
+ */
+export const HANDSHAKE_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp']);
+
+/**
+ * The channels whose connector leaves the dedupe of a redelivered update to the host (`InboundUpdateRouter`, `SeenUpdates`): WhatsApp — Meta redelivers a
+ * notification until it gets a 2xx. A redelivered update is acknowledged without running the chain again.
+ */
+export const REDELIVERY_DEDUPED_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp']);
+
+/** Whether a call of `method` may reach the channel's connector at all: `POST` always, `GET` only on a handshake channel (anything else is refused unread). */
+export const acceptsMethod = (channel: InboundChannel, method: string): boolean => method === 'POST' || (method === 'GET' && HANDSHAKE_CHANNELS.has(channel));
 
 /** The route a call names (the path's third segment; absent = the channel's only route), or null when the channel has no such route. */
 export function routeOf(channel: InboundChannel, route: string | undefined): string | null {
@@ -40,13 +58,15 @@ export function routeOf(channel: InboundChannel, route: string | undefined): str
 
 /**
  * The shape of an instance, per channel: Slack's workspace id, Discord's application id (a snowflake), the e-mail connector's mailbox name, Matrix's bot
- * account without its `@` (`<localpart>:<server>`, 64 characters at most: the key columns' width; the server may carry a port).
+ * account without its `@` (`<localpart>:<server>`, 64 characters at most: the key columns' width; the server may carry a port), WhatsApp's `phone_number_id`
+ * of the business number (digits: the connector's own shape, not the phone number people dial).
  */
 const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze({
   slack: /^[TE][A-Z0-9]{2,31}$/,
   discord: /^\d{17,20}$/,
   email: /^[A-Za-z0-9_.-]{1,64}$/,
   matrix: /^(?=.{3,64}$)[A-Za-z0-9_.-]+:[a-z0-9.-]+(?::\d{1,5})?$/,
+  whatsapp: /^\d{5,20}$/,
 });
 
 /** The instance of a path, of the channel's shape (`INSTANCE_SHAPES`). Anything else is refused before a lookup. */
@@ -108,6 +128,21 @@ export const MATRIX_PRESS_RULE: PressBindingRule = {
   messageFact: 'event',
   messageRawId: (_instance, chat, message) => matrixEventRawId(chat, message),
   sentRawId: (_instance, chat, sent) => matrixEventRawId(chat, sent),
+};
+
+/**
+ * WhatsApp's reply conventions (lot C9.5): a sent message is its `wamid` (`ExecuteOutcome.sent`), its raw id the connector's `messageRawId(<wamid>)`, the one an
+ * inbound reply's `replyToRef` (`context.id`, the message the person's « Reply » names) hashes. The `wamid` itself carries the recipient's number, so one
+ * message belongs to one person's conversation. The hub sends no button: the account, chat and message facts are never read. For the same reason a delivery
+ * row keeps NO `wamid` (`keepsSentIds: false`: `conv_delivery.sent_refs` is `[]`); the reply routing rests on the keyed `conv_message_ref` rows.
+ */
+export const WHATSAPP_PRESS_RULE: PressBindingRule = {
+  accountFact: 'user',
+  chatFact: 'user',
+  messageFact: 'message',
+  messageRawId: (_instance, _chat, message) => whatsappMessageRawId(message),
+  sentRawId: (_instance, _chat, sent) => whatsappMessageRawId(sent),
+  keepsSentIds: false,
 };
 
 /** The three traces of a channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */

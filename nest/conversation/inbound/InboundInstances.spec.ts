@@ -19,8 +19,11 @@ import { NotifyKeys } from '../notify/NotifyKeys';
 import { ConversationSecretError, type ConversationLog, type ConversationSecretKind } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
 import { DISCORD_APP, DISCORD_FIXTURES, discordHeaders, discordKeys, fakeDiscordToken } from '../testing/discordInteractions.testkit';
+import { ConversationKeyService } from '../host/ConversationKeyService';
 import { InboundInstances } from './InboundInstances';
+import { WhatsAppWindows } from './whatsappWindows';
 import { INBOUND_DEFAULTS, resolveInboundOptions, type InboundInstanceSpec } from './inboundOptions';
+import { WA_NUMBER_ID, WA_SECRETS, waHandshakeQuery, waNotification, waSignedHeaders, waText } from '../testing/whatsappWebhooks.testkit';
 
 const TOKEN = ['xoxb', 'FAKE', 'instances', 'EXAMPLE'].join('-');
 const SIGNING = randomBytes(16).toString('hex');
@@ -47,7 +50,7 @@ function build(specs: InboundInstanceSpec[], values: Record<string, { owner: num
   const list = { current: specs };
   const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
   const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
-  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), http, http, log, { list: async () => list.current }, locales);
+  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), http, http, http, log, { list: async () => list.current }, new WhatsAppWindows(new ConversationKeyService()), locales);
   return { instances, asked, registered, unregistered, traces, list };
 }
 
@@ -184,6 +187,73 @@ describe('InboundInstances', () => {
     expect(removed.unregistered).toEqual([`discord:${DISCORD_APP}`]);
     // An application id that is not a snowflake is never even built.
     const odd = build([{ ...discordSpec(), instance: 'T01' } as InboundInstanceSpec], DISCORD_VALUES);
+    await odd.instances.start();
+    expect(odd.instances.status()).toEqual([]);
+  });
+
+  const waSpec = (over: Record<string, unknown> = {}): InboundInstanceSpec =>
+    ({ channel: 'whatsapp', instance: WA_NUMBER_ID, accessToken: { ref: 'wa-at', ownerUserId: null }, appSecret: { ref: 'wa-as', ownerUserId: null }, verifyToken: { ref: 'wa-vt', ownerUserId: null }, address: '+15550000099', label: 'Hub', ...over }) as InboundInstanceSpec;
+  const WA_VALUES = {
+    'wa-at': { owner: null, kind: 'whatsapp.accessToken' as const, value: WA_SECRETS.accessToken },
+    'wa-as': { owner: null, kind: 'whatsapp.appSecret' as const, value: WA_SECRETS.appSecret },
+    'wa-vt': { owner: null, kind: 'whatsapp.verifyToken' as const, value: WA_SECRETS.verifyToken },
+  };
+
+  it('WhatsApp (lot C9.5): reads the three secrets by reference for their exact purposes, registers the number for deliveries, shows its public number, leaks nothing', async () => {
+    const { instances, asked, registered, traces } = build([waSpec()], WA_VALUES);
+    await instances.start();
+    expect(asked).toEqual([
+      ['wa-at', null, 'whatsapp.accessToken'],
+      ['wa-as', null, 'whatsapp.appSecret'],
+      ['wa-vt', null, 'whatsapp.verifyToken'],
+    ]);
+    expect(instances.status()).toEqual([{ channel: 'whatsapp', instance: WA_NUMBER_ID, state: 'ready', code: null }]);
+    expect(registered.map((connector) => `${connector.channel}:${connector.instance}`)).toEqual([`whatsapp:${WA_NUMBER_ID}`]);
+    expect(instances.get('whatsapp', WA_NUMBER_ID)).toMatchObject({ label: 'Hub', address: '+15550000099' });
+    const leaks = JSON.stringify(traces) + JSON.stringify(instances.status()) + JSON.stringify(instances.list('whatsapp'));
+    for (const secret of Object.values(WA_SECRETS)) expect(leaks).not.toContain(secret);
+  });
+
+  it('WhatsApp: the connector it builds verifies with the app secret and the verify token read by reference, and no other', async () => {
+    const { instances } = build([waSpec()], WA_VALUES);
+    await instances.start();
+    const { connector } = instances.get('whatsapp', WA_NUMBER_ID)!;
+    const body = JSON.stringify(waNotification([waText(1, 'hi')]));
+    const call = (headers: Record<string, string>) => ({ method: 'POST', rawBody: Buffer.from(body), headers });
+    expect(connector.verifyWebhook(call(waSignedHeaders(body)))).toEqual({ ok: true });
+    expect(connector.verifyWebhook(call(waSignedHeaders(body, WA_SECRETS.verifyToken)))).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
+    const handshake = (token: string) => ({ method: 'GET', rawBody: new Uint8Array(0), headers: {}, query: waHandshakeQuery(token) });
+    expect(connector.verifyWebhook(handshake(WA_SECRETS.verifyToken))).toEqual({ ok: true });
+    expect(connector.verifyWebhook(handshake(WA_SECRETS.appSecret))).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
+  });
+
+  it('WhatsApp: a secret stored for another purpose or owner, a malformed one, or a verify token equal to the app secret leaves no connector; a changed reference rebuilds it', async () => {
+    const wrongKind = build([waSpec()], { ...WA_VALUES, 'wa-as': { owner: null, kind: 'slack.signingSecret', value: WA_SECRETS.appSecret } });
+    await wrongKind.instances.start();
+    expect(wrongKind.instances.status()).toEqual([{ channel: 'whatsapp', instance: WA_NUMBER_ID, state: 'error', code: 'NOT_FOUND' }]);
+    expect(wrongKind.registered).toHaveLength(0);
+    const wrongOwner = build([waSpec()], { ...WA_VALUES, 'wa-vt': { owner: 7, kind: 'whatsapp.verifyToken', value: WA_SECRETS.verifyToken } });
+    await wrongOwner.instances.start();
+    expect(wrongOwner.instances.status()[0]).toMatchObject({ state: 'error', code: 'NOT_FOUND' });
+    const bad = build([waSpec()], { ...WA_VALUES, 'wa-at': { owner: null, kind: 'whatsapp.accessToken', value: 'has blanks in it' } });
+    await bad.instances.start();
+    expect(bad.instances.status()[0]).toMatchObject({ state: 'error', code: 'BAD_CONFIG' });
+    expect(JSON.stringify(bad.traces)).not.toContain('has blanks');
+    const same = build([waSpec()], { ...WA_VALUES, 'wa-vt': { owner: null, kind: 'whatsapp.verifyToken', value: WA_SECRETS.appSecret } });
+    await same.instances.start();
+    expect(same.instances.status()[0]).toMatchObject({ state: 'error', code: 'BAD_CONFIG' });
+    const version = build([waSpec({ apiVersion: 'latest' })], WA_VALUES);
+    await version.instances.start();
+    expect(version.instances.status()[0]).toMatchObject({ state: 'error', code: 'BAD_CONFIG' });
+    const rebuilt = build([waSpec()], { ...WA_VALUES, 'wa-at2': { owner: null, kind: 'whatsapp.accessToken', value: WA_SECRETS.accessToken.replace('access', 'rotate') } });
+    await rebuilt.instances.start();
+    const first = rebuilt.instances.get('whatsapp', WA_NUMBER_ID)?.connector;
+    rebuilt.list.current = [waSpec({ accessToken: { ref: 'wa-at2', ownerUserId: null } })];
+    await rebuilt.instances.sync();
+    expect(rebuilt.instances.get('whatsapp', WA_NUMBER_ID)?.connector).not.toBe(first);
+    expect(rebuilt.unregistered).toEqual([`whatsapp:${WA_NUMBER_ID}`]);
+    // A phone number id that is not digits is never built.
+    const odd = build([waSpec({ instance: '+15550000099' })], WA_VALUES);
     await odd.instances.start();
     expect(odd.instances.status()).toEqual([]);
   });

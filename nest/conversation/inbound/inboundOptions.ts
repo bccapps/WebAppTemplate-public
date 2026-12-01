@@ -96,7 +96,35 @@ export interface MatrixInstanceSpec {
   lang?: string | null;
 }
 
-export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec | MatrixInstanceSpec;
+/**
+ * A WhatsApp business number on Meta's Cloud API (lot C9.5): the `phone_number_id` is the instance (digits, NOT the number people dial), the callback URL
+ * `/api/v1/conversation/raw-webhooks/whatsapp/<phoneNumberId>` takes both Meta's `GET` handshake (the verify token, constant time) and the signed `POST`
+ * notifications (`X-Hub-Signature-256` over the raw bytes, the app secret). Only the official Cloud API is spoken to, at `graph.facebook.com` (a fixed host). A
+ * free message goes out only within 24 hours of the person's last message (the host records it: `WhatsAppWindows`); outside it nothing is sent (`OUTSIDE_WINDOW`:
+ * no template in this lot). A person's phone number is personal data: it is the link's address, never shown, traced or logged.
+ */
+export interface WhatsAppInstanceSpec {
+  channel: 'whatsapp';
+  /** The `phone_number_id` of the business number (`\d{5,20}`): the connector's instance, the webhook path's second segment. */
+  instance: string;
+  /** The system user's access token, read by reference (`whatsapp.accessToken`). */
+  accessToken: InboundSecretRef;
+  /** The Meta app's secret, read by reference (`whatsapp.appSecret`): verifies every notification. */
+  appSecret: InboundSecretRef;
+  /** The verify token typed in Meta's webhook configuration, read by reference (`whatsapp.verifyToken`): different from the app secret. */
+  verifyToken: InboundSecretRef;
+  /** The Graph API version in the URL (`v23.0`); absent = `WHATSAPP_API_VERSION` (the host chooses: versions expire, the connector invents none). */
+  apiVersion?: string | null;
+  /** The number people write to, as they dial it (`+15550000099`: shown on the linking screen, public), or null. */
+  address?: string | null;
+  /** A public name shown on the linking screen (the business's), or null. */
+  label?: string | null;
+}
+
+/** The Graph API version the module speaks when the spec names none. A versioned call to an expired version is upgraded by Meta to the oldest one still served; to confirm at each deployment. */
+export const WHATSAPP_API_VERSION = 'v23.0';
+
+export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec | MatrixInstanceSpec | WhatsAppInstanceSpec;
 
 /** The app's list of webhook instances, read at start-up and again every `reconcileMs` (and on `InboundInstances.sync()`). */
 export interface InboundInstanceSource {
@@ -111,6 +139,8 @@ export interface ConversationInboundOptions {
   slackHttp?: Type<HttpClient>;
   /** The HTTP client of Discord's API (default: `discordHttpClient()`: https to `discord.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   discordHttp?: Type<HttpClient>;
+  /** The HTTP client of WhatsApp's Cloud API (default: `whatsappHttpClient()`: https to `graph.facebook.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
+  whatsappHttp?: Type<HttpClient>;
   /**
    * The domain of the Message-IDs an inbound mail may reply to (`isOwnMessageId`): default the notifier's `notify.email.messageIdDomain`, which minted the
    * Message-IDs of the mails people answer. Required when the notifier has no e-mail.
@@ -136,6 +166,8 @@ export interface InboundRuntimeOptions {
   maxQueued: number;
   /** Most webhook calls a minute per client address and route (the controller's `@Throttle`, `inboundControllerOf`). */
   perMinute: number;
+  /** Lot C9.5: most unsigned `GET` handshakes a minute PER INSTANCE, whoever calls (beyond, the uniform refusal without any check): the verify token cannot be guessed by many addresses at once. */
+  handshakePerMinute: number;
   /** Matrix (lot C9.4): the poll lease of an account, and the wait of a worker that does not hold it. */
   matrixLeaseMs: number;
   matrixIdleMs: number;
@@ -146,6 +178,7 @@ export const INBOUND_DEFAULTS = Object.freeze({
   handlerTimeoutMs: 30_000,
   maxQueued: 200,
   perMinute: 300,
+  handshakePerMinute: 30,
   /** Matrix poll lease (lot C9.4): renewed after each poll and before each update; must outlast a long poll (25 s + room reads) and one handler (30 s). */
   matrixLeaseMs: 120_000,
   /** How long a worker that does not hold a Matrix account's lease waits before asking again. */
@@ -167,6 +200,7 @@ export function resolveInboundOptions(options: ConversationInboundOptions = {}, 
     handlerTimeoutMs: INBOUND_DEFAULTS.handlerTimeoutMs,
     maxQueued: INBOUND_DEFAULTS.maxQueued,
     perMinute: inboundPerMinuteOf(options),
+    handshakePerMinute: INBOUND_DEFAULTS.handshakePerMinute,
     matrixLeaseMs: INBOUND_DEFAULTS.matrixLeaseMs,
     matrixIdleMs: INBOUND_DEFAULTS.matrixIdleMs,
   };
@@ -179,3 +213,5 @@ export const CONVERSATION_INBOUND_SOURCE = Symbol('CONVERSATION_INBOUND_SOURCE')
 export const CONVERSATION_SLACK_HTTP = Symbol('CONVERSATION_SLACK_HTTP');
 /** The `HttpClient` Discord's connectors speak through. */
 export const CONVERSATION_DISCORD_HTTP = Symbol('CONVERSATION_DISCORD_HTTP');
+/** The `HttpClient` WhatsApp's connectors speak through. */
+export const CONVERSATION_WHATSAPP_HTTP = Symbol('CONVERSATION_WHATSAPP_HTTP');

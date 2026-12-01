@@ -26,6 +26,12 @@ export interface PressBindingRule {
   messageRawId(instance: string, chat: string, message: string): string;
   /** The raw id of a message the connector reported sent to `chat` (`ExecuteOutcome.sent` entry), the same convention. */
   sentRawId(instance: string, chat: string, sent: string): string;
+  /**
+   * Whether `conv_delivery.sent_refs` may keep the connector's own ids of what it sent (default: yes, they serve an `edit`). `false` for a channel whose
+   * message ids embed personal data (WhatsApp: a `wamid` carries the recipient's phone number in base64) and which cannot edit a message: the row then keeps
+   * `[]` (it still says « delivered », so a resend is a duplicate), and the reply routing rests on the KEYED references of `conv_message_ref` alone.
+   */
+  readonly keepsSentIds?: boolean;
 }
 
 /** The rules by channel kind. A channel with no rule has no resolvable press: its cards store no handle and every press is refused. */

@@ -54,4 +54,12 @@ export class ConvChannelLinkEntity {
 
   @Column({ name: 'created_at', type: 'bigint', transformer: epochMillis })
   createdAt: number;
+
+  /**
+   * WhatsApp only (lot C9.5): host ms of the person's last message to the business number — the start of her 24-hour customer-service window. Written by one
+   * conditional statement that only moves it forward (`ConversationLinkService.touchInbound`); null = unknown (a link of another channel, or no message since
+   * the column was added): a delivery that needs it is then refused. Nullable, added.
+   */
+  @Column({ name: 'last_inbound_at', type: 'bigint', nullable: true, transformer: epochMillis })
+  lastInboundAt: number | null;
 }

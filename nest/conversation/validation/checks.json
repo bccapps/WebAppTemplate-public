@@ -1425,6 +1425,72 @@
       "mustNotHappen": []
     },
     {
+      "id": "conversation.channel.whatsapp.refused",
+      "module": "conversation",
+      "title": "Un appel du webhook WhatsApp n'est lu qu'après sa signature ; le GET ne répond que pour le jeton exact",
+      "description": "InboundWebhooks.receive (lot C9.5) : rien n'a été lu avant nous (corps d'un POST déjà analysé = violation READ_BEFORE_VERIFIED ; un GET portant un corps : info BODY_ON_HANDSHAKE), canal, route, instance (id du numéro) et méthode connus (POST ; GET seulement pour un canal à poignée de main, sinon BAD_METHOD), puis le connecteur vérifie X-Hub-Signature-256 sur les OCTETS BRUTS en temps constant, et seulement alors le corps est analysé. Le GET (hub.mode, hub.verify_token, hub.challenge) n'est pas signé : au plus 30 par instance et par minute, quel que soit l'appelant (THROTTLED, jeton non comparé), et le défi n'est répété que pour le jeton exact (temps constant, par le connecteur). Tout refus : 401 REFUSED ; info + code (BAD_SIGNATURE, MISSING_SIGNATURE, BAD_METHOD, BODY_ON_HANDSHAKE, THROTTLED, UNKNOWN_INSTANCE, UNKNOWN_ROUTE, NO_RAW_BODY, NOT_JSON, TOO_LARGE, BUSY, INSTANCE_<code>). Jamais un en-tête, un secret, un jeton, un défi ni un numéro.",
+      "scenario": "Meta enregistre l'URL de rappel (GET de vérification) puis appelle le webhook ; un inconnu appelle avec une mauvaise signature, un mauvais jeton de vérification, une autre méthode, un numéro inconnu ou en rafale ; l'administrateur change un secret.",
+      "expect": {
+        "traces": [
+          "conversation.channel.whatsapp.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.whatsapp.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.whatsapp.inbound",
+      "module": "conversation",
+      "title": "Un message WhatsApp vérifié va aux gestionnaires, l'expéditeur identifié par l'hôte ; la fenêtre de 24 h est notée",
+      "description": "InboundWebhooks + InboundUpdateRouter (lot C9.5) : la poignée de main GET acceptée est tracée ok HANDSHAKE (aucune valeur) ; le POST reçoit un 200 vide aussitôt, les messages sont remis ensuite dans l'ordre : gestionnaire de liaison du module d'abord (le code seul ou link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT, DISPATCH_FAILED). L'identité est une liaison par code de CE numéro, jamais un identifiant déclaré (DP-1). L'heure de chaque message est notée pour la fenêtre de 24 h (un échec d'écriture : info WINDOW_NOT_RECORDED). info : IGNORED_<code> (OTHER_NUMBER, STALE_MESSAGE, MEDIA_UNSUPPORTED, NOT_DIRECT, STATUS_*…), UNHANDLED, DUPLICATE_UPDATE (une nouvelle livraison de Meta, même updateRef : acquittée, rien relancé), INSTANCE_READY. Jamais un texte, un numéro de téléphone, un identifiant de message ni un compte.",
+      "scenario": "Une personne écrit le code de liaison au numéro du hub, répond (« Répondre » WhatsApp) à une notification, ou écrit un message que le hub ne prend pas ; Meta renvoie une livraison.",
+      "expect": {
+        "traces": [
+          "conversation.channel.whatsapp.inbound"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string",
+        "kind": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.whatsapp.inbound:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.whatsapp.delivered",
+      "module": "conversation",
+      "title": "Une livraison WhatsApp part vers SON numéro, dans sa fenêtre de 24 h, réservée une fois",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.5) : l'adresse est le numéro de la liaison par code de la personne (jamais une adresse donnée par l'application ou un message), vérifié AVANT tout appel : sa référence à clé doit égaler le sender_ref de la liaison, sinon PEER_UNVERIFIED (échec fermé) ; la fenêtre de 24 h doit être ouverte (dernier message de la personne, de la liaison ou de ce processus, de moins de 24 h), sinon OUTSIDE_WINDOW (permanent, rien de réservé ni d'envoyé, aucun modèle dans ce lot). Morceaux de 4000 unités, trois au plus ; réservation (canal, instance, destinataire, clé) ; les wamid envoyés retenus sous la conversation (« Répondre » y revient). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, PEER_UNVERIFIED, OUTSIDE_WINDOW, RATE_LIMITED, TOKEN_INVALID, SEND_UNCONFIRMED…). Jamais un numéro, une référence ni un texte.",
+      "scenario": "Une notification d'une personne liée à WhatsApp part (règle qui nomme WhatsApp) alors que son dernier message date de moins ou de plus de 24 h ; la personne teste son canal.",
+      "expect": {
+        "traces": [
+          "conversation.channel.whatsapp.delivered"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "status": "string",
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
       "id": "conversation.matrix.poll-single",
       "module": "conversation",
       "title": "Chaque compte Matrix est relevé par un seul processus, son jeton de reprise écrit par lui seul",

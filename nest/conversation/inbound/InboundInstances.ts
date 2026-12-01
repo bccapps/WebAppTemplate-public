@@ -14,6 +14,7 @@ import { DiscordConnector } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { MatrixConnector } from '../core/connectors/matrix/cjs';
 import { SlackConnector } from '../core/connectors/slack/cjs';
+import { WhatsAppConnector } from '../core/connectors/whatsapp/cjs';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { NotifyKeys } from '../notify/NotifyKeys';
@@ -27,6 +28,8 @@ import {
   CONVERSATION_INBOUND_OPTIONS,
   CONVERSATION_INBOUND_SOURCE,
   CONVERSATION_SLACK_HTTP,
+  CONVERSATION_WHATSAPP_HTTP,
+  WHATSAPP_API_VERSION,
   type DiscordInstanceSpec,
   type EmailInstanceSpec,
   type InboundInstanceSource,
@@ -34,7 +37,9 @@ import {
   type InboundRuntimeOptions,
   type MatrixInstanceSpec,
   type SlackInstanceSpec,
+  type WhatsAppInstanceSpec,
 } from './inboundOptions';
+import { WhatsAppWindows } from './whatsappWindows';
 
 /** One webhook instance running in this process: its connector (holding its secrets privately) and its public facts. */
 export interface InboundInstance {
@@ -43,7 +48,7 @@ export interface InboundInstance {
   connector: Connector;
   /** Public name (a workspace's), or null. */
   label: string | null;
-  /** Public address to write to (an inbound mailbox; a Matrix bot's account id `@bot:server`), or null. */
+  /** Public address to write to (an inbound mailbox; a Matrix bot's account id `@bot:server`; the business number people dial on WhatsApp), or null. */
   address: string | null;
   /**
    * The HTTP answer of an accepted call when the channel words it per call (Discord: its interaction responses, in the sender's language: lot C9.3);
@@ -64,7 +69,7 @@ interface BuiltInstance {
 }
 
 /** The channels whose instances join the module's connector registry (deliveries to a person); an inbound mailbox only receives. */
-const DELIVERING: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['slack', 'discord', 'matrix']);
+const DELIVERING: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['slack', 'discord', 'matrix', 'whatsapp']);
 
 /** A Matrix poll connector, or the code of why it could not be built (the account's token refused by the store, a malformed configuration). */
 export type MatrixPollConnector = { ok: true; connector: MatrixConnector } | { ok: false; code: string };
@@ -105,7 +110,7 @@ class InboundSetupError extends Error {
  * The webhook instances of the process (lots C9.1, C9.2, C9.3): the app's list (`inbound.instances`, read at start-up, every 30 s on EVERY process — a webhook
  * may reach any API process — and on `sync()`), each spec built into its connector with its secrets read BY REFERENCE through the secrets port at that
  * moment (`slack.botToken`, `slack.signingSecret`, `email.inboundKey`, `discord.botToken`, `discord.publicKey`: exact owner and purpose, fail closed) and
- * handed to the connector privately — never kept here, never traced. A Slack workspace and a Discord application also join the module's connector
+ * handed to the connector privately — never kept here, never traced. A Slack workspace, a Discord application, a Matrix bot account and a WhatsApp business number also join the module's connector
  * registry (deliveries to a person: `ConversationChannelDeliveries`); an inbound mailbox only receives (the notifier sends the mails people answer). A spec that fails (a secret refused, a malformed id) leaves no connector
  * behind: its webhooks get the uniform refusal and `status()` names the code. A changed spec (a rotated secret: a new reference) rebuilds the connector.
  */
@@ -126,8 +131,11 @@ export class InboundInstances implements OnApplicationShutdown {
     @Inject(CONVERSATION_INBOUND_OPTIONS) private readonly options: InboundRuntimeOptions,
     @Inject(CONVERSATION_SLACK_HTTP) private readonly slackHttp: HttpClient,
     @Inject(CONVERSATION_DISCORD_HTTP) private readonly discordHttp: HttpClient,
+    @Inject(CONVERSATION_WHATSAPP_HTTP) private readonly whatsappHttp: HttpClient,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
+    /** WhatsApp (lot C9.5): where each business number's connector reads the 24-hour window (the router notes each verified message in it). */
+    private readonly windows: WhatsAppWindows,
     /** The words of Discord's ephemeral answers (the module's locales); absent: the keys themselves (a missing translation shows). */
     @Optional() private readonly locales?: LocaleService,
   ) {}
@@ -229,7 +237,7 @@ export class InboundInstances implements OnApplicationShutdown {
       this.remove(key);
       if (DELIVERING.has(spec.channel)) this.connectors.register(connector);
       // The public address people write to: an inbound mailbox's, a Matrix bot's account id (the one a person invites to a direct room).
-      const address = spec.channel === 'email' ? (spec.address ?? null) : spec.channel === 'matrix' ? `@${spec.instance}` : null;
+      const address = spec.channel === 'email' || spec.channel === 'whatsapp' ? (spec.address ?? null) : spec.channel === 'matrix' ? `@${spec.instance}` : null;
       this.running.set(key, { fingerprint, spec, instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(answer === undefined ? {} : { answer }), ...(verifiedAt === null ? {} : { verifiedAt }) } });
       traceChannel(this.log, spec.channel, 'inbound', 'info', { code: 'INSTANCE_READY', instance: spec.instance });
     } catch (error) {
@@ -270,6 +278,7 @@ export class InboundInstances implements OnApplicationShutdown {
     if (spec.channel === 'slack') return { connector: await this.slack(spec) };
     if (spec.channel === 'discord') return this.discord(spec);
     if (spec.channel === 'matrix') return { connector: await this.matrix(spec, null) };
+    if (spec.channel === 'whatsapp') return { connector: await this.whatsapp(spec) };
     return { connector: await this.email(spec) };
   }
 
@@ -322,6 +331,32 @@ export class InboundInstances implements OnApplicationShutdown {
         notices,
         redactor: maskKnownSecrets,
         tracer: connectorTracerOf(this.log),
+      });
+    } catch {
+      throw new InboundSetupError('BAD_CONFIG');
+    }
+  }
+
+  /**
+   * Lot C9.5: the access token, the app secret and the verify token read by reference (`whatsapp.accessToken`, `whatsapp.appSecret`, `whatsapp.verifyToken`: exact
+   * owner and purpose, fail closed) and handed to the connector privately. The HTTP client is the module's (`graph.facebook.com` only), the `window` the host's
+   * (`WhatsAppWindows.portFor`: the connector refuses a free message to a person whose window it knows closed, before any call). A malformed id, secret, token
+   * or version — or a verify token equal to the app secret — is `BAD_CONFIG`, never named.
+   */
+  private async whatsapp(spec: WhatsAppInstanceSpec): Promise<Connector> {
+    const accessToken = await this.secrets.reveal(spec.accessToken.ref, spec.accessToken.ownerUserId, CONVERSATION_SECRET_KINDS.whatsappAccessToken);
+    const appSecret = await this.secrets.reveal(spec.appSecret.ref, spec.appSecret.ownerUserId, CONVERSATION_SECRET_KINDS.whatsappAppSecret);
+    const verifyToken = await this.secrets.reveal(spec.verifyToken.ref, spec.verifyToken.ownerUserId, CONVERSATION_SECRET_KINDS.whatsappVerifyToken);
+    try {
+      return new WhatsAppConnector({
+        accessToken,
+        appSecret,
+        verifyToken,
+        phoneNumberId: spec.instance,
+        apiVersion: spec.apiVersion ?? WHATSAPP_API_VERSION,
+        http: this.whatsappHttp,
+        window: this.windows.portFor(spec.instance),
+        redactor: maskKnownSecrets,
       });
     } catch {
       throw new InboundSetupError('BAD_CONFIG');
