@@ -56,6 +56,13 @@ export const CONVERSATION_SECRET_KINDS = {
   slackSigningSecret: 'slack.signingSecret',
   /** The HMAC key shared with an inbound e-mail relay: verifies every mail it posts before anything is read (lot C9.1). */
   emailInboundKey: 'email.inboundKey',
+  /** The bot token of a Discord application (lot C9.3): sent in the `Authorization: Bot …` header of the bot's calls only. */
+  discordBotToken: 'discord.botToken',
+  /**
+   * The public key of a Discord application (lot C9.3, 64 hex characters): verifies the Ed25519 signature of every interaction before anything is read.
+   * Not a secret, but kept in the same store as the token (one place for the application's credentials, read by reference the same way).
+   */
+  discordPublicKey: 'discord.publicKey',
 } as const;
 
 export type ConversationSecretKind = (typeof CONVERSATION_SECRET_KINDS)[keyof typeof CONVERSATION_SECRET_KINDS];

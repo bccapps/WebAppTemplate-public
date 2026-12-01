@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-// Lots C9.1, C9.2 — the links panel of a channel linked by code, as static markup: Slack and e-mail words, the message to send, the countdown, used and
+// Lots C9.1, C9.2, C9.3 — the links panel of a channel linked by code, as static markup: Slack, Discord and e-mail words, the message to send, the countdown, used and
 // expired codes, unavailable, links and unlink, Quest.
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -37,7 +37,10 @@ describe('ConversationChannelLinksView', () => {
     expect(linkMessageOf('slack', CODE)).toBe(`link ${CODE}`);
     expect(linkMessageOf('email', CODE)).toBe(CODE);
     expect(channelLabelKey('email', 'links')).toBe('conversation.channels.email.links');
-    expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.slack.links');
+    expect(channelLabelKey('matrix', 'links')).toBe('conversation.channels.slack.links');
+    // Lot C9.3: Discord has its words and its slash command (HTTP interactions: a plain direct message never reaches the hub).
+    expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.discord.links');
+    expect(linkMessageOf('discord', CODE)).toBe(`/vx link code:${CODE}`);
     expect(channelOf([slack(), email()], 'email')?.channel).toBe('email');
     expect(channelOf(null, 'email')).toBeNull();
   });
@@ -75,6 +78,18 @@ describe('ConversationChannelLinksView', () => {
     const mail = render({ name: 'email', channel: email(), code: { value: { code: CODE, expiresAt: NOW + 300_000, instance: 'mail', username: null, address: 'reply@hub.example' }, linksAtRequest: 0 } });
     expect(mail).toContain(`>${CODE}<`);
     expect(mail).toContain('[conversation.channels.email.codeHelp]');
+  });
+
+  it('Discord (lot C9.3): its own words, the bot\'s name, the slash command to type in a direct message with it', () => {
+    const discord: ConversationChannelDto = { channel: 'discord', available: true, bots: [{ instance: '100000000000000001', scope: 'operator', username: 'Hub bot' }], links: [] };
+    const value = { code: CODE, expiresAt: NOW + 300_000, instance: '100000000000000001', username: 'Hub bot' };
+    const html = render({ name: 'discord', channel: discord, code: { value, linksAtRequest: 0 }, onCopy: () => undefined });
+    expect(html).toContain('Hub bot');
+    expect(html).toContain('[conversation.channels.discord.link]');
+    expect(html).toContain(`/vx link code:${CODE}`);
+    expect(html).toContain('[conversation.channels.discord.codeHelp]');
+    expect(html).toContain('[conversation.channels.discord.copy]');
+    expect(render({ name: 'discord', channel: null })).toContain('[conversation.channels.discord.unavailable]');
   });
 
   it('shows an error by its code only', () => {

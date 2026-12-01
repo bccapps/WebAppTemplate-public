@@ -10,17 +10,19 @@
 // The router of the webhook channels (lots C9.1, C9.2): who sent an update (DP-1: a code link of THIS instance, or for an e-mail reply the verified address
 // the replied-to mail went to; never an id the update declares), the module's link-code handler first, the app's handlers isolated.
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import type { Connector, IngestedUpdate } from '../core/connectors/core/cjs';
+import { ingestWebhook, maskKnownSecrets, type Connector, type IngestedUpdate } from '../core/connectors/core/cjs';
+import { DiscordConnector, userRawId } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import type { ConversationCardResolver } from '../host/ConversationCardResolver';
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import type { ConversationLinkService, RedeemInput } from '../links/ConversationLinkService';
-import type { ConversationMessageRefs, MessageRefHit } from '../links/ConversationMessageRefs';
+import { LAST_SENT_WINDOW_MS, type ConversationMessageRefs, type MessageRefHit } from '../links/ConversationMessageRefs';
 import type { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import type { ConversationDirectory, ConversationLog, ConversationTraceOutcome } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
+import { DISCORD_APP, DISCORD_USER, discordCommand, discordHeaders, discordKeys, fakeDiscordToken } from '../testing/discordInteractions.testkit';
 import { resolveInboundOptions } from './inboundOptions';
 import { InboundLinkCodeHandler, InboundUpdateRouter, type InboundUpdateHandler } from './InboundUpdateRouter';
 
@@ -31,6 +33,10 @@ const ALICE_MAIL = 'alice@example.test';
 interface World {
   links: ConvChannelLinkEntity[];
   refs: Map<string, MessageRefHit>;
+  /** `<channel>|<instance>|<userId>` → the last reference recorded for that person (`latestFor`). */
+  latest: Map<string, MessageRefHit>;
+  /** The recency window each `latestFor` call carried. */
+  latestWindows: Array<{ now: number; maxAgeMs: number } | undefined>;
   verified: Map<number, string>;
   account: Map<number, string>;
   inactive: Set<number>;
@@ -49,7 +55,13 @@ function build(world: World, handlerTimeoutMs = 30_000) {
       return 'linked';
     },
   } as unknown as ConversationLinkService;
-  const refs = { lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`) } as unknown as ConversationMessageRefs;
+  const refs = {
+    lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`),
+    latestFor: async (channel: string, instance: string, userId: number, within?: { now: number; maxAgeMs: number }) => {
+      world.latestWindows.push(within);
+      return world.latest.get(`${channel}|${instance}|${userId}`);
+    },
+  } as unknown as ConversationMessageRefs;
   const targets = { get: async (userId: number) => (world.verified.has(userId) ? { channel: 'email', address: world.verified.get(userId), secretRef: null, verified: true } : null) } as unknown as ConversationNotifyTargets;
   const directory: ConversationDirectory = { isActive: async (userId) => !world.inactive.has(userId), isAdmin: async () => false, verifiedEmailOf: async (userId) => world.account.get(userId) ?? null };
   const router = new InboundUpdateRouter(
@@ -90,7 +102,7 @@ function slackText(ref: string, text: string, replyToRef?: string): IngestedUpda
   } as IngestedUpdate;
 }
 
-const empty = (): World => ({ links: [], refs: new Map(), verified: new Map(), account: new Map(), inactive: new Set(), redeemed: [] });
+const empty = (): World => ({ links: [], refs: new Map(), latest: new Map(), latestWindows: [], verified: new Map(), account: new Map(), inactive: new Set(), redeemed: [] });
 
 describe('InboundUpdateRouter — identity', () => {
   beforeAll(() => useTestKeyEnv());
@@ -149,6 +161,43 @@ describe('InboundUpdateRouter — identity', () => {
     const update = slackText(ref('slack', 'usr:T01:U01'), 'x', replyTo) as Extract<IngestedUpdate, { type: 'inbound' }>;
     expect(await context.replyTargetOf(update, ALICE)).toEqual({ conversationId: 'msg:c1', subject: 'm1', userId: ALICE });
     expect(await context.replyTargetOf(update, 8)).toBeNull();
+  });
+});
+
+describe('InboundUpdateRouter — Discord (lot C9.3)', () => {
+  beforeAll(() => useTestKeyEnv());
+
+  it('`/vx link code:<code>` typed in a direct message (the connector\'s parse) is consumed: the person\'s keyed reference, her `user:<id>` address, her label', async () => {
+    const world = empty();
+    const { router, keys, ref } = build(world);
+    const discordKeyPair = discordKeys();
+    const discord = new DiscordConnector({ token: fakeDiscordToken(), publicKey: discordKeyPair.publicKeyHex, applicationId: DISCORD_APP, http: { request: async () => ({ status: 200, body: '{}', headers: {} }) } });
+    const body = JSON.stringify(discordCommand({ id: '100000000000000111', sub: 'link', option: 'code', value: CODE }));
+    const ingested = ingestWebhook(discord, { method: 'POST', headers: discordHeaders(discordKeyPair, body), rawBody: Buffer.from(body), endpoint: 'interactions' }, { context: { t: 1, refOf: keys.refHasher().forChannel('discord') }, redactor: maskKnownSecrets });
+    expect(ingested.ok).toBe(true);
+    const [update] = (ingested as { updates: IngestedUpdate[] }).updates;
+    const context = router.contextFor('discord', discord, 'interactions', 1);
+    expect(await router.dispatch(update, context)).toBe('handled');
+    expect(world.redeemed).toEqual([expect.objectContaining({ channel: 'discord', instance: DISCORD_APP, code: CODE, senderRef: ref('discord', userRawId(DISCORD_USER)), address: `user:${DISCORD_USER}`, label: 'Ana', lang: 'fr' })]);
+    expect(JSON.stringify(world.redeemed)).not.toContain(`"${DISCORD_USER}"`);
+  });
+
+  it('the last message sent to THAT person through THIS instance (a command cannot name the message it answers); none for another person', async () => {
+    const world = empty();
+    const { router } = build(world);
+    world.latest.set(`discord|${DISCORD_APP}|${ALICE}`, { conversationId: 'msg:c9', subject: '', userId: ALICE });
+    const context = router.contextFor('discord', connector('discord', DISCORD_APP), 'interactions', 1);
+    expect(await context.lastSentTo(ALICE)).toEqual({ conversationId: 'msg:c9', subject: '', userId: ALICE });
+    expect(await context.lastSentTo(8)).toBeNull();
+    expect(await router.contextFor('discord', connector('discord', '100000000000000099'), 'interactions', 1).lastSentTo(ALICE)).toBeNull();
+  });
+
+  it('RB3 C9.3 M1: the last message counts only within 24 hours of the call (the window is handed to the store)', async () => {
+    const world = empty();
+    const { router } = build(world);
+    await router.contextFor('discord', connector('discord', DISCORD_APP), 'interactions', 5_000_000).lastSentTo(ALICE);
+    expect(world.latestWindows).toEqual([{ now: 5_000_000, maxAgeMs: 24 * 3_600_000 }]);
+    expect(LAST_SENT_WINDOW_MS).toBe(86_400_000);
   });
 });
 

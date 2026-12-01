@@ -17,7 +17,7 @@ import { ConversationChannelLinksView, type IssuedChannelCode } from './Conversa
 const CODE_REFRESH_MS = 3_000;
 
 export interface ConversationChannelLinksProps {
-  /** The channel linked by code (`slack`, `email`). */
+  /** The channel linked by code (`slack`, `email`, `discord`). */
   channel: string;
   surface?: string;
   linkDisabled?: boolean;
@@ -28,7 +28,7 @@ export interface ConversationChannelLinksProps {
 
 const codeOf = (error: unknown): string => (typeof error === 'object' && error !== null && 'code' in error ? String((error as ConversationApiError).code) : 'UNKNOWN');
 
-/** Lots C9.1, C9.2 — the person's links of one channel on the `channels` routes of the module (see `ConversationChannelLinksView`). */
+/** Lots C9.1, C9.2, C9.3 — the person's links of one channel on the `channels` routes of the module (see `ConversationChannelLinksView`). */
 export function ConversationChannelLinks({ channel: name, surface, linkDisabled, onCopy, onChange }: ConversationChannelLinksProps) {
   const [channel, setChannel] = useState<ConversationChannelDto | null>(null);
   const [loading, setLoading] = useState(true);

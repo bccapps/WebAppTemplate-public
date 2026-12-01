@@ -15,7 +15,7 @@ import { ConversationCardResolver } from '../host/ConversationCardResolver';
 import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationLinkService } from '../links/ConversationLinkService';
-import { ConversationMessageRefs, type MessageRefHit } from '../links/ConversationMessageRefs';
+import { ConversationMessageRefs, LAST_SENT_WINDOW_MS, type MessageRefHit } from '../links/ConversationMessageRefs';
 import { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
@@ -51,6 +51,11 @@ export interface InboundUpdateContext {
   identityOf(update: IngestedUpdate): Promise<InboundIdentity | null>;
   /** The conversation of the message an inbound replies to, when the hub sent it to `userId` through THIS instance (`conv_message_ref`); else null. */
   replyTargetOf(update: InboundMessage, userId: number): Promise<MessageRefHit | null>;
+  /**
+   * The conversation of the LAST message the hub sent `userId` through THIS instance and remembered (`replyRefs`), else null (lot C9.3): for a channel
+   * whose replies cannot name the message they answer (a Discord command). The app decides whether a command is such a reply.
+   */
+  lastSentTo(userId: number): Promise<MessageRefHit | null>;
   /** The card a press names, resolved for THIS instance (signature, expiry, account, conversation and message checked); `{ ok: false, code }` otherwise. */
   resolvePress(update: InboundPress): Promise<PressResult>;
 }
@@ -163,6 +168,7 @@ export class InboundUpdateRouter {
       now,
       identityOf: (update) => this.identityOf(channel, instance, update),
       replyTargetOf: (update, userId) => this.replyTargetOf(channel, instance, update, userId),
+      lastSentTo: async (userId) => (await this.refs.latestFor(channel, instance, userId, { now, maxAgeMs: LAST_SENT_WINDOW_MS })) ?? null,
       resolvePress: async (update) => {
         const result = await resolvePress(connector, { envelope: update.envelope, data: update.data, origin: update.origin }, { codec: this.connectors.codec, resolver: this.cards.forChannel(channel, instance), now, tracer });
         traceChannel(this.log, channel, 'inbound', result.ok ? 'ok' : 'info', { code: result.ok === false ? `PRESS_${result.code}` : 'PRESS', instance });

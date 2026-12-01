@@ -8,7 +8,9 @@
  */
 
 import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
-import { maskKnownSecrets, type Connector, type HttpClient } from '../core/connectors/core/cjs';
+import { LocaleService } from '../../common/services/LocaleService';
+import { maskKnownSecrets, type Connector, type HttpAnswer, type HttpClient, type IngestedUpdate } from '../core/connectors/core/cjs';
+import { DiscordConnector } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { SlackConnector } from '../core/connectors/slack/cjs';
 import { ConversationConnectors } from '../host/ConversationConnectors';
@@ -16,11 +18,14 @@ import { ConversationSecrets } from '../host/ConversationSecrets';
 import { NotifyKeys } from '../notify/NotifyKeys';
 import { CONVERSATION_LOG, CONVERSATION_SECRET_KINDS, ConversationSecretError, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
-import { isInstanceOf, traceChannel, type InboundChannel } from './inboundConstants';
+import { discordAnswerOf, discordNoticesOf } from './discordAnswers';
+import { isInboundChannel, isInstanceOf, traceChannel, type InboundChannel } from './inboundConstants';
 import {
+  CONVERSATION_DISCORD_HTTP,
   CONVERSATION_INBOUND_OPTIONS,
   CONVERSATION_INBOUND_SOURCE,
   CONVERSATION_SLACK_HTTP,
+  type DiscordInstanceSpec,
   type EmailInstanceSpec,
   type InboundInstanceSource,
   type InboundInstanceSpec,
@@ -37,7 +42,21 @@ export interface InboundInstance {
   label: string | null;
   /** Public address to write to (an inbound mailbox), or null. */
   address: string | null;
+  /**
+   * The HTTP answer of an accepted call when the channel words it per call (Discord: its interaction responses, in the sender's language: lot C9.3);
+   * absent = the updates' own (`httpAnswerOf`). Called synchronously by the webhook entry, before the updates are handed over.
+   */
+  answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
 }
+
+/** A connector built from a spec, and its answer hook when the channel has one. */
+interface BuiltInstance {
+  connector: Connector;
+  answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
+}
+
+/** The channels whose instances join the module's connector registry (deliveries to a person); an inbound mailbox only receives. */
+const DELIVERING: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['slack', 'discord']);
 
 /** What `status()` tells an administrator: a code, never a secret, a reference or a message. */
 export interface InboundInstanceStatus {
@@ -68,11 +87,11 @@ class InboundSetupError extends Error {
 }
 
 /**
- * The webhook instances of the process (lots C9.1, C9.2): the app's list (`inbound.instances`, read at start-up, every 30 s on EVERY process — a webhook
+ * The webhook instances of the process (lots C9.1, C9.2, C9.3): the app's list (`inbound.instances`, read at start-up, every 30 s on EVERY process — a webhook
  * may reach any API process — and on `sync()`), each spec built into its connector with its secrets read BY REFERENCE through the secrets port at that
- * moment (`slack.botToken`, `slack.signingSecret`, `email.inboundKey`: exact owner and purpose, fail closed) and handed to the connector privately — never
- * kept here, never traced. A Slack workspace also joins the module's connector registry (deliveries to a person: `ConversationChannelDeliveries`); an
- * inbound mailbox only receives (the notifier sends the mails people answer). A spec that fails (a secret refused, a malformed id) leaves no connector
+ * moment (`slack.botToken`, `slack.signingSecret`, `email.inboundKey`, `discord.botToken`, `discord.publicKey`: exact owner and purpose, fail closed) and
+ * handed to the connector privately — never kept here, never traced. A Slack workspace and a Discord application also join the module's connector
+ * registry (deliveries to a person: `ConversationChannelDeliveries`); an inbound mailbox only receives (the notifier sends the mails people answer). A spec that fails (a secret refused, a malformed id) leaves no connector
  * behind: its webhooks get the uniform refusal and `status()` names the code. A changed spec (a rotated secret: a new reference) rebuilds the connector.
  */
 @Injectable()
@@ -88,8 +107,11 @@ export class InboundInstances implements OnApplicationShutdown {
     private readonly keys: NotifyKeys,
     @Inject(CONVERSATION_INBOUND_OPTIONS) private readonly options: InboundRuntimeOptions,
     @Inject(CONVERSATION_SLACK_HTTP) private readonly slackHttp: HttpClient,
+    @Inject(CONVERSATION_DISCORD_HTTP) private readonly discordHttp: HttpClient,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
+    /** The words of Discord's ephemeral answers (the module's locales); absent: the keys themselves (a missing translation shows). */
+    @Optional() private readonly locales?: LocaleService,
   ) {}
 
   /** Reads the list once, then again every `reconcileMs` on EVERY process, background or not (a webhook may reach any API process). */
@@ -142,7 +164,7 @@ export class InboundInstances implements OnApplicationShutdown {
     }
     const wanted = new Map<string, InboundInstanceSpec>();
     for (const spec of Array.isArray(specs) ? specs : []) {
-      if (spec && (spec.channel === 'slack' || spec.channel === 'email') && isInstanceOf(spec.channel, spec.instance)) wanted.set(keyOf(spec.channel, spec.instance), spec);
+      if (spec && isInboundChannel(spec.channel) && isInstanceOf(spec.channel, spec.instance)) wanted.set(keyOf(spec.channel, spec.instance), spec);
     }
     for (const key of [...this.running.keys(), ...this.failed.keys()]) {
       if (!wanted.has(key)) this.remove(key);
@@ -158,9 +180,10 @@ export class InboundInstances implements OnApplicationShutdown {
     if (failed?.fingerprint === fingerprint && !TRANSIENT.has(failed.status.code ?? '')) return;
     this.remove(key);
     try {
-      const connector = spec.channel === 'slack' ? await this.slack(spec) : await this.email(spec);
-      if (spec.channel === 'slack') this.connectors.register(connector);
-      this.running.set(key, { fingerprint, instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address: spec.channel === 'email' ? (spec.address ?? null) : null } });
+      const { connector, answer } = await this.build(spec);
+      if (DELIVERING.has(spec.channel)) this.connectors.register(connector);
+      const address = spec.channel === 'email' ? (spec.address ?? null) : null;
+      this.running.set(key, { fingerprint, instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(answer === undefined ? {} : { answer }) } });
       traceChannel(this.log, spec.channel, 'inbound', 'info', { code: 'INSTANCE_READY', instance: spec.instance });
     } catch (error) {
       const code = error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED';
@@ -173,7 +196,13 @@ export class InboundInstances implements OnApplicationShutdown {
     const running = this.running.get(key);
     this.running.delete(key);
     this.failed.delete(key);
-    if (running?.instance.channel === 'slack') this.connectors.unregister('slack', running.instance.instance);
+    if (running !== undefined && DELIVERING.has(running.instance.channel)) this.connectors.unregister(running.instance.channel, running.instance.instance);
+  }
+
+  private async build(spec: InboundInstanceSpec): Promise<BuiltInstance> {
+    if (spec.channel === 'slack') return { connector: await this.slack(spec) };
+    if (spec.channel === 'discord') return this.discord(spec);
+    return { connector: await this.email(spec) };
   }
 
   private async slack(spec: SlackInstanceSpec): Promise<Connector> {
@@ -183,6 +212,21 @@ export class InboundInstances implements OnApplicationShutdown {
       return new SlackConnector({ token, signingSecret, teamId: spec.instance, ...(spec.appId ? { appId: spec.appId } : {}), http: this.slackHttp, redactor: maskKnownSecrets });
     } catch {
       // The connector refuses a malformed token, secret, workspace or app id without naming the value.
+      throw new InboundSetupError('BAD_CONFIG');
+    }
+  }
+
+  /**
+   * Lot C9.3: the bot token and the public key read by reference (`discord.botToken`, `discord.publicKey`), the connector built WITHOUT the notices (the
+   * instance's `answer` words them in the sender's language: `discordAnswerOf`). A malformed token, key or application id is `BAD_CONFIG`, never named.
+   */
+  private async discord(spec: DiscordInstanceSpec): Promise<BuiltInstance> {
+    const token = await this.secrets.reveal(spec.botToken.ref, spec.botToken.ownerUserId, CONVERSATION_SECRET_KINDS.discordBotToken);
+    const publicKey = await this.secrets.reveal(spec.publicKey.ref, spec.publicKey.ownerUserId, CONVERSATION_SECRET_KINDS.discordPublicKey);
+    try {
+      const connector = new DiscordConnector({ token, publicKey, applicationId: spec.instance, http: this.discordHttp, redactor: maskKnownSecrets });
+      return { connector, answer: discordAnswerOf(await discordNoticesOf(this.locales), spec.lang) };
+    } catch {
       throw new InboundSetupError('BAD_CONFIG');
     }
   }

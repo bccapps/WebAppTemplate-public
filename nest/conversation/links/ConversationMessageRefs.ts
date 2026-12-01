@@ -10,7 +10,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { LessThan, type Repository } from 'typeorm';
+import { LessThan, MoreThanOrEqual, type Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
 import { ConversationKeyService } from '../host/ConversationKeyService';
@@ -34,6 +34,9 @@ export interface MessageRefInput {
 
 /** True for a subject of the right shape (see `MessageRefInput.subject`); `''` is no subject. */
 export const isOpaqueSubject = (subject: unknown): subject is string => typeof subject === 'string' && /^[A-Za-z0-9._:~-]{0,128}$/.test(subject);
+
+/** How old the latest message sent to a person may be for a reply that cannot name its message (Discord's `/vx reply`) to continue its conversation: 24 hours. */
+export const LAST_SENT_WINDOW_MS = 24 * 3_600_000;
 
 export interface MessageRefHit {
   conversationId: string;
@@ -75,6 +78,19 @@ export class ConversationMessageRefs {
   /** The conversation a keyed message reference (an inbound `replyToRef`) belongs to, on that instance; undefined when unknown. */
   async lookup(channel: string, instance: string, ref: string): Promise<MessageRefHit | undefined> {
     const row = await this.rows.findOne({ where: { channel, instance, ref } });
+    return row === null ? undefined : { conversationId: row.conversationId, subject: row.subject, userId: row.userId };
+  }
+
+  /**
+   * The most recent reference recorded for `userId` on that instance (newest `created_at`, then id), undefined when none (lot C9.3): the conversation a
+   * reply that cannot name its message (a Discord command) continues. Only references sent TO that person are ever read. With `within`, only a reference
+   * recorded at most `maxAgeMs` before `now` counts (RB3 C9.3 M1: a reply never lands in a conversation the person last heard of long ago; the app passes
+   * `LAST_SENT_WINDOW_MS`).
+   */
+  async latestFor(channel: string, instance: string, userId: number, within?: { now: number; maxAgeMs: number }): Promise<MessageRefHit | undefined> {
+    if (!Number.isSafeInteger(userId) || userId <= 0) return undefined;
+    const recent = within === undefined ? {} : { createdAt: MoreThanOrEqual(within.now - within.maxAgeMs) };
+    const row = await this.rows.findOne({ where: { channel, instance, userId, ...recent }, order: { createdAt: 'DESC', id: 'DESC' } });
     return row === null ? undefined : { conversationId: row.conversationId, subject: row.subject, userId: row.userId };
   }
 

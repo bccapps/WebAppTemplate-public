@@ -7,19 +7,23 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRef } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import { messageRawId as slackMessageRawId, parseSentRef } from '../core/connectors/slack/cjs';
 import type { PressBindingRule } from '../host/pressBindings';
 import type { ConversationLog, ConversationTraceOutcome } from '../ports';
 
-/** The webhook channels of the module (lots C9.1, C9.2): each received on `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`. */
-export const INBOUND_CHANNELS = ['email', 'slack'] as const;
+/** The webhook channels of the module (lots C9.1, C9.2, C9.3): each received on `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`. */
+export const INBOUND_CHANNELS = ['email', 'slack', 'discord'] as const;
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 
 export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
 
-/** The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one. */
-export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'] });
+/**
+ * The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one; Discord one
+ * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there).
+ */
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'] });
 
 /** The route a call names (the path's third segment; absent = the channel's only route), or null when the channel has no such route. */
 export function routeOf(channel: InboundChannel, route: string | undefined): string | null {
@@ -28,10 +32,12 @@ export function routeOf(channel: InboundChannel, route: string | undefined): str
   return routes.includes(route) ? route : null;
 }
 
-/** The instance of a path: the e-mail connector's `[A-Za-z0-9_.-]{1,64}`, Slack's workspace id. Anything else is refused before a lookup. */
+/** The shape of an instance, per channel: Slack's workspace id, Discord's application id (a snowflake), the e-mail connector's mailbox name. */
+const INSTANCE_SHAPES: Readonly<Record<InboundChannel, RegExp>> = Object.freeze({ slack: /^[TE][A-Z0-9]{2,31}$/, discord: /^\d{17,20}$/, email: /^[A-Za-z0-9_.-]{1,64}$/ });
+
+/** The instance of a path, of the channel's shape (`INSTANCE_SHAPES`). Anything else is refused before a lookup. */
 export function isInstanceOf(channel: InboundChannel, instance: unknown): instance is string {
-  if (typeof instance !== 'string') return false;
-  return channel === 'slack' ? /^[TE][A-Z0-9]{2,31}$/.test(instance) : /^[A-Za-z0-9_.-]{1,64}$/.test(instance);
+  return typeof instance === 'string' && INSTANCE_SHAPES[channel]?.test(instance) === true;
 }
 
 /**
@@ -59,6 +65,22 @@ export const EMAIL_PRESS_RULE: PressBindingRule = {
   messageFact: 'message',
   messageRawId: (_instance, _chat, message) => mailRawId(message),
   sentRawId: (_instance, _chat, sent) => mailRawId(sent),
+};
+
+/**
+ * Discord's press and reply conventions (lot C9.3): a press names the application, the conversation (`channel`), the person (`user`) and the message; a
+ * sent message is `<channel>:<message>` (`ExecuteOutcome.sent`) and its raw id `msg:<channel>:<message>` (the connector's `messageRawId`). The `chat` a
+ * delivery names may be `user:<id>` (the connector opens the direct message): the sent ref carries the real channel, which is the one used.
+ */
+export const DISCORD_PRESS_RULE: PressBindingRule = {
+  accountFact: 'user',
+  chatFact: 'channel',
+  messageFact: 'message',
+  messageRawId: (_instance, chat, message) => discordMessageRawId(chat, message),
+  sentRawId: (_instance, chat, sent) => {
+    const parsed = parseDiscordSentRef(sent);
+    return parsed === null ? discordMessageRawId(chat, sent) : discordMessageRawId(parsed.channel, parsed.message);
+  },
 };
 
 /** The three traces of a webhook channel: `conversation.channel.<channel>.inbound` / `.delivered` / `.refused`. Ids and codes only. */

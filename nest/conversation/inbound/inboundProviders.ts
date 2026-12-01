@@ -13,10 +13,12 @@ import { PressBindings } from '../host/pressBindings';
 import type { ConversationNotifyOptions } from '../notify/notifyOptions';
 import { ConversationChannelDeliveries } from './ConversationChannelDeliveries';
 import { inboundControllerOf, type ConversationInboundController } from './ConversationInboundController';
-import { EmailChannelProvider, SlackChannelProvider } from './InboundChannelProviders';
-import { EMAIL_PRESS_RULE, SLACK_PRESS_RULE } from './inboundConstants';
+import { discordHttpClient } from './channelHttpClient';
+import { DiscordChannelProvider, EmailChannelProvider, SlackChannelProvider } from './InboundChannelProviders';
+import { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, SLACK_PRESS_RULE } from './inboundConstants';
 import { InboundInstances } from './InboundInstances';
 import {
+  CONVERSATION_DISCORD_HTTP,
   CONVERSATION_INBOUND_OPTIONS,
   CONVERSATION_INBOUND_SOURCE,
   CONVERSATION_SLACK_HTTP,
@@ -30,8 +32,8 @@ import { InboundWebhooks } from './InboundWebhooks';
 import { slackHttpClient } from './slackHttpClient';
 
 /**
- * At start-up: the press and reply conventions of Slack and e-mail (`PressBindings`: the sent references of the notifier's mails need the e-mail rule even
- * without inbound instances), the webhook channels' entries of `GET /me/channels` (when the app lists instances), then the first reading of the list.
+ * At start-up: the press and reply conventions of Slack, Discord and e-mail (`PressBindings`: the sent references of the notifier's mails need the e-mail rule
+ * even without inbound instances), the webhook channels' entries of `GET /me/channels` (when the app lists instances), then the first reading of the list.
  */
 @Injectable()
 export class InboundRegistration implements OnApplicationBootstrap {
@@ -40,6 +42,7 @@ export class InboundRegistration implements OnApplicationBootstrap {
     private readonly channels: ChannelProviders,
     private readonly slack: SlackChannelProvider,
     private readonly email: EmailChannelProvider,
+    private readonly discord: DiscordChannelProvider,
     private readonly instances: InboundInstances,
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
   ) {}
@@ -47,9 +50,11 @@ export class InboundRegistration implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     this.bindings.register('slack', SLACK_PRESS_RULE);
     this.bindings.register('email', EMAIL_PRESS_RULE);
+    this.bindings.register('discord', DISCORD_PRESS_RULE);
     if (this.source === null) return;
     this.channels.register(this.slack);
     this.channels.register(this.email);
+    this.channels.register(this.discord);
     await this.instances.start();
   }
 }
@@ -59,7 +64,7 @@ function optionalPort<T>(token: symbol, impl: Type<T> | undefined): Provider[] {
 }
 
 /**
- * Every provider of the webhook channels (lots C9.1, C9.2), to spread into `ConversationModule.forRoot`'s `providers`: the instances, the router and its
+ * Every provider of the webhook channels (lots C9.1, C9.2, C9.3), to spread into `ConversationModule.forRoot`'s `providers`: the instances, the router and its
  * link-code handler, the webhook entry, the deliveries to a person, the channel entries, the registration. Needs from the module: `ConversationConnectors`,
  * `ConversationSecrets`, `ConversationKeyService`, `ConversationCardResolver`, `PressBindings`, `NotifyKeys`, `ConversationNotifyTargets`, the link services,
  * `CONVERSATION_DIRECTORY`, `CONVERSATION_LOG`, `CONVERSATION_OPTIONS`.
@@ -69,6 +74,7 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     { provide: CONVERSATION_INBOUND_OPTIONS, useValue: resolveInboundOptions(options, notify.email?.messageIdDomain) },
     ...optionalPort(CONVERSATION_INBOUND_SOURCE, options.instances),
     options.slackHttp === undefined ? { provide: CONVERSATION_SLACK_HTTP, useFactory: () => slackHttpClient() } : { provide: CONVERSATION_SLACK_HTTP, useClass: options.slackHttp },
+    options.discordHttp === undefined ? { provide: CONVERSATION_DISCORD_HTTP, useFactory: () => discordHttpClient() } : { provide: CONVERSATION_DISCORD_HTTP, useClass: options.discordHttp },
     InboundInstances,
     InboundLinkCodeHandler,
     InboundUpdateRouter,
@@ -76,6 +82,7 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     ConversationChannelDeliveries,
     SlackChannelProvider,
     EmailChannelProvider,
+    DiscordChannelProvider,
     InboundRegistration,
   ];
 }

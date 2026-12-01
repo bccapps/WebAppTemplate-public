@@ -1272,6 +1272,72 @@
       "mustNotHappen": []
     },
     {
+      "id": "conversation.channel.discord.refused",
+      "module": "conversation",
+      "title": "Une interaction Discord n'est lue qu'après la vérification de sa signature Ed25519",
+      "description": "InboundWebhooks.receive (lot C9.3, RB3 a) : rien n'a été lu avant nous (corps déjà analysé par un parseur = violation READ_BEFORE_VERIFIED, refus), canal, route (interactions) et application connus, puis le connecteur vérifie la signature Ed25519 (X-Signature-Ed25519 sur X-Signature-Timestamp + les OCTETS BRUTS, clé publique de l'application lue par référence), puis seulement la fraîcheur (5 min), et alors le corps est analysé (ingestWebhook du cadre). Tout refus reçoit la même réponse (401 REFUSED, celle que Discord exige d'une mauvaise signature) ; trace info avec le code (BAD_SIGNATURE, MISSING_SIGNATURE, STALE_TIMESTAMP, BAD_METHOD, UNKNOWN_INSTANCE, UNKNOWN_ROUTE, NO_RAW_BODY, NOT_JSON, TOO_LARGE, BUSY, INSTANCE_<code> pour une application que le port de secrets refuse). Jamais un en-tête, une signature, un corps, un jeton ni un identifiant d'utilisateur.",
+      "scenario": "Discord appelle l'URL des interactions (PING à l'enregistrement de l'URL, sonde à mauvaise signature, commande, bouton) ; un inconnu appelle avec une mauvaise signature, un vieil horodatage ou une application inconnue ; l'administrateur change la clé ou le jeton.",
+      "expect": {
+        "traces": [
+          "conversation.channel.discord.refused"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "critical",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.discord.refused:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.discord.inbound",
+      "module": "conversation",
+      "title": "Une interaction Discord vérifiée a sa réponse aussitôt, puis va aux gestionnaires ; expéditeur identifié par l'hôte",
+      "description": "InboundWebhooks + InboundUpdateRouter (lot C9.3) : la réponse HTTP part aussitôt, formulée AVANT toute mise en file (crochet answer de l'instance : PONG, {\"type\":6}, message éphémère « reçu » ou « pas ici », dans la langue de l'interaction ; un crochet qui lève retombe sur la réponse par défaut : violation ANSWER_HOOK_FAILED, jamais un 500) ; ensuite seulement les mises à jour sont remises dans l'ordre : le gestionnaire de liaison du module d'abord (/vx link code:<code> en message direct, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT, DISPATCH_FAILED). L'identité est une liaison par code de CETTE application, jamais un identifiant déclaré (DP-1). info : IGNORED_<code du connecteur> (NOT_DIRECT : commande hors messagerie directe, OTHER_APP, UNSUPPORTED_INTERACTION…), UNHANDLED, PRESS_<refus>, INSTANCE_READY ; ok : PRESS. Jamais un texte, un jeton d'interaction, un identifiant d'utilisateur ni un compte.",
+      "scenario": "Une personne tape /vx link code:<code> ou /vx reply text:<…> en message direct avec le robot du hub, appuie sur un bouton, ou tape une commande dans un serveur.",
+      "expect": {
+        "traces": [
+          "conversation.channel.discord.inbound"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-01",
+      "fields": {
+        "code": "string",
+        "instance": "string",
+        "kind": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.discord.inbound:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.discord.delivered",
+      "module": "conversation",
+      "title": "Une livraison à une personne sur Discord part vers SA liaison, réservée une fois",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.3) : l'adresse est la liaison par code de la personne sur une application en marche (user:<id> : le connecteur ouvre la messagerie directe ; jamais une adresse donnée par l'application ou par une mise à jour), morceaux de 2000 unités, trois au plus ; la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (une commande /vx reply répond au dernier). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CANNOT_DM_USER, QUEUE_FULL…).",
+      "scenario": "Une notification d'une personne liée à Discord part (règle qui nomme Discord) ; la personne teste son canal.",
+      "expect": {
+        "traces": [
+          "conversation.channel.discord.delivered"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-12-01",
+      "fields": {
+        "status": "string",
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
       "id": "conversation.channel.unknown.refused",
       "module": "conversation",
       "title": "Un appel de webhook d'un canal inconnu est refusé sans rien lire",
@@ -1296,7 +1362,7 @@
       "id": "conversation.channel.instances",
       "module": "conversation",
       "title": "La liste des instances de webhook de l'application se lit",
-      "description": "InboundInstances.sync (lots C9.1, C9.2) : au démarrage, toutes les 30 s et à chaque changement de réglage ; une liste qui échoue ne change rien (info LIST_FAILED).",
+      "description": "InboundInstances.sync (lots C9.1, C9.2, C9.3) : au démarrage, toutes les 30 s et à chaque changement de réglage ; une liste qui échoue ne change rien (info LIST_FAILED).",
       "scenario": "L'application démarre ; un administrateur change un canal entrant.",
       "expect": {
         "traces": [

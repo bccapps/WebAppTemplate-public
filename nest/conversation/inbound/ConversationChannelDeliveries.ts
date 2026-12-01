@@ -21,14 +21,22 @@ import { InboundInstances } from './InboundInstances';
 
 /** Life of the delivery row of a text (it has no button). */
 const TEXT_TTL_MS = 86_400_000;
-/** Slack's limits for a text message (the profile `slack`): 3000 units a chunk, 3 chunks. */
-const CHUNK_MAX = 3_000;
-const CHUNKS_MAX = 3;
 
-/** One text to one person on a webhook channel (Slack): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
+/** The webhook channels a person can be sent a text on (an inbound mailbox only receives: the notifier sends the mails). */
+export type DeliveringChannel = Extract<InboundChannel, 'slack' | 'discord'>;
+
+/** The size of a text message, per channel: units a chunk, chunks (the profiles `slack`: 3000 × 3; `discord`: 2000 × 3, the connector's `CHUNK_TOO_LONG`). */
+export interface TextLimits {
+  chunkMax: number;
+  chunksMax: number;
+}
+
+export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 } });
+
+/** One text to one person on a webhook channel (Slack, Discord): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
 export interface ChannelTextSend {
   userId: number;
-  channel: Extract<InboundChannel, 'slack'>;
+  channel: DeliveringChannel;
   /** The delivery key: the same key to the same person on the same instance goes once. */
   key: string;
   text: string;
@@ -45,21 +53,22 @@ export interface ChannelSendResult extends DeliveryResult {
   instance: string | null;
 }
 
-/** A plain-text plan within Slack's limits: chunks of 3000 units at most, three at most (the last one cut with `…`). Pure. */
-export function plainTextPlan(text: string): RenderPlan {
+/** A plain-text plan within a channel's limits (default Slack's: chunks of 3000 units at most, three at most; the last one cut with `…`). Pure. */
+export function plainTextPlan(text: string, limits: TextLimits = TEXT_LIMITS.slack): RenderPlan {
+  const { chunkMax, chunksMax } = limits;
   const chunks: string[] = [];
   let rest = text.trim();
-  while (rest !== '' && chunks.length < CHUNKS_MAX) {
-    if (rest.length <= CHUNK_MAX) {
+  while (rest !== '' && chunks.length < chunksMax) {
+    if (rest.length <= chunkMax) {
       chunks.push(rest);
       break;
     }
-    if (chunks.length === CHUNKS_MAX - 1) {
-      chunks.push(`${rest.slice(0, CHUNK_MAX - 1)}…`);
+    if (chunks.length === chunksMax - 1) {
+      chunks.push(`${rest.slice(0, chunkMax - 1)}…`);
       break;
     }
-    const newline = rest.lastIndexOf('\n', CHUNK_MAX);
-    const cut = newline >= CHUNK_MAX / 2 ? newline : CHUNK_MAX;
+    const newline = rest.lastIndexOf('\n', chunkMax);
+    const cut = newline >= chunkMax / 2 ? newline : chunkMax;
     chunks.push(rest.slice(0, cut).trimEnd());
     rest = rest.slice(cut).trimStart();
   }
@@ -69,7 +78,8 @@ export function plainTextPlan(text: string): RenderPlan {
 let requestCounter = 0;
 
 /**
- * Deliveries to a PERSON on a webhook channel (lot C9.2: Slack direct messages): the module resolves where (the person's code link on a running instance,
+ * Deliveries to a PERSON on a webhook channel (lots C9.2, C9.3: Slack and Discord direct messages — Discord's address is `user:<id>`, the connector opens
+ * the direct message): the module resolves where (the person's code link on a running instance,
  * the oldest first, or the instance asked; never an address the app or the update hands over) and delivers through its connector registry, under the same
  * reservation as every delivery (`conv_delivery`: one send per `(channel, instance, recipient, key)` even across processes), the sent messages remembered for
  * the replies when asked. The target is given to the delivery host for THIS call only (`withChannelDelivery`): the app's resolver is not involved. Never
@@ -104,7 +114,7 @@ export class ConversationChannelDeliveries {
     if (!(await this.directory.isActive(userId))) return this.done(channel, null, { status: 'skipped', code: 'INACTIVE' });
     const target = await this.addressOf(userId, channel, input.instance);
     if (target === null) return this.done(channel, null, { status: 'skipped', code: 'NO_LINK' });
-    const plan = plainTextPlan(input.text);
+    const plan = plainTextPlan(input.text, TEXT_LIMITS[channel]);
     if (plan.chunks.length === 0) return this.done(channel, target.instance, { status: 'skipped', code: 'NOTHING_TO_SEND' });
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;

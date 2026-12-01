@@ -27,14 +27,22 @@ export function channelOf(channels: readonly ConversationChannelDto[] | null | u
   return channels?.find((channel) => channel.channel === name) ?? null;
 }
 
-/** Lots C9.1, C9.2: the text the person sends from the account to link — Slack: `link <code>` in a direct message to the app; e-mail: the code alone (first line). */
+/**
+ * Lots C9.1, C9.2, C9.3: the text the person sends from the account to link — Slack: `link <code>` in a direct message to the app; Discord: the module's
+ * slash command `/vx link code:<code>` typed in a direct message with the bot (HTTP interactions: a plain message never reaches the hub); e-mail: the code
+ * alone (first line).
+ */
 export function linkMessageOf(channel: string, code: string): string {
-  return channel === 'email' ? code : `link ${code}`;
+  if (channel === 'email') return code;
+  return channel === 'discord' ? `/vx link code:${code}` : `link ${code}`;
 }
 
-/** The label key of a webhook channel (`conversation.channels.<channel>.<key>`): Slack and e-mail have their words, any other channel Slack's. */
+/** The channels whose linking panel has words of its own; any other webhook channel uses Slack's. */
+const WORDED_CHANNELS: readonly string[] = ['slack', 'email', 'discord'];
+
+/** The label key of a webhook channel (`conversation.channels.<channel>.<key>`): Slack, e-mail and Discord have their words, any other channel Slack's. */
 export function channelLabelKey(channel: string, key: string): string {
-  return `conversation.channels.${channel === 'email' ? 'email' : 'slack'}.${key}`;
+  return `conversation.channels.${WORDED_CHANNELS.includes(channel) ? channel : 'slack'}.${key}`;
 }
 
 /** `https://t.me/<bot>?start=<code>`, or null when the bot's name is unknown or either part has an unexpected shape (never a URL built from anything else). */

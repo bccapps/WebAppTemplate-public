@@ -11,12 +11,14 @@
 // spec (a new reference) rebuilds it, a removed one unregisters it; nothing secret in a status or a trace.
 import { afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { createHmac, randomBytes } from 'node:crypto';
-import type { Connector } from '../core/connectors/core/cjs';
+import type { LocaleService } from '../../common/services/LocaleService';
+import type { Connector, IngestedUpdate } from '../core/connectors/core/cjs';
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import type { ConversationSecrets } from '../host/ConversationSecrets';
 import { NotifyKeys } from '../notify/NotifyKeys';
 import { ConversationSecretError, type ConversationLog, type ConversationSecretKind } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
+import { DISCORD_APP, DISCORD_FIXTURES, discordHeaders, discordKeys, fakeDiscordToken } from '../testing/discordInteractions.testkit';
 import { InboundInstances } from './InboundInstances';
 import { INBOUND_DEFAULTS, resolveInboundOptions, type InboundInstanceSpec } from './inboundOptions';
 
@@ -43,12 +45,21 @@ function build(specs: InboundInstanceSpec[], values: Record<string, { owner: num
   const traces: string[] = [];
   const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(JSON.stringify({ check, outcome, fields })) };
   const list = { current: specs };
-  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), { request: async () => ({ status: 200, body: '{}', headers: {} }) }, log, { list: async () => list.current });
+  const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
+  const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
+  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), http, http, log, { list: async () => list.current }, locales);
   return { instances, asked, registered, unregistered, traces, list };
 }
 
 const slackSpec = (botRef = 'tok-1'): InboundInstanceSpec => ({ channel: 'slack', instance: 'T01', appId: 'A01', botToken: { ref: botRef, ownerUserId: null }, signingSecret: { ref: 'sig-1', ownerUserId: null }, label: 'Work' });
 const emailSpec: InboundInstanceSpec = { channel: 'email', instance: 'mail', inboundKey: { ref: 'key-1', ownerUserId: null }, address: 'reply@hub.example' };
+const DISCORD_KEYS = discordKeys();
+const DISCORD_TOKEN = fakeDiscordToken();
+const discordSpec = (keyRef = 'pk-1'): InboundInstanceSpec => ({ channel: 'discord', instance: DISCORD_APP, botToken: { ref: 'dt-1', ownerUserId: null }, publicKey: { ref: keyRef, ownerUserId: null }, label: 'Hub bot', lang: 'fr' });
+const DISCORD_VALUES = {
+  'dt-1': { owner: null, kind: 'discord.botToken' as const, value: DISCORD_TOKEN },
+  'pk-1': { owner: null, kind: 'discord.publicKey' as const, value: DISCORD_KEYS.publicKeyHex },
+};
 const VALUES = {
   'tok-1': { owner: null, kind: 'slack.botToken' as const, value: TOKEN },
   'tok-2': { owner: null, kind: 'slack.botToken' as const, value: TOKEN.replace('instances', 'rotated') },
@@ -130,6 +141,51 @@ describe('InboundInstances', () => {
     await instances.sync();
     expect(instances.get('slack', 'T01')).toBeUndefined();
     expect(unregistered).toEqual(['slack:T01', 'slack:T01']);
+  });
+
+  it('Discord (lot C9.3): the bot token and the public key by reference for their exact purpose, registered for deliveries, answering in the sender\'s language', async () => {
+    const { instances, asked, registered, traces } = build([discordSpec()], DISCORD_VALUES);
+    await instances.start();
+    expect(asked).toEqual([
+      ['dt-1', null, 'discord.botToken'],
+      ['pk-1', null, 'discord.publicKey'],
+    ]);
+    expect(instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'ready', code: null }]);
+    expect(registered.map((connector) => `${connector.channel}:${connector.instance}`)).toEqual([`discord:${DISCORD_APP}`]);
+    // Another application's id, or another channel's, is never this instance (the webhook of an unknown application is the uniform refusal).
+    expect(instances.get('discord', '100000000000000099')).toBeUndefined();
+    expect(instances.get('slack', DISCORD_APP)).toBeUndefined();
+    const running = instances.get('discord', DISCORD_APP)!;
+    expect(running.label).toBe('Hub bot');
+    // The connector verifies with the key read by reference; the answer hook words the module's notices (the locales), the spec's language by default.
+    const body = JSON.stringify(DISCORD_FIXTURES.commandGuild());
+    const headers = discordHeaders(DISCORD_KEYS, body);
+    expect(running.connector.verifyWebhook({ method: 'POST', rawBody: Buffer.from(body), headers })).toEqual({ ok: true });
+    expect(running.connector.verifyWebhook({ method: 'POST', rawBody: Buffer.from(body), headers: discordHeaders(discordKeys(), body) })).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
+    const ignored = { type: 'ignored', code: 'NOT_DIRECT', instance: DISCORD_APP } as IngestedUpdate;
+    expect(JSON.parse(running.answer!([ignored]).body ?? '').data.content).toBe('fr:conversation\\_discord\\_refused');
+    const leaks = JSON.stringify(traces) + JSON.stringify(instances.status()) + JSON.stringify(instances.list('discord'));
+    expect(leaks).not.toContain(DISCORD_TOKEN);
+  });
+
+  it('Discord: a public key stored for another purpose, or malformed, leaves no connector (NOT_FOUND, BAD_CONFIG); a removed application is unregistered', async () => {
+    const wrongKind = build([discordSpec()], { ...DISCORD_VALUES, 'pk-1': { owner: null, kind: 'slack.signingSecret', value: DISCORD_KEYS.publicKeyHex } });
+    await wrongKind.instances.start();
+    expect(wrongKind.instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'error', code: 'NOT_FOUND' }]);
+    expect(wrongKind.registered).toHaveLength(0);
+    const malformed = build([discordSpec()], { ...DISCORD_VALUES, 'pk-1': { owner: null, kind: 'discord.publicKey', value: 'not-a-key' } });
+    await malformed.instances.start();
+    expect(malformed.instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'error', code: 'BAD_CONFIG' }]);
+    expect(JSON.stringify(malformed.traces)).not.toContain('not-a-key');
+    const removed = build([discordSpec()], DISCORD_VALUES);
+    await removed.instances.start();
+    removed.list.current = [];
+    await removed.instances.sync();
+    expect(removed.unregistered).toEqual([`discord:${DISCORD_APP}`]);
+    // An application id that is not a snowflake is never even built.
+    const odd = build([{ ...discordSpec(), instance: 'T01' } as InboundInstanceSpec], DISCORD_VALUES);
+    await odd.instances.start();
+    expect(odd.instances.status()).toEqual([]);
   });
 
   describe('the periodic re-read', () => {

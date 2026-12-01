@@ -368,6 +368,35 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await rig.messageRefs.lookup('telegram', OP, ref)).toBeUndefined();
     });
 
+    it('lot C9.3: the latest reference of a person on an instance (newest first), never another person\'s nor another instance\'s', async () => {
+      const at = (rawMessageId: string, created: number, userId = 7, instance = OP) => rig.messageRefs.record({ channel: 'discord', instance, rawMessageId, conversationId: `msg:${rawMessageId}`, userId, at: created });
+      expect(await rig.messageRefs.latestFor('discord', OP, 7)).toBeUndefined();
+      await at('m1', 1000);
+      await at('m3', 3000);
+      await at('m2', 2000);
+      await at('m9', 9000, 8);
+      await at('m8', 8000, 7, P1);
+      expect(await rig.messageRefs.latestFor('discord', OP, 7)).toEqual({ conversationId: 'msg:m3', subject: '', userId: 7 });
+      expect(await rig.messageRefs.latestFor('discord', OP, 8)).toEqual({ conversationId: 'msg:m9', subject: '', userId: 8 });
+      expect(await rig.messageRefs.latestFor('discord', P1, 7)).toEqual({ conversationId: 'msg:m8', subject: '', userId: 7 });
+      expect(await rig.messageRefs.latestFor('telegram', OP, 7)).toBeUndefined();
+      expect(await rig.messageRefs.latestFor('discord', OP, 0)).toBeUndefined();
+    });
+
+    it('RB3 C9.3 M1: within a window, a reference older than it is never the latest (the boundary counts; another person\'s newer one never fills in)', async () => {
+      const at = (rawMessageId: string, created: number, userId = 7) => rig.messageRefs.record({ channel: 'discord', instance: OP, rawMessageId, conversationId: `msg:${rawMessageId}`, userId, at: created });
+      const day = 24 * 3_600_000;
+      const now = 10 * day;
+      await at('old', now - day - 1);
+      await at('other', now - 1000, 8);
+      expect(await rig.messageRefs.latestFor('discord', OP, 7, { now, maxAgeMs: day })).toBeUndefined();
+      expect(await rig.messageRefs.latestFor('discord', OP, 7)).toMatchObject({ conversationId: 'msg:old' });
+      await at('edge', now - day);
+      expect(await rig.messageRefs.latestFor('discord', OP, 7, { now, maxAgeMs: day })).toMatchObject({ conversationId: 'msg:edge' });
+      await at('fresh', now - 5);
+      expect(await rig.messageRefs.latestFor('discord', OP, 7, { now, maxAgeMs: day })).toMatchObject({ conversationId: 'msg:fresh' });
+    });
+
     it('a message reference always names its account and an opaque subject: without a user, or with free text, it is refused', async () => {
       const base = { channel: 'telegram', instance: OP, rawMessageId: 'msg:424242:1001:6', conversationId: 'q:test:1', at: 1000 };
       await expect(rig.messageRefs.record({ ...base, userId: null as unknown as number })).rejects.toThrow('MESSAGE_REF_USER_REQUIRED');

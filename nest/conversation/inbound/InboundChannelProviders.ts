@@ -16,8 +16,8 @@ import type { InboundChannel } from './inboundConstants';
 import { InboundInstances } from './InboundInstances';
 
 /**
- * A webhook channel in `GET /me/channels` (lots C9.1, C9.2): the operator's running instances (a Slack workspace and its name, an inbound mailbox and its
- * address) and the caller's links on that channel; a code for one of those instances only (any other `instance` is the same `NOT_FOUND`). No personal
+ * A webhook channel in `GET /me/channels` (lots C9.1, C9.2, C9.3): the operator's running instances (a Slack workspace and its name, a Discord application
+ * and its bot's name, an inbound mailbox and its address) and the caller's links on that channel; a code for one of those instances only (any other `instance` is the same `NOT_FOUND`). No personal
  * instance exists for these channels: every instance is the operator's.
  */
 abstract class InboundChannelProvider implements ConversationChannelProvider {
@@ -60,6 +60,15 @@ export class SlackChannelProvider extends InboundChannelProvider {
 @Injectable()
 export class EmailChannelProvider extends InboundChannelProvider {
   readonly channel = 'email' as const;
+
+  constructor(instances: InboundInstances, links: ConversationLinkService) {
+    super(instances, links);
+  }
+}
+
+@Injectable()
+export class DiscordChannelProvider extends InboundChannelProvider {
+  readonly channel = 'discord' as const;
 
   constructor(instances: InboundInstances, links: ConversationLinkService) {
     super(instances, links);

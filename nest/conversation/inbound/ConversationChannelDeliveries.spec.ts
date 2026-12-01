@@ -18,7 +18,7 @@ import type { ConversationConnectors } from '../host/ConversationConnectors';
 import type { ConversationLinkService } from '../links/ConversationLinkService';
 import type { ConversationDirectory, ConversationLog, ResolvedDelivery } from '../ports';
 import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
-import { ConversationChannelDeliveries, plainTextPlan } from './ConversationChannelDeliveries';
+import { ConversationChannelDeliveries, TEXT_LIMITS, plainTextPlan } from './ConversationChannelDeliveries';
 import type { InboundInstances } from './InboundInstances';
 
 function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false) {
@@ -59,6 +59,19 @@ describe('ConversationChannelDeliveries', () => {
     const odd = build([{ instance: 'T01', address: 'D01' }], ['T01']);
     expect(await odd.deliveries.sendText({ userId: 7, channel: 'slack', key: 'k', text: 'x', conversationId: 'msg:c1', replyRefs: { subject: 'Alice <a@b>' } })).toMatchObject({ status: 'failed', code: 'SUBJECT_NOT_OPAQUE' });
     expect(odd.seen).toHaveLength(0);
+  });
+
+  it('Discord (lot C9.3): to the person\'s `user:<id>` link (the connector opens the direct message), in chunks of 2000 units at most', async () => {
+    const { deliveries, seen, traces } = build([{ instance: '100000000000000001', address: 'user:100000000000000002' }], ['100000000000000001']);
+    const result = await deliveries.sendText({ userId: 7, channel: 'discord', key: 'k2', text: `${'a'.repeat(1900)}\n${'b'.repeat(1900)}` });
+    expect(result).toEqual({ status: 'sent', instance: '100000000000000001' });
+    expect(seen[0].request).toMatchObject({ channel: 'discord', recipient: 'u:7', key: 'k2' });
+    expect(seen[0].target).toMatchObject({ target: { address: 'user:100000000000000002' }, instance: '100000000000000001', userId: 7 });
+    expect(seen[0].request.plan?.chunks.map((chunk) => chunk.length)).toEqual([1900, 1900]);
+    expect(traces).toEqual(['conversation.channel.discord.delivered ok {"status":"sent","instance":"100000000000000001"}']);
+    const long = plainTextPlan('x'.repeat(9000), TEXT_LIMITS.discord);
+    expect(long.chunks).toHaveLength(3);
+    for (const chunk of long.chunks) expect(chunk.length).toBeLessThanOrEqual(2000);
   });
 
   it('cuts a long text into Slack\'s chunks (3000 units, 3 at most, the last one marked)', () => {

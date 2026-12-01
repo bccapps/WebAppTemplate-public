@@ -50,19 +50,40 @@ export interface EmailInstanceSpec {
   label?: string | null;
 }
 
-export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec;
+/**
+ * A Discord application (lot C9.3): its application id (a snowflake) is the instance, its « Interactions Endpoint URL » is
+ * `/api/v1/conversation/raw-webhooks/discord/<applicationId>` (HTTP interactions only, no Gateway: slash commands typed in a direct message with the bot,
+ * and button presses). Every interaction is verified with the application's public key (Ed25519) before anything is read.
+ */
+export interface DiscordInstanceSpec {
+  channel: 'discord';
+  /** The application id (a snowflake, 17 to 20 digits): the connector's instance, the webhook path's second segment. */
+  instance: string;
+  /** The bot token, read by reference (`discord.botToken`). */
+  botToken: InboundSecretRef;
+  /** The application's public key (64 hex characters), read by reference (`discord.publicKey`): not a secret, kept with the token. */
+  publicKey: InboundSecretRef;
+  /** A public name shown on the linking screen (the bot's), or null. */
+  label?: string | null;
+  /** The language of the ephemeral answers when an interaction names none (an ignored one carries no `locale`): `en` (default) or `fr`. */
+  lang?: string | null;
+}
+
+export type InboundInstanceSpec = SlackInstanceSpec | EmailInstanceSpec | DiscordInstanceSpec;
 
 /** The app's list of webhook instances, read at start-up and again every `reconcileMs` (and on `InboundInstances.sync()`). */
 export interface InboundInstanceSource {
   list(): Promise<InboundInstanceSpec[]>;
 }
 
-/** The webhook channels part of `ConversationModule.forRoot` options (lots C9.1, C9.2); every key is optional. */
+/** The webhook channels part of `ConversationModule.forRoot` options (lots C9.1, C9.2, C9.3); every key is optional. */
 export interface ConversationInboundOptions {
   /** The app's instances. Without it nothing is received (every webhook gets the uniform refusal). */
   instances?: Type<InboundInstanceSource>;
   /** The HTTP client of Slack's API (default: `slackHttpClient()`: https to `slack.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   slackHttp?: Type<HttpClient>;
+  /** The HTTP client of Discord's API (default: `discordHttpClient()`: https to `discord.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
+  discordHttp?: Type<HttpClient>;
   /**
    * The domain of the Message-IDs an inbound mail may reply to (`isOwnMessageId`): default the notifier's `notify.email.messageIdDomain`, which minted the
    * Message-IDs of the mails people answer. Required when the notifier has no e-mail.
@@ -115,3 +136,5 @@ export const CONVERSATION_INBOUND_OPTIONS = Symbol('CONVERSATION_INBOUND_OPTIONS
 export const CONVERSATION_INBOUND_SOURCE = Symbol('CONVERSATION_INBOUND_SOURCE');
 /** The `HttpClient` Slack's connectors speak through. */
 export const CONVERSATION_SLACK_HTTP = Symbol('CONVERSATION_SLACK_HTTP');
+/** The `HttpClient` Discord's connectors speak through. */
+export const CONVERSATION_DISCORD_HTTP = Symbol('CONVERSATION_DISCORD_HTTP');

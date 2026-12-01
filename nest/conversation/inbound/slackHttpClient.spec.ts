@@ -32,7 +32,7 @@ describe('slackHttpClient', () => {
   it('calls https://slack.com only: another host, plain http or credentials in the URL are refused before anything is sent', async () => {
     const inner = recording(200);
     const client = slackHttpClient({ client: inner, spacingMs: 0 });
-    for (const url of ['https://evil.example/api/chat.postMessage', 'http://slack.com/api/chat.postMessage', 'https://user:pw@slack.com/api/x', 'https://slack.com.evil.example/api/x', 'not a url']) {
+    for (const url of ['https://evil.example/api/chat.postMessage', 'http://slack.com/api/chat.postMessage', 'https://user:pw@slack.com/api/x', 'https://slack.com.evil.example/api/x', 'https://slack.com:444/api/x', 'not a url']) {
       expect((await client.request(call(url))).error).toBe('INVALID_URL');
     }
     expect(inner.urls).toEqual([]);
@@ -44,7 +44,7 @@ describe('slackHttpClient', () => {
     resetThrottleBuckets();
     // `localhost` stands for « slack.com resolved to a private address » (DNS rebinding): the default client refuses it whatever the host pin allows.
     const client = slackHttpClient({ hosts: ['localhost'], spacingMs: 0 });
-    expect((await client.request(call('https://localhost:9/api/chat.postMessage'))).error).toBe('ADDRESS_REFUSED');
+    expect((await client.request(call('https://localhost/api/chat.postMessage'))).error).toBe('ADDRESS_REFUSED');
   });
 
   it('never retries a call that would send a second message; retries an idempotent one once on a 5xx', async () => {
