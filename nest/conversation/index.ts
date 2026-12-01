@@ -56,6 +56,12 @@ export type { LoadedCore } from './host/loadConversationCore';
 export { PressBindings } from './host/pressBindings';
 export type { PressBindingRule } from './host/pressBindings';
 export { ConversationHost, ConversationStore, TickScheduler } from './core/kits/nest';
+// The connectors an app drives itself (an app channel over the module's registry: one Telegram connector per person's bot, CA6), from the
+// vendored core: never a deep `core/connectors/*/cjs` import in an app.
+export { SecretRef, fetchHttpClient } from './core/connectors/core/cjs';
+export type { Connector, HttpClient, HttpRequest, HttpResponse } from './core/connectors/core/cjs';
+export { TelegramConnector, botIdOf, isBotToken } from './core/connectors/telegram/cjs';
+export { vapidAuthorization } from './core/connectors/webpush/cjs';
 export * from './telegram';
 export * from './notify';
 export * from './inbound';

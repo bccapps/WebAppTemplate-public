@@ -30,9 +30,9 @@ export type {
 } from './notifyOptions';
 export { ConversationNotifyError, NOTIFY_ERROR_CODES } from './notifyErrors';
 export type { NotifyErrorCode } from './notifyErrors';
-export { NEVER_MUTED_CATEGORIES, NOTIFY_CHANNELS, NOTIFY_DEFAULTS, WEBHOOK_INSTANCES } from './notifyConstants';
+export { NEVER_MUTED_CATEGORIES, NOTIFY_CHANNELS, NOTIFY_DEFAULTS, WEBHOOK_INSTANCES, localMinuteOf } from './notifyConstants';
 export type { NotifyChannel } from './notifyConstants';
-export { corePlanner, enforceNeverMuted, groupCategories } from './notifyPlanner';
+export { corePlanner, enforceNeverMuted, groupCategories, renderNotice } from './notifyPlanner';
 export type { NoticePlanner, PlanInput } from './notifyPlanner';
 export { ConversationNotifier, NOTIFY_MAX_RECIPIENTS, deliveryKeyOf } from './ConversationNotifier';
 export type { ExternalOutcome, NotifyCallOptions, NotifyRecipientResult } from './ConversationNotifier';
