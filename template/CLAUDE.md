@@ -156,6 +156,8 @@ Feature access control (`hasFeature`, `@RequireFeature`, tiers) only exists with
 - Focus on solutions; **flag uncertainties** instead of inventing; **propose alternatives** with trade-offs and a recommendation.
 - **Announce the plan before acting** on a task spanning more than 3 files; **flag any change outside the requested scope**; ask a short question when intent is unclear.
 - Plans extremely concise; once validated, don't interrupt yourself until everything is done; finish with a synthesis, then open questions or suggestions.
+- **Decision points (MANDATORY, user rule)**: never put a decision to the user without your recommendation, explained very concisely (1-2 lines: options, then « Préconisation : X, because Y »); never a bare question.
+- **Tests are yours (MANDATORY, user rule)**: you own every test (write, run, analyse); ask the user to test something only when it truly cannot be automated, and say why.
 
 ---
 **Updated:** 2026-11-16 — keep under ~6,000 tokens: rules here, detail in the READMEs/annexes (§7). Getting started: template `README.md`, « Needed Customizations ».
