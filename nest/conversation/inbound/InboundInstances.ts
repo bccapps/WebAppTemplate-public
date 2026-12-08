@@ -25,6 +25,8 @@ import { ClosableSignalTransport } from './ClosableSignalTransport';
 import { discordAnswerOf, discordNoticesOf } from './discordAnswers';
 import { isInboundChannel, isInstanceOf, traceChannel, type InboundChannel } from './inboundConstants';
 import { matrixNoticesOf } from './matrixNotices';
+import { SignalChallenges } from './SignalChallenges';
+import { BAD_ACCOUNT_MODE, BAD_RECEIVE_MODE, signalAccountModeOf, signalLineOptionsOf, signalReceiveModeOf, type SignalAccountMode, type SignalLineRole, type SignalReceiveMode } from './signalHostOptions';
 import {
   CONVERSATION_DISCORD_HTTP,
   CONVERSATION_INBOUND_OPTIONS,
@@ -113,7 +115,7 @@ export const matrixServersOf = (spec: Pick<MatrixInstanceSpec, 'instance' | 'all
 const TRANSIENT = new Set(['SECRET_UNREADABLE', 'SETUP_FAILED']);
 
 /** The line to the daemon when the app gave no factory: the connector's reference transport (TCP never enabled). */
-const DEFAULT_SIGNAL_TRANSPORTS: SignalTransportFactory = { connect: (endpoint, trust) => connectSignalTransport(endpoint, trust) };
+const DEFAULT_SIGNAL_TRANSPORTS: SignalTransportFactory = { connect: (endpoint, options) => connectSignalTransport(endpoint, options) };
 
 /**
  * The daemon's endpoint, judged by the connector's own `parseSignalEndpoint` WITHOUT its `allowTcpLoopback` option (so `tcp:` is refused whatever the host writes): the
@@ -137,6 +139,20 @@ function signalTrustOf(host: SignalHostConfig): SocketTrust {
     if (value !== undefined && !(Number.isInteger(value) && value >= 0)) throw new InboundSetupError('BAD_ENDPOINT');
   }
   return { ...(owner === undefined ? {} : { trustedOwnerUid: owner }), ...(group === undefined ? {} : { trustedGid: group }) };
+}
+
+/** The daemon's `--receive-mode` of the host's configuration; an unknown word is `BAD_RECEIVE_MODE` (a mode that cannot be read is no mode: nothing is guessed). */
+function signalReceiveModeSetting(host: SignalHostConfig): SignalReceiveMode {
+  const mode = signalReceiveModeOf(host.receiveMode);
+  if (mode === undefined) throw new InboundSetupError(BAD_RECEIVE_MODE);
+  return mode;
+}
+
+/** `multi` or `single` of the host's configuration; an unknown word is `BAD_ACCOUNT_MODE`. */
+function signalAccountModeSetting(host: SignalHostConfig): SignalAccountMode {
+  const mode = signalAccountModeOf(host.accountMode);
+  if (mode === undefined) throw new InboundSetupError(BAD_ACCOUNT_MODE);
+  return mode;
 }
 
 class InboundSetupError extends Error {
@@ -182,6 +198,8 @@ export class InboundInstances implements OnApplicationShutdown {
     @Optional() @Inject(CONVERSATION_SIGNAL_HOST) private readonly signalHost?: SignalHostSource | null,
     /** Lot C9.6: how a line to the daemon is opened (default: the connector's socket transport; a spec gives an in-process fake). */
     @Optional() @Inject(CONVERSATION_SIGNAL_TRANSPORT) private readonly signalTransports?: SignalTransportFactory | null,
+    /** Lot C9.6: the persistent captcha-challenge flag; absent = the guard stays in the connector object (the earlier behaviour). */
+    @Optional() private readonly challenges?: SignalChallenges,
   ) {}
 
   /** Reads the list once, then again every `reconcileMs` on EVERY process, background or not (a webhook may reach any API process). */
@@ -239,7 +257,7 @@ export class InboundInstances implements OnApplicationShutdown {
     const spec = this.running.get(keyOf('signal', instance))?.spec;
     if (spec === undefined || spec.channel !== 'signal') return { ok: false, code: 'NOT_RUNNING' };
     try {
-      const { connector, signal } = await this.signalBuilt(spec, await this.signalHostConfig());
+      const { connector, signal } = await this.signalBuilt(spec, await this.signalHostConfig(), 'poll');
       return { ok: true, connector: connector as SignalConnector, close: signal.close };
     } catch (error) {
       return { ok: false, code: error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED' };
@@ -349,7 +367,7 @@ export class InboundInstances implements OnApplicationShutdown {
   }
 
   private async build(spec: InboundInstanceSpec, host: SignalHostConfig | null): Promise<BuiltInstance> {
-    if (spec.channel === 'signal') return this.signalBuilt(spec, host as SignalHostConfig);
+    if (spec.channel === 'signal') return this.signalBuilt(spec, host as SignalHostConfig, 'send');
     if (spec.channel === 'slack') return { connector: await this.slack(spec) };
     if (spec.channel === 'discord') return this.discord(spec);
     if (spec.channel === 'matrix') return { connector: await this.matrix(spec, null) };
@@ -455,20 +473,37 @@ export class InboundInstances implements OnApplicationShutdown {
    * `NO_ENDPOINT` / `BAD_ENDPOINT`; nothing of the spec can name or change it); the account's number and ACI are read by reference (`signal.account`,
    * `signal.selfUuid`: exact owner and purpose, fail closed) and handed to the connector privately. A malformed number, ACI, label or trust option is `BAD_CONFIG`, never
    * named; the line to the daemon opened for the attempt is closed again when the connector is not built. The connector's `instance` is the spec's label.
+   * The host's two daemon settings shape the connector: `receiveMode` (`manual`: only the POLL line receives, every send line is `receives: false`) and `accountMode`
+   * (`multi`: `multiAccount` + `accountParam`; `single`: `expectedAccount` = the configured number, no `account` parameter), an unknown word being `BAD_RECEIVE_MODE` /
+   * `BAD_ACCOUNT_MODE`. The persistent captcha-challenge flag (`SignalChallenges`) is read here: the connector starts blocked when one is pending, and persists a new one.
    */
-  private async signalBuilt(spec: SignalInstanceSpec, host: SignalHostConfig): Promise<BuiltInstance> {
+  private async signalBuilt(spec: SignalInstanceSpec, host: SignalHostConfig, role: SignalLineRole): Promise<BuiltInstance> {
     if (host.allowExperimental !== true) throw new InboundSetupError('EXPERIMENTAL_NOT_ALLOWED');
     if (spec.acknowledgeUnofficialRisk !== true) throw new InboundSetupError('RISK_NOT_ACKNOWLEDGED');
     const endpoint = signalEndpointOf(host.endpoint);
     const trust = signalTrustOf(host);
+    const lines = signalLineOptionsOf(signalReceiveModeSetting(host), role);
+    const accountMode = signalAccountModeSetting(host);
     const account = await this.secrets.reveal(spec.account.ref, spec.account.ownerUserId, CONVERSATION_SECRET_KINDS.signalAccount);
     const selfUuid = await this.secrets.reveal(spec.selfUuid.ref, spec.selfUuid.ownerUserId, CONVERSATION_SECRET_KINDS.signalSelfUuid);
+    const challenge = await this.challenges?.hooksFor(spec.instance);
     let transport: ClosableSignalTransport | null = null;
     try {
-      transport = new ClosableSignalTransport((this.signalTransports ?? DEFAULT_SIGNAL_TRANSPORTS).connect(endpoint, trust));
-      const connector = new SignalConnector({ acceptUnofficialRisk: true, transport, account, selfUuid, instance: spec.instance, tracer: connectorTracerOf(this.log), ...(host.sendSpacingMs == null ? {} : { sendSpacingMs: host.sendSpacingMs }) });
+      transport = new ClosableSignalTransport((this.signalTransports ?? DEFAULT_SIGNAL_TRANSPORTS).connect(endpoint, { ...trust, ...lines }));
+      const connector = new SignalConnector({
+        acceptUnofficialRisk: true,
+        transport,
+        account,
+        selfUuid,
+        instance: spec.instance,
+        tracer: connectorTracerOf(this.log),
+        ...(host.sendSpacingMs == null ? {} : { sendSpacingMs: host.sendSpacingMs }),
+        ...(accountMode === 'single' ? { expectedAccount: account, accountParam: false } : { multiAccount: true, accountParam: true }),
+        ...(challenge === undefined ? {} : challenge),
+      });
       const opened = transport;
-      return { connector, signal: { selfUuid: selfUuid.toLowerCase(), close: () => opened.close() } };
+      const untrack = this.challenges?.track(spec.instance, connector);
+      return { connector, signal: { selfUuid: selfUuid.toLowerCase(), close: () => (untrack?.(), opened.close()) } };
     } catch {
       transport?.close();
       throw new InboundSetupError('BAD_CONFIG');

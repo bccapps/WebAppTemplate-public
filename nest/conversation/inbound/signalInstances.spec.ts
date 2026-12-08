@@ -249,6 +249,43 @@ describe('InboundInstances — Signal (lot C9.6, experimental)', () => {
     expect(await rig.instances.signalPollConnector('other')).toEqual({ ok: false, code: 'NOT_RUNNING' });
   });
 
+  it('the daemon\'s receive mode (server configuration): `on-connection` by default; `manual` opens the SEND line `receives: false` and the POLL line `receives: true`, both in manual mode; an unknown word is `BAD_RECEIVE_MODE`, a fixed code that never echoes it, and nothing is opened', async () => {
+    const byDefault = build([spec()]);
+    await byDefault.instances.start();
+    const polled = await byDefault.instances.signalPollConnector(SIGNAL_INSTANCE);
+    expect(polled.ok).toBe(true);
+    expect(byDefault.daemon.connections.map((connection) => connection.options.receiveMode)).toEqual(['on-connection', 'on-connection']);
+    expect(byDefault.daemon.connections.every((connection) => connection.receives)).toBe(true);
+    const manual = build([spec()], { receiveMode: 'manual' });
+    await manual.instances.start();
+    expect((await manual.instances.signalPollConnector(SIGNAL_INSTANCE)).ok).toBe(true);
+    expect(manual.daemon.connections.map((connection) => [connection.options.receiveMode, connection.options.receives])).toEqual([['manual', false], ['manual', true]]);
+    for (const receiveMode of ['Manual', 'auto', 'manual ', 'on_connection']) {
+      const refused = build([spec()], { receiveMode });
+      await refused.instances.start();
+      expect(refused.instances.status()).toEqual([{ channel: 'signal', instance: SIGNAL_INSTANCE, state: 'error', code: 'BAD_RECEIVE_MODE' }]);
+      expect(refused.daemon.connections).toHaveLength(0);
+      expect(refused.registered).toHaveLength(0);
+      expect(await refused.instances.signalPollConnector(SIGNAL_INSTANCE)).toEqual({ ok: false, code: 'NOT_RUNNING' });
+      expect(refused.traces.join()).not.toContain(receiveMode.trim());
+    }
+  });
+
+  it('the daemon\'s account mode: `multi` by default (a notification must name the account), `single` (the configured number is the daemon\'s account); an unknown word is `BAD_ACCOUNT_MODE`, never echoed, nothing opened', async () => {
+    for (const accountMode of [undefined, null, 'multi', 'single']) {
+      const rig = build([spec()], { accountMode });
+      await rig.instances.start();
+      expect(rig.instances.status()).toEqual([{ channel: 'signal', instance: SIGNAL_INSTANCE, state: 'ready', code: null }]);
+    }
+    for (const accountMode of ['Multi', 'both', 'single ']) {
+      const refused = build([spec()], { accountMode });
+      await refused.instances.start();
+      expect(refused.instances.status()).toEqual([{ channel: 'signal', instance: SIGNAL_INSTANCE, state: 'error', code: 'BAD_ACCOUNT_MODE' }]);
+      expect(refused.daemon.connections).toHaveLength(0);
+      expect(refused.traces.join()).not.toContain(accountMode.trim());
+    }
+  });
+
   it('a key turned off while it runs: the next reading removes the instance (unregistered, its line closed, its ACI forgotten); turned on again it is rebuilt', async () => {
     const rig = build([spec()]);
     await rig.instances.start();

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = void 0;
+exports.daemonAccountOf = exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = void 0;
+Object.defineProperty(exports, "readNotification", { enumerable: true, get: function () { return readNotification; } });
 Object.defineProperty(exports, "parseNotification", { enumerable: true, get: function () { return parseNotification; } });
 Object.defineProperty(exports, "parseSignalBody", { enumerable: true, get: function () { return parseSignalBody; } });
 const index_js_1 = require("../../core/cjs/index.js");
@@ -123,23 +124,53 @@ function parseEnvelope(envelope, site, context) {
         return dataUpdate(envelope.dataMessage, located, site, context);
     return ignored(otherKind(envelope), located.updateRef);
 }
-/** The envelope of a `receive` notification: `params.envelope` (daemon push), or `params.result.envelope` (subscription form, to be confirmed). */
-function envelopeOfNotification(params) {
-    if (isRecord(params.envelope))
-        return params.envelope;
-    return isRecord(params.result) ? params.result.envelope : undefined;
-}
-/** One `receive` notification: another account's (multi-account daemon) is `OTHER_ACCOUNT`, one that names none in `multiAccount` mode `NO_ACCOUNT`; anything that is not a notification with an envelope is ignored. */
-function parseNotification(notification, site, context) {
-    if (!isRecord(notification) || notification.method !== 'receive' || !isRecord(notification.params))
-        return ignored('UNSUPPORTED_NOTIFICATION');
+/** The longest account text read (an E.164 number is 16): a longer one is not a shape this package knows. */
+const ACCOUNT_MAX = 64;
+const isReceive = (notification) => isRecord(notification) && notification.method === 'receive';
+const isSubscriptionId = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+/**
+ * Reads the two shapes of a `receive` notification, or null for any other. Automatic (`on-start`, `on-connection`):
+ * `params: { envelope, account? }`. Manual (after `subscribeReceive`): `params: { subscription: <integer>, result: { envelope, account? } }`,
+ * and nothing else beside them: a mix of both, a non-integer subscription or a non-text account is an unknown shape.
+ */
+function readNotification(notification) {
+    if (!isReceive(notification) || !isRecord(notification.params))
+        return null;
     const { params } = notification;
-    if (params.account === undefined && site.multiAccount === true)
-        return ignored('NO_ACCOUNT');
-    if (params.account !== undefined && params.account !== site.account)
-        return ignored('OTHER_ACCOUNT');
-    const envelope = envelopeOfNotification(params);
-    return isRecord(envelope) ? parseEnvelope(envelope, site, context) : ignored('MALFORMED_ENVELOPE');
+    const manual = params.subscription !== undefined;
+    if (manual ? !isSubscriptionId(params.subscription) || params.envelope !== undefined || params.account !== undefined : params.result !== undefined)
+        return null;
+    const holder = manual ? params.result : params;
+    if (!isRecord(holder) || !isRecord(holder.envelope))
+        return null;
+    const { account } = holder;
+    if (account === undefined)
+        return { envelope: holder.envelope };
+    return typeof account === 'string' && account !== '' && account.length <= ACCOUNT_MAX ? { envelope: holder.envelope, account } : null;
+}
+/** The account a notification names (`account`, either shape), or undefined: none named, or an unknown shape. For the poller's account check. */
+const daemonAccountOf = (notification) => readNotification(notification)?.account;
+Object.defineProperty(exports, "daemonAccountOf", { enumerable: true, get: function () { return daemonAccountOf; } });
+/** Another account's notification (multi-account daemon) is `OTHER_ACCOUNT`; none named while `multiAccount` is set, `NO_ACCOUNT`; else null. */
+function accountProblem(account, site) {
+    if (account === undefined)
+        return site.multiAccount === true ? 'NO_ACCOUNT' : null;
+    return account === site.account ? null : 'OTHER_ACCOUNT';
+}
+/**
+ * One `receive` notification, either shape. Anything that is not a `receive` notification is `UNSUPPORTED_NOTIFICATION`, a `receive` of an
+ * unknown shape `UNKNOWN_SHAPE`, another account's `OTHER_ACCOUNT`, one that names no account in `multiAccount` mode `NO_ACCOUNT`. The account
+ * the notification named, when it did, is on the update as `daemonAccount`.
+ */
+function parseNotification(notification, site, context) {
+    if (!isReceive(notification))
+        return ignored('UNSUPPORTED_NOTIFICATION');
+    const read = readNotification(notification);
+    if (read === null)
+        return ignored('UNKNOWN_SHAPE');
+    const problem = accountProblem(read.account, site);
+    const update = problem === null ? parseEnvelope(read.envelope, site, context) : ignored(problem);
+    return read.account === undefined ? update : { ...update, daemonAccount: read.account };
 }
 /**
  * A verified body: the batch `poll()` built (`{ kind, notifications, skipped, dropped }`). Any other shape is one `ignored` (never a

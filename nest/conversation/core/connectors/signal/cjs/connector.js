@@ -15,7 +15,19 @@ exports.DEFAULT_SEND_SPACING_MS = 1_000;
 /** The smallest spacing accepted, ms: a connector that may send faster than this is the burst Signal limits (the constructor throws below it). */
 exports.MIN_SEND_SPACING_MS = 250;
 const defaultWait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The options of the account check and the challenge hooks (errors never echo a value). */
+function checkedHooks(options) {
+    if (options.expectedAccount !== undefined && !(0, ids_js_1.isPhoneNumber)(options.expectedAccount))
+        throw new Error('SignalConnector: expectedAccount is a phone number in E.164 form');
+    if (options.expectedAccount !== undefined && options.multiAccount === true)
+        throw new Error('SignalConnector: expectedAccount and multiAccount exclude each other (a multi-account daemon serves other accounts)');
+    if (options.initialChallenge !== undefined && typeof options.initialChallenge !== 'boolean')
+        throw new Error('SignalConnector: initialChallenge is a boolean');
+    if (options.onChallenge !== undefined && typeof options.onChallenge !== 'function')
+        throw new Error('SignalConnector: onChallenge is a function');
+}
 function checked(options) {
+    checkedHooks(options);
     if (options.acceptUnofficialRisk !== true)
         throw new Error('SignalConnector: unofficial access: set acceptUnofficialRisk: true to say you accept that a number registered with signal-cli may be banned by Signal');
     if (!(0, transport_js_1.isSignalTransport)(options.transport))
@@ -42,7 +54,9 @@ class SignalConnector {
     #sender;
     #queue = new index_js_1.SerialQueue(exports.MAX_QUEUED);
     #clock;
+    #onChallenge;
     #challenge = null;
+    #callbackErrors = 0;
     constructor(options) {
         checked(options);
         this.instance = options.instance;
@@ -50,17 +64,46 @@ class SignalConnector {
         this.#selfUuid = (0, ids_js_1.uuidOf)(options.selfUuid) ?? options.selfUuid;
         this.#multiAccount = options.multiAccount === true;
         this.#clock = options.clock ?? Date.now;
-        this.#poller = new poller_js_1.SignalPoller({ transport: options.transport, channel: this.channel, waitMs: options.pollWaitMs ?? poller_js_1.POLL_WAIT_MS, ...(options.tracer === undefined ? {} : { tracer: options.tracer }) });
+        this.#onChallenge = options.onChallenge;
+        if (options.initialChallenge === true)
+            this.#challenge = { at: this.#clock() };
+        this.#poller = new poller_js_1.SignalPoller({
+            transport: options.transport, channel: this.channel, waitMs: options.pollWaitMs ?? poller_js_1.POLL_WAIT_MS,
+            ...(options.expectedAccount === undefined ? {} : { expectedAccount: options.expectedAccount }), ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
+        });
         this.#sender = new sender_js_1.SignalSender({
             transport: options.transport, account: options.account, accountParam: options.accountParam ?? true, channel: this.channel,
             spacingMs: options.sendSpacingMs ?? exports.DEFAULT_SEND_SPACING_MS, wait: options.wait ?? defaultWait, clock: this.#clock,
-            onChallenge: (token) => void (this.#challenge = { ...(token === undefined ? {} : { token }), at: this.#clock() }),
+            onChallenge: (token) => this.#setChallenge({ ...(token === undefined ? {} : { token }), at: this.#clock() }),
             selfUuid: this.#selfUuid, ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
         });
     }
     /** Poll state for a settings page: failures in a row, the fixed word of the last, the wait before the next poll. */
     pollHealth() {
         return this.#poller.health();
+    }
+    /** Counters: dropped account mismatches, failed `onChallenge` calls. */
+    diagnostics() {
+        return { accountMismatches: this.#poller.accountMismatches(), challengeCallbackErrors: this.#callbackErrors };
+    }
+    /** Sets or ends the challenge; `onChallenge` hears of a CHANGE of state only (a second `PROOF_REQUIRED` while one is pending only renews it). */
+    #setChallenge(next) {
+        const changed = (this.#challenge === null) !== (next === null);
+        this.#challenge = next;
+        if (changed)
+            this.#notify(next !== null);
+    }
+    /** The host's hook: never throws into the connector, a failure (thrown or rejected) is counted. */
+    #notify(active) {
+        const count = () => void (this.#callbackErrors += 1);
+        try {
+            const outcome = this.#onChallenge?.(active);
+            if (outcome instanceof Promise)
+                outcome.catch(count);
+        }
+        catch {
+            count();
+        }
     }
     /**
      * OPERATOR ONLY. The captcha challenge the daemon last asked for (`PROOF_REQUIRED`), or null: pass its token to
@@ -78,7 +121,7 @@ class SignalConnector {
      * limit); the host resends them after this call. Call it once the operator solved (or gave up) the challenge.
      */
     clearChallenge() {
-        this.#challenge = null;
+        this.#setChallenge(null);
     }
     /** The daemon pushes to a local socket; nothing reaches this connector over HTTP. Refused before any read. */
     verifyWebhook(_request) {

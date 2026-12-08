@@ -19,6 +19,10 @@ export type { InboundInstance, InboundInstanceStatus, MatrixPollConnector, Signa
 export { matrixServersOf, signalEndpointOf } from './InboundInstances';
 export { MatrixFleet } from './MatrixFleet';
 export type { MatrixTickOutcome } from './MatrixFleet';
+export { SignalChallenges } from './SignalChallenges';
+export type { SignalChallengeHooks, SignalChallengeView } from './SignalChallenges';
+export { BAD_ACCOUNT_MODE, BAD_RECEIVE_MODE, signalAccountModeOf, signalLineOptionsOf, signalReceiveModeOf } from './signalHostOptions';
+export type { SignalAccountMode, SignalLineRole, SignalReceiveMode } from './signalHostOptions';
 export { SIGNAL_POLL_CODES, SIGNAL_QUIET_CODES, SignalFleet, signalPollCodeOf } from './SignalFleet';
 export type { SignalFleetStatus, SignalTickOutcome } from './SignalFleet';
 export { MATRIX_DEFAULT_LANG, MATRIX_NOTICE_KEYS, MATRIX_NOTICE_LANGS, matrixLangOf, matrixNoticesOf } from './matrixNotices';

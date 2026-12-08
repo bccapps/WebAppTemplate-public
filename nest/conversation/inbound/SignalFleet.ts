@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, Injectable, Optional, type OnModuleDestroy } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { InstanceRoleService } from '../../common/services/InstanceRoleService';
 import { ingestPolled, type Connector, type IngestedUpdate, type ParseContext } from '../core/connectors/core/cjs';
@@ -23,6 +23,7 @@ import { traceChannel } from './inboundConstants';
 import { InboundInstances } from './InboundInstances';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
 import { InboundUpdateRouter, type InboundVerdict } from './InboundUpdateRouter';
+import { SignalChallenges } from './SignalChallenges';
 
 const SIGNAL = 'signal';
 
@@ -50,6 +51,9 @@ export const SIGNAL_POLL_CODES = [
   'RISK_NOT_ACKNOWLEDGED',
   'NO_ENDPOINT',
   'BAD_ENDPOINT',
+  'BAD_RECEIVE_MODE',
+  'BAD_ACCOUNT_MODE',
+  'ACCOUNT_MISMATCH',
   'OTHER',
 ] as const;
 
@@ -120,6 +124,8 @@ export class SignalFleet implements OnModuleDestroy {
     @Inject(CONVERSATION_OPTIONS) private readonly runtime: Pick<ConversationRuntimeOptions, 'background'>,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
     private readonly role: InstanceRoleService,
+    /** The persistent captcha-challenge flag: re-read once per poll cycle while this process has a blocked connector. Absent = the guard stays in the connector objects. */
+    @Optional() private readonly challenges?: SignalChallenges,
   ) {
     this.loop = new PollLoop(this.slots, states, {
       channel: SIGNAL,
@@ -263,6 +269,7 @@ export class SignalFleet implements OnModuleDestroy {
       const refused = await this.startPoller(slot);
       if (refused !== null) return refused;
     }
+    await this.challenges?.reconcile(slot.instance);
     return this.poll(slot, slot.poll as SignalConnector);
   }
 
@@ -311,8 +318,9 @@ export class SignalFleet implements OnModuleDestroy {
   private async failed(slot: SignalSlot, raw: string, health: PollHealth): Promise<SignalTickOutcome> {
     const code = signalPollCodeOf(raw);
     await this.states.report(SIGNAL, slot.instance, slot.owner, { failures: health.failures, lastCode: code }, this.clock());
-    // The socket is refused as unsafe (a folder or a file other users can write to): an operator's to fix, the same for every person.
-    this.log.trace('conversation.signal.poll', code === 'ENDPOINT_UNSAFE' ? 'violation' : 'info', { instance: slot.instance, code, failures: health.failures });
+    // The socket is refused as unsafe (a folder or a file other users can write to), or the daemon speaks as ANOTHER account than the configured one: operator errors, the
+    // same for every person, never to be left in the dark (violations, like the lost lease).
+    this.log.trace('conversation.signal.poll', code === 'ENDPOINT_UNSAFE' || code === 'ACCOUNT_MISMATCH' ? 'violation' : 'info', { instance: slot.instance, code, failures: health.failures });
     return { status: 'failed', code, delayMs: health.nextDelayMs };
   }
 

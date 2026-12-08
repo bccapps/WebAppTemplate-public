@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+b08e7d5",
+  "stamp": "0.1.0+8533766",
   "coreApi": 1,
   "schemaVersion": "1.6.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "bbfb81af4fdb20b4db913d977fbdd1459b8a4b18d7191df52ed141e410a4edb7",
+      "sha256": "cb353448e222ad9b74aacb70fdcad74dd3d93b3e8023aa4fc5426b1041d349f2",
       "path": "VERSION"
     },
     {
@@ -1124,11 +1124,11 @@
       "path": "connectors/matrix/esm/text.js"
     },
     {
-      "sha256": "95c796a6fe55b9bdde79ae3ede1d031b8ca8f671c8bfe6a37f0d1adca7894aee",
+      "sha256": "2062ca2cebb9ba9da3d8fd8e23c9ba447e10efae0c1193ea46b609d0a6a48e09",
       "path": "connectors/signal/cjs/connector.d.ts"
     },
     {
-      "sha256": "6a8fb45b12196a9d1fb695a6baa4940d8877147de4e77f7e9bb46e1f37455150",
+      "sha256": "d0eabd7c49b1463e8afd6587ffb6a97e6e875a3c536bbab4c9074d8969098df0",
       "path": "connectors/signal/cjs/connector.js"
     },
     {
@@ -1164,11 +1164,11 @@
       "path": "connectors/signal/cjs/ids.js"
     },
     {
-      "sha256": "0d9db41655645e78629fa8be5c9a688f42edf2c0664df8d4afaf0cb0b530111d",
+      "sha256": "2c118ac8ca6bfed8eb7b23b561988c3467653c8f5452725437eef2a71a895ae1",
       "path": "connectors/signal/cjs/index.d.ts"
     },
     {
-      "sha256": "a13977b91bcc371931c1e44a6ac58cc02dccc6b24745a564d0f3d502def2a588",
+      "sha256": "902c6d55cee7936afd5cd20e491e98d51e5a3749070a64442d3c59ce936f7fbd",
       "path": "connectors/signal/cjs/index.js"
     },
     {
@@ -1184,11 +1184,11 @@
       "path": "connectors/signal/cjs/package.json"
     },
     {
-      "sha256": "8ea313c71b98b885eeb21fa3dc370851a6f96d52e5663f0bf833b169cb066eb9",
+      "sha256": "f19f8dac94fd4820eb6433a000b2555c42a07317059963bcf6d5f6b350c8aa1c",
       "path": "connectors/signal/cjs/poller.d.ts"
     },
     {
-      "sha256": "9a3f74f522a232d16b5c15afe03325dbb575f2e63ef68af92374fde41e784e27",
+      "sha256": "acc668d86202433e552832c49928d1c21c1cda0044e1365f2f83a33ab4e9bfb9",
       "path": "connectors/signal/cjs/poller.js"
     },
     {
@@ -1200,11 +1200,11 @@
       "path": "connectors/signal/cjs/sender.js"
     },
     {
-      "sha256": "89022273eb131ecc5ead2b0d9a6f241a0d36f526e44bed5bc59196b3239f17e2",
+      "sha256": "6b547a593cf172eb09233f4c224bc178342a593111d7c3f47d8ffb897b15ccc9",
       "path": "connectors/signal/cjs/socket.d.ts"
     },
     {
-      "sha256": "ec36163b25567bc9dc3b2914fc02f6b8df1e76b577734886a0fd7291e9e93645",
+      "sha256": "dd8511974e3a5ef9a026e2ece6bb05191fab63694fcf8457e5ec89fdcc8453a9",
       "path": "connectors/signal/cjs/socket.js"
     },
     {
@@ -1224,19 +1224,19 @@
       "path": "connectors/signal/cjs/transport.js"
     },
     {
-      "sha256": "70a4745c7e23aaf0bdfa87de300e347d36153302f27f54699e9e71a17da7b0ff",
+      "sha256": "4dad2b7c28f3948f181b0e01f2f3bb52a07c4599e721ada1ebd733b7fd2dd62c",
       "path": "connectors/signal/cjs/updates.d.ts"
     },
     {
-      "sha256": "9a9f75437a28d72d665ba6e314bdfbe0cf7fdff073be5b1086dd0f16881c1ceb",
+      "sha256": "d3a4d4338eb3e8564863de389dc420099574d787e4fadb4616a29a024429f810",
       "path": "connectors/signal/cjs/updates.js"
     },
     {
-      "sha256": "f5f639157719fccc05d5e60d69d2a3d3613e882b2a139658906b6c1dc51fe0a2",
+      "sha256": "7a6eaa02a2ef298327b2f9b808fd89f35cd7f35865dac58251483b1036c0deb7",
       "path": "connectors/signal/esm/connector.d.ts"
     },
     {
-      "sha256": "1d4d1c7b4f64d4a245476968842f39cc3e0a3e11c9b4b74d1cc619605763d160",
+      "sha256": "b1e9ca26ff03faf68eb2b7ffe727746f77b01803e1292e1efd43e062d80a751a",
       "path": "connectors/signal/esm/connector.js"
     },
     {
@@ -1272,11 +1272,11 @@
       "path": "connectors/signal/esm/ids.js"
     },
     {
-      "sha256": "0d9db41655645e78629fa8be5c9a688f42edf2c0664df8d4afaf0cb0b530111d",
+      "sha256": "2c118ac8ca6bfed8eb7b23b561988c3467653c8f5452725437eef2a71a895ae1",
       "path": "connectors/signal/esm/index.d.ts"
     },
     {
-      "sha256": "1e714c01504dfa0c940f49c65fa770ce009f86b421f9daf80a02dfb17a87df5e",
+      "sha256": "5d0dc6522bcabea32ae6ad8d1d3e797ec5df67d1ca658caa2a1965eff3096e95",
       "path": "connectors/signal/esm/index.js"
     },
     {
@@ -1292,11 +1292,11 @@
       "path": "connectors/signal/esm/package.json"
     },
     {
-      "sha256": "d35103d47fc09c6a3cd8560652d66a4ea9687b2357f7efca69695778db768655",
+      "sha256": "521de57875344ef47b08d64b0f7c7b0d076d90f2c01ea417c938a18a24425340",
       "path": "connectors/signal/esm/poller.d.ts"
     },
     {
-      "sha256": "f13f7deb305b1f1ca030a5f54c417a03dc11ab9a957e8eea9fbc6cb00b933f26",
+      "sha256": "d2c2cc98bc909b1cf0faa88f755ba1c3fe1c8488acbbd5d45786a002f4e67ede",
       "path": "connectors/signal/esm/poller.js"
     },
     {
@@ -1308,11 +1308,11 @@
       "path": "connectors/signal/esm/sender.js"
     },
     {
-      "sha256": "89022273eb131ecc5ead2b0d9a6f241a0d36f526e44bed5bc59196b3239f17e2",
+      "sha256": "6b547a593cf172eb09233f4c224bc178342a593111d7c3f47d8ffb897b15ccc9",
       "path": "connectors/signal/esm/socket.d.ts"
     },
     {
-      "sha256": "ab2cc6faf1438ac4bda1f12a74a019160ecac0388f92771d6aa6e901dc281241",
+      "sha256": "2a80ebff15afd5f67b02f2db8a3c96cfb8a0da8d9e1a5c044eb02377dd2479ca",
       "path": "connectors/signal/esm/socket.js"
     },
     {
@@ -1332,11 +1332,11 @@
       "path": "connectors/signal/esm/transport.js"
     },
     {
-      "sha256": "a3e397a5dbd129d7288b36259d5ab57debaaeec503c49f500ed799baf3f1e127",
+      "sha256": "5cfc727148c15ed23d29b87f55469d5cd29b419c06ecf555c01be3c54b3bf956",
       "path": "connectors/signal/esm/updates.d.ts"
     },
     {
-      "sha256": "4bbfdab8cc13fd43af7f65d602c822e3986574adc2d2a77b44e4a248cc82a0be",
+      "sha256": "b256d627d3327219713aa57284ce5e8619d9cbb9f92087abd09950e5e00ac7ed",
       "path": "connectors/signal/esm/updates.js"
     },
     {

@@ -55,11 +55,16 @@ class SignalPoller {
     #busy = false;
     #failures = 0;
     #lastCode = null;
+    #mismatched = 0;
     constructor(options) {
         this.#o = options;
     }
     health() {
         return { failures: this.#failures, lastCode: this.#lastCode, nextDelayMs: this.#failures === 0 ? exports.MIN_SPACING_MS : (0, failures_js_1.backoffMs)(this.#failures) };
+    }
+    /** Notifications dropped for naming another account than the expected one, since construction. */
+    accountMismatches() {
+        return this.#mismatched;
     }
     async poll() {
         if (this.#busy)
@@ -83,10 +88,25 @@ class SignalPoller {
         const read = readDrain(drained);
         if ('code' in read)
             return this.#fail(read.code);
+        const { notifications, skipped } = decodeLines(read.lines);
+        const mismatched = this.#countMismatches(notifications);
+        if (mismatched > 0) {
+            this.#mismatched += mismatched;
+            return this.#fail('ACCOUNT_MISMATCH');
+        }
         this.#failures = 0;
         this.#lastCode = null;
-        const { notifications, skipped } = decodeLines(read.lines);
         return { kind: updates_js_1.BATCH_KIND, notifications, skipped: skipped + Math.max(0, read.lines.length - updates_js_1.MAX_NOTIFICATIONS), dropped: read.dropped };
+    }
+    /** How many notifications name an account other than the expected one (0 without an expected account). */
+    #countMismatches(notifications) {
+        const { expectedAccount } = this.#o;
+        if (expectedAccount === undefined)
+            return 0;
+        return notifications.filter((notification) => {
+            const account = (0, updates_js_1.daemonAccountOf)(notification);
+            return account !== undefined && account !== expectedAccount;
+        }).length;
     }
     #fail(code) {
         this.#failures += 1;

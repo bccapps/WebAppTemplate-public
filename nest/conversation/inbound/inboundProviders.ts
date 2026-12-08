@@ -35,6 +35,7 @@ import {
 import { InboundLinkCodeHandler, InboundUpdateRouter } from './InboundUpdateRouter';
 import { InboundWebhooks } from './InboundWebhooks';
 import { MatrixFleet } from './MatrixFleet';
+import { SignalChallenges } from './SignalChallenges';
 import { SignalFleet } from './SignalFleet';
 import { slackHttpClient } from './slackHttpClient';
 import { WhatsAppWindows } from './whatsappWindows';
@@ -114,13 +115,14 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     WhatsAppChannelProvider,
     SignalChannelProvider,
     MatrixFleet,
+    SignalChallenges,
     SignalFleet,
     InboundRegistration,
   ];
 }
 
 /** What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. */
-export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet];
+export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet, SignalChallenges];
 
 /**
  * The webhook controller, only when the app declares webhook channels (`inbound`): a module that receives nothing exposes no public route. Its budget is

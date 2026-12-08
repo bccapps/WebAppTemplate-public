@@ -34,6 +34,21 @@ export interface SignalConnectorOptions {
      * account is ignored `NO_ACCOUNT` instead of being taken for ours. Default false: a single-account daemon may omit it.
      */
     readonly multiAccount?: boolean;
+    /**
+     * The account number the host holds for this connector (E.164, normally equal to `account`; not with `multiAccount`, whose daemon
+     * legitimately serves others). A notification that names ANOTHER account fails the poll `ACCOUNT_MISMATCH` (the daemon does not
+     * speak as the configured number), the notifications are counted (`diagnostics()`) and dropped. Exact comparison, no normalisation:
+     * signal-cli writes numbers in E.164, as the constructor requires. Never written out.
+     */
+    readonly expectedAccount?: string;
+    /** Start with a captcha challenge pending (the host persisted it: sends are refused `PROOF_REQUIRED` until `clearChallenge()`). `onChallenge` is not called for it. */
+    readonly initialChallenge?: boolean;
+    /**
+     * Called with `true` ONCE when a challenge becomes active and with `false` once when `clearChallenge()` really clears one (never twice
+     * in the same state, never for `initialChallenge`). No token, no text: the host persists the boolean. A callback that throws (or returns a
+     * rejected promise) is swallowed and counted (`diagnostics().challengeCallbackErrors`).
+     */
+    readonly onChallenge?: (active: boolean) => void;
     /** How long one poll waits for a message (ms, default 20 s). */
     readonly pollWaitMs?: number;
     /** Minimum time between two sends (ms, a finite number of at least 250: the constructor throws below; default 1 s). */
@@ -52,6 +67,13 @@ export interface PendingChallenge {
     readonly token?: string;
     readonly at: number;
 }
+/** Counters for a settings page or a log line: numbers only, nothing that names a person or an account. */
+export interface ConnectorDiagnostics {
+    /** Notifications dropped because they named another account than `expectedAccount`. */
+    readonly accountMismatches: number;
+    /** Calls of `onChallenge` that threw or rejected. */
+    readonly challengeCallbackErrors: number;
+}
 export declare class SignalConnector implements Connector {
     #private;
     readonly channel = "signal";
@@ -61,6 +83,8 @@ export declare class SignalConnector implements Connector {
     constructor(options: SignalConnectorOptions);
     /** Poll state for a settings page: failures in a row, the fixed word of the last, the wait before the next poll. */
     pollHealth(): PollHealth;
+    /** Counters: dropped account mismatches, failed `onChallenge` calls. */
+    diagnostics(): ConnectorDiagnostics;
     /**
      * OPERATOR ONLY. The captcha challenge the daemon last asked for (`PROOF_REQUIRED`), or null: pass its token to
      * `signal-cli submitRateLimitChallenge --challenge <token> --captcha <signalcaptcha://…>`. It is a credential-like value: show it to

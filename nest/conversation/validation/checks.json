@@ -1578,7 +1578,7 @@
       "id": "conversation.channel.signal.refused",
       "module": "conversation",
       "title": "Aucun connecteur Signal (expérimental) sans les deux clés ; la socket du démon est celle de l'hôte",
-      "description": "InboundInstances (lot C9.6) : une instance Signal n'est construite que si la clé de l'hôte (SignalHostConfig.allowExperimental, configuration du serveur) ET l'acquittement explicite de l'opérateur (acknowledgeUnofficialRisk) valent exactement true, et jugées AVANT toute lecture de secret ou ouverture de ligne. Sinon : info INSTANCE_EXPERIMENTAL_NOT_ALLOWED, INSTANCE_RISK_NOT_ACKNOWLEDGED. La socket est celle de l'HÔTE, jugée par parseSignalEndpoint du connecteur (socket Unix seulement, jamais TCP) : INSTANCE_NO_ENDPOINT, INSTANCE_BAD_ENDPOINT ; rien de la spécification ne peut la nommer. Autres refus : INSTANCE_NOT_FOUND / SECRET_UNREADABLE (numéro ou ACI : propriétaire ou usage faux), INSTANCE_BAD_CONFIG. Un appel de webhook sur ce canal (relevé, jamais appelé) : UNKNOWN_ROUTE. Jamais un numéro, un ACI, un chemin de socket ni un secret.",
+      "description": "InboundInstances (lot C9.6) : une instance Signal n'est construite que si la clé de l'hôte (SignalHostConfig.allowExperimental, configuration du serveur) ET l'acquittement explicite de l'opérateur (acknowledgeUnofficialRisk) valent exactement true, et jugées AVANT toute lecture de secret ou ouverture de ligne. Sinon : info INSTANCE_EXPERIMENTAL_NOT_ALLOWED, INSTANCE_RISK_NOT_ACKNOWLEDGED. La socket est celle de l'HÔTE, jugée par parseSignalEndpoint du connecteur (socket Unix seulement, jamais TCP) : INSTANCE_NO_ENDPOINT, INSTANCE_BAD_ENDPOINT, INSTANCE_BAD_RECEIVE_MODE, INSTANCE_BAD_ACCOUNT_MODE (les deux modes du démon, réglages du serveur : mot inconnu, jamais recopié) ; rien de la spécification ne peut la nommer. Autres refus : INSTANCE_NOT_FOUND / SECRET_UNREADABLE (numéro ou ACI : propriétaire ou usage faux), INSTANCE_BAD_CONFIG. Un appel de webhook sur ce canal (relevé, jamais appelé) : UNKNOWN_ROUTE. Jamais un numéro, un ACI, un chemin de socket ni un secret.",
       "scenario": "Le canal Signal est éteint par défaut ; l'opérateur allume une clé sans l'autre, change le chemin de la socket du serveur, ou un inconnu appelle une URL de webhook Signal.",
       "expect": {
         "traces": [
@@ -1600,7 +1600,7 @@
       "id": "conversation.channel.signal.inbound",
       "module": "conversation",
       "title": "Un message Signal relevé va aux gestionnaires, l'expéditeur identifié par l'hôte ; un rejeu ne relance rien",
-      "description": "SignalFleet + InboundUpdateRouter (lot C9.6) : les mises à jour du lot relevé sont remises dans l'ordre : gestionnaire de liaison du module d'abord (link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CETTE instance (référence à clé de l'ACI), jamais un identifiant déclaré (DP-1). Une mise à jour dont l'updateRef a déjà été remise est acquittée sans rien relancer (info DUPLICATE_UPDATE). info : IGNORED_<code> (NOT_DIRECT, MEDIA_UNSUPPORTED, REACTION_IGNORED, DELETE_IGNORED, UNSUPPORTED_*… ; reçus, saisie, synchronisation et appels sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un numéro, un ACI, un nom de profil ni un compte.",
+      "description": "SignalFleet + InboundUpdateRouter (lot C9.6) : les mises à jour du lot relevé sont remises dans l'ordre : gestionnaire de liaison du module d'abord (link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CETTE instance (référence à clé de l'ACI), jamais un identifiant déclaré (DP-1). Une mise à jour dont l'updateRef a déjà été remise est acquittée sans rien relancer (info DUPLICATE_UPDATE). info : IGNORED_<code> (UNKNOWN_SHAPE : une notification d'une forme que le connecteur ne lit pas, NO_ACCOUNT / OTHER_ACCOUNT : compte absent ou autre que le nôtre, NOT_DIRECT, MEDIA_UNSUPPORTED, REACTION_IGNORED, DELETE_IGNORED, UNSUPPORTED_*… ; reçus, saisie, synchronisation et appels sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un numéro, un ACI, un nom de profil ni un compte.",
       "scenario": "Une personne écrit le code de liaison au numéro du hub, répond (citation) à une notification, écrit un message que le hub ne prend pas, ou écrit dans un groupe ; le démon renvoie un lot.",
       "expect": {
         "traces": [
@@ -1623,7 +1623,7 @@
       "id": "conversation.channel.signal.delivered",
       "module": "conversation",
       "title": "Une livraison Signal part vers SON ACI, vérifié avant l'envoi, réservée une fois",
-      "description": "ConversationChannelDeliveries.sendText (lot C9.6) : l'adresse est l'ACI de la liaison par code de la personne, vérifié AVANT tout appel : sa référence à clé (usr:<instance>:<ACI>) doit égaler le sender_ref de la liaison, sinon PEER_UNVERIFIED (échec fermé). Morceaux de 2000 unités, trois au plus, texte brut, un envoi par morceau espacé d'au moins 250 ms ; réservation (canal, instance, destinataire, clé) ; l'heure d'envoi retenue en référence à clé, jamais dans conv_delivery. ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, PEER_UNVERIFIED, RATE_LIMITED, RECIPIENT_UNREGISTERED, UNTRUSTED_IDENTITY, SEND_UNCONFIRMED, ENDPOINT_UNSAFE, DAEMON_UNREACHABLE…) ; violation = PROOF_REQUIRED : défi captcha demandé par le démon, chaque livraison bloquée se dit ici (LIMITE CONNUE : la garde vit dans le processus, un rebuild ou un redémarrage la lève ; drapeau persistant et vue d'administration : lot de suite). Jamais un numéro, un ACI, une référence ni un texte.",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.6) : l'adresse est l'ACI de la liaison par code de la personne, vérifié AVANT tout appel : sa référence à clé (usr:<instance>:<ACI>) doit égaler le sender_ref de la liaison, sinon PEER_UNVERIFIED (échec fermé). Morceaux de 2000 unités, trois au plus, texte brut, un envoi par morceau espacé d'au moins 250 ms ; réservation (canal, instance, destinataire, clé). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, PEER_UNVERIFIED, RATE_LIMITED, RECIPIENT_UNREGISTERED, UNTRUSTED_IDENTITY, SEND_UNCONFIRMED, ENDPOINT_UNSAFE, DAEMON_UNREACHABLE…) ; violation = PROOF_REQUIRED : défi captcha, chaque livraison bloquée se dit ici ; la garde est PERSISTANTE (voir conversation.channel.signal.challenge) : seule l'action explicite de l'administrateur la lève. Jamais un numéro, un ACI, une référence ni un texte.",
       "scenario": "Une notification d'une personne liée à Signal part (règle qui nomme Signal) ; la personne teste son canal ; le démon refuse (compte non inscrit, numéro de sécurité changé, défi captcha, limite de débit).",
       "expect": {
         "traces": [
@@ -1640,6 +1640,35 @@
       },
       "mustNotHappen": [
         "conversation.channel.signal.delivered:violation"
+      ]
+    },
+    {
+      "id": "conversation.channel.signal.challenge",
+      "module": "conversation",
+      "title": "Un défi captcha de Signal suspend les envois jusqu'à l'action de l'administrateur, redémarrages compris",
+      "description": "SignalChallenges (lot C9.6) : un PROOF_REQUIRED du démon lève un drapeau PERSISTANT (conv_connector_state.challenge_at : un booléen et son heure, jamais le jeton) ; un connecteur construit ensuite (reconstruction, redémarrage) démarre bloqué (RESTORED) ; seule l'action de l'administrateur le lève (CLEARED : le drapeau, puis les connecteurs vivants du processus). Le processus qui relève relit le drapeau au plus une fois par cycle, seulement tant qu'un de ses connecteurs est bloqué (CLEARED_ELSEWHERE) ; un processus qui ne fait qu'envoyer ne suit qu'à sa prochaine reconstruction (limite connue). violation = RAISED (défi demandé : à résoudre sur le serveur avec signal-cli submitRateLimitChallenge puis reprendre les envois), PERSIST_FAILED (drapeau non écrit : la garde ne vit que dans ce processus) ; info = ALREADY_RAISED, RESTORED, CLEARED, CLEARED_ELSEWHERE. Étiquette d'instance et code seulement.",
+      "scenario": "Le démon demande un captcha pour le numéro du hub (envois bloqués, vue d'administration « défi captcha en attente ») ; le hub redémarre ; l'administrateur résout le défi sur le serveur puis clique « Reprendre les envois » (web ou tableau Extérieur de Quest) ; les envois repartent.",
+      "expect": {
+        "traces": [
+          "conversation.channel.signal.challenge"
+        ],
+        "outcome": "info"
+      },
+      "severity": "high",
+      "since": "2026-12-08",
+      "fields": {
+        "code": [
+          "RAISED",
+          "ALREADY_RAISED",
+          "RESTORED",
+          "CLEARED",
+          "CLEARED_ELSEWHERE",
+          "PERSIST_FAILED"
+        ],
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.channel.signal.challenge:violation"
       ]
     },
     {
@@ -1674,7 +1703,7 @@
       "id": "conversation.signal.poll-single",
       "module": "conversation",
       "title": "Chaque compte Signal est relevé par un seul processus, sur sa propre ligne vers le démon",
-      "description": "SignalFleet (lot C9.6, expérimental) : un bail en base (conv_connector_state) fait relever chaque compte par un processus à la fois ; l'écriture de santé est celle du seul détenteur du bail, renouvelé après chaque relève et AVANT chaque mise à jour remise. Le connecteur de relève est construit à la prise du bail (sa PROPRE connexion au démon, les deux clés et la socket de l'hôte jugées de nouveau) et fermé à la perte du bail. Pas de jeton de reprise : un bail perdu pendant un lot en abandonne le reste (LEASE_LOST, violation, handled et dropped comptés). Un échec se dit par un code fixe (DAEMON_UNREACHABLE, EXPERIMENTAL_NOT_ALLOWED…), avec une attente qui double jusqu'à 15 minutes ; ENDPOINT_UNSAFE (socket que d'autres utilisateurs peuvent écrire) est une violation. Un compte retiré de la liste s'arrête, son bail est libéré, ses lignes fermées.",
+      "description": "SignalFleet (lot C9.6, expérimental) : un bail en base (conv_connector_state) fait relever chaque compte par un processus à la fois ; santé écrite par le seul détenteur, bail renouvelé après chaque relève et AVANT chaque mise à jour remise. Le connecteur de relève est construit à la prise du bail (sa PROPRE ligne vers le démon, clés et socket jugées de nouveau), fermé à la perte du bail ; en mode de réception manual il est la seule ligne abonnée. Bail perdu pendant un lot : LEASE_LOST (violation, handled et dropped). Échec = code fixe (DAEMON_UNREACHABLE, EXPERIMENTAL_NOT_ALLOWED, BAD_RECEIVE_MODE, BAD_ACCOUNT_MODE…), attente doublée jusqu'à 15 min ; violations : ENDPOINT_UNSAFE (socket accessible aux autres) et ACCOUNT_MISMATCH (le démon parle sous un autre compte que le numéro configuré : erreur d'exploitant, jamais le numéro). Un compte retiré s'arrête, bail libéré, lignes fermées.",
       "scenario": "Le compte Signal du hub tourne sur un ou plusieurs processus ; des personnes écrivent ; le démon s'arrête ou sa socket devient accessible aux autres ; un processus s'arrête ; l'opérateur éteint une clé.",
       "expect": {
         "traces": [

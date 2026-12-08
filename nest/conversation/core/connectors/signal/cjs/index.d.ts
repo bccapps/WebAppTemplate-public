@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export { DEFAULT_SEND_SPACING_MS, MAX_QUEUED, MIN_SEND_SPACING_MS, SignalConnector } from './connector.js';
-export type { PendingChallenge, SignalConnectorOptions } from './connector.js';
+export type { ConnectorDiagnostics, PendingChallenge, SignalConnectorOptions } from './connector.js';
 export { MAX_SOCKET_PATH_BYTES, isLoopbackLiteral, parseSignalEndpoint } from './endpoint.js';
 export type { EndpointOptions, SignalEndpoint } from './endpoint.js';
 export { SEND_UNCONFIRMED, PROOF_REQUIRED, UNTRUSTED_IDENTITY, backoffMs, interpretSendReply, pollCodeOf } from './failures.js';
@@ -19,9 +19,10 @@ export { MAX_LINE_CHARS, MIN_SPACING_MS, POLL_WAIT_MS, SignalPollError, decodeLi
 export type { PollHealth, SignalBatch } from './poller.js';
 export { MAX_CHUNKS, MAX_TEXT_UNITS, SEND_TIMEOUT_MS, recipientOf } from './sender.js';
 export { SignalSocketTransport, connectSignalTransport } from './socket.js';
-export type { SocketOptions } from './socket.js';
+export type { ReceiveMode, SocketOptions } from './socket.js';
 export { isSafeAncestor, isSafeUnixSocket, isTrustedEntry } from './socketSafety.js';
 export type { EntryStat, SocketTrust } from './socketSafety.js';
 export { isSignalTransport } from './transport.js';
 export type { CallReply, CallRequest, DrainOptions, DrainResult, SignalTransport, TransportCode } from './transport.js';
-export { BATCH_KIND, MAX_NOTIFICATIONS, parseNotification, parseSignalBody } from './updates.js';
+export { BATCH_KIND, MAX_NOTIFICATIONS, daemonAccountOf, parseNotification, parseSignalBody, readNotification } from './updates.js';
+export type { SignalParsedUpdate } from './updates.js';

@@ -9,7 +9,7 @@
 
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Repository } from 'typeorm';
+import { IsNull, type Repository } from 'typeorm';
 import { ConvConnectorStateEntity } from '../entities/ConvConnectorStateEntity';
 import { MAX_UPDATE_OFFSET, TELEGRAM_DEFAULTS } from './telegramConstants';
 
@@ -25,7 +25,7 @@ export const isSaneOffset = (offset: unknown): offset is number => typeof offset
 /** True for a `/sync` token the store keeps: visible ASCII, no blank, 512 characters at most (a Matrix token is opaque, short, not secret). */
 export const isSaneToken = (token: unknown): token is string => typeof token === 'string' && /^[\x21-\x7e]{1,512}$/.test(token);
 
-const NEW_ROW = { pollOffset: null, pollToken: null, leaseOwner: null, leaseUntil: 0, failures: 0, lastCode: null, lastPolledAt: null };
+const NEW_ROW = { pollOffset: null, pollToken: null, leaseOwner: null, leaseUntil: 0, failures: 0, lastCode: null, lastPolledAt: null, challengeAt: null };
 
 /**
  * The shared polling state of the connector instances (`conv_connector_state`): the poll lease, the offset, the health. Every write is ONE
@@ -165,9 +165,53 @@ export class ConnectorStateStore {
     return this.rows.findOne({ where: { channel, instance } });
   }
 
-  /** Forgets an instance (a bot revoked for good): offset, lease and health. */
+  /**
+   * Forgets an instance whose loop stopped: offset, lease and health. A Signal captcha challenge that is still pending SURVIVES it (the row is reset, not deleted): a
+   * switch turned off and on, or a removed and re-added instance, must not lift the guard — only `clearChallenge` does.
+   */
   async forget(channel: string, instance: string): Promise<void> {
-    await this.rows.delete({ channel, instance });
+    await this.rows.delete({ channel, instance, challengeAt: IsNull() });
+    await this.rows.update({ channel, instance }, { pollOffset: null, pollToken: null, leaseOwner: null, leaseUntil: 0, failures: 0, lastCode: null, lastPolledAt: null });
+  }
+
+  /**
+   * Signal: the captcha challenge of the account, as a boolean and the host ms it was raised (never a token). `pending: false` for an account with no row. The home is this
+   * row (the per-instance operational state every process already shares); the flag is read at each connector build and, by the poll process, while a challenge is pending.
+   */
+  async challengeOf(channel: string, instance: string): Promise<{ pending: boolean; since: number | null }> {
+    const since = (await this.rows.findOne({ where: { channel, instance } }))?.challengeAt ?? null;
+    return { pending: since !== null, since };
+  }
+
+  /**
+   * Raises the challenge of an account WITHOUT owning its lease (any process that sends may meet it): inserts the row when absent, then sets `challenge_at` only while it is
+   * null (a second raise keeps the first time). True when this call raised it.
+   */
+  async raiseChallenge(channel: string, instance: string, now: number): Promise<boolean> {
+    await this.rows
+      .createQueryBuilder()
+      .insert()
+      .values({ channel, instance, ...NEW_ROW, lastUpdateAt: now, updatedAt: now })
+      .orIgnore()
+      .execute();
+    const done = await this.rows
+      .createQueryBuilder()
+      .update()
+      .set({ challengeAt: now, updatedAt: now })
+      .where('channel = :channel AND instance = :instance AND challenge_at IS NULL', { channel, instance })
+      .execute();
+    return (done.affected ?? 0) === 1;
+  }
+
+  /** Clears the challenge (the administrator's explicit action, or its echo from a connector): true when one was pending. */
+  async clearChallenge(channel: string, instance: string, now: number): Promise<boolean> {
+    const done = await this.rows
+      .createQueryBuilder()
+      .update()
+      .set({ challengeAt: null, updatedAt: now })
+      .where('channel = :channel AND instance = :instance AND challenge_at IS NOT NULL', { channel, instance })
+      .execute();
+    return (done.affected ?? 0) === 1;
   }
 
   /**

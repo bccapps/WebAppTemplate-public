@@ -39,6 +39,8 @@ export interface PollerOptions {
     readonly transport: SignalTransport;
     readonly channel: string;
     readonly waitMs: number;
+    /** The configured account (E.164): a notification naming another account fails the poll `ACCOUNT_MISMATCH`. Never written out. */
+    readonly expectedAccount?: string;
     readonly tracer?: ConnectorTracer;
 }
 /** Decodes the lines: the parsed notifications, and how many could not be read (not JSON, too long, not an object). */
@@ -50,5 +52,7 @@ export declare class SignalPoller {
     #private;
     constructor(options: PollerOptions);
     health(): PollHealth;
+    /** Notifications dropped for naming another account than the expected one, since construction. */
+    accountMismatches(): number;
     poll(): Promise<SignalBatch>;
 }

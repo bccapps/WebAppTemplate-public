@@ -9,7 +9,7 @@
 
 import type { Type } from '@nestjs/common';
 import type { HttpClient } from '../core/connectors/core/cjs';
-import type { SignalTransport, SocketTrust } from '../core/connectors/signal/cjs';
+import type { SignalTransport, SocketOptions } from '../core/connectors/signal/cjs';
 
 /** Where the app keeps one secret: a reference its store opens (`ConversationSecretStore.reveal`), and its exact owner (`null` = the operator's). */
 export interface InboundSecretRef {
@@ -161,6 +161,17 @@ export interface SignalHostConfig {
   trustedGid?: number | null;
   /** Least time between two sends of the account (ms; the connector refuses less than 250 and defaults to 1000: a client that bursts is what Signal limits); null / absent = the default. */
   sendSpacingMs?: number | null;
+  /**
+   * How the daemon was started (`--receive-mode`): `manual` (recommended: ONLY the poll line subscribes, every send line is `receives: false`, so no message is ever read by a line
+   * nobody drains) or `on-connection` (the daemon's default: it pushes to every connected line). Absent / null = `on-connection` (backward compatible); any other value makes Signal
+   * unable to run (`BAD_RECEIVE_MODE`, the value never echoed). Server configuration, like the socket.
+   */
+  receiveMode?: string | null;
+  /**
+   * `multi` (default: the daemon was started WITHOUT `-a`, every request names its account — what was verified on signal-cli 0.14.11) or `single` (started with `-a <number>`: the connector
+   * checks the daemon's account against the configured one, `ACCOUNT_MISMATCH`, and sends no `account` parameter — NOT TRIED on a real daemon). Any other value: `BAD_ACCOUNT_MODE`.
+   */
+  accountMode?: string | null;
 }
 
 /** The app's reader of `SignalHostConfig` (`inbound.signal`): a class the module instantiates, called at every build of a Signal connector. */
@@ -170,7 +181,8 @@ export interface SignalHostSource {
 
 /** Opens the line to the daemon (default `connectSignalTransport`: a Unix socket, rights checked at every connection). A spec injects an in-process fake. */
 export interface SignalTransportFactory {
-  connect(endpoint: string, trust: SocketTrust): SignalTransport & { close?(): void };
+  /** `options` = the host's trust rules (`trustedOwnerUid`, `trustedGid`) and the line's receive mode (`receiveMode`, `receives`); a factory may ignore what it does not model. */
+  connect(endpoint: string, options: SocketOptions): SignalTransport & { close?(): void };
 }
 
 /** The Graph API version the module speaks when the spec names none. A versioned call to an expired version is upgraded by Meta to the oldest one still served; to confirm at each deployment. */

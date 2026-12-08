@@ -13,7 +13,7 @@
 // is pushed to EVERY connected connection, so a connection that is never drained keeps a copy. `FakeSignalDaemon` is a `SignalTransportFactory` (the module's
 // `inbound.signalTransport`). Never imported by production code.
 
-import type { CallReply, CallRequest, DrainOptions, DrainResult, SignalTransport, SocketTrust } from '../core/connectors/signal/cjs';
+import type { CallReply, CallRequest, DrainOptions, DrainResult, SignalTransport, SocketOptions, SocketTrust } from '../core/connectors/signal/cjs';
 import type { SignalTransportFactory } from '../inbound/inboundOptions';
 
 /** The dedicated account: its number and its ACI (what the hub keeps in its secret store). */
@@ -60,9 +60,10 @@ export interface SignalSend {
 }
 
 /**
- * One connection of the fake daemon: the connector's `SignalTransport`. Like the REAL transport (`SignalSocketTransport`), `close()` only ends the current line and the
- * next `call` / `drain` RECONNECTS (`closed` turns false again, `reconnects` counts it): a host that wants a closed line to stay closed must not use it again — what the
- * module's `ClosableSignalTransport` guarantees, and what the specs' « line closed » checks now prove.
+ * One connection of the fake daemon: the connector's `SignalTransport`. Its `close()` only ends the current line and the next `call` / `drain` RECONNECTS (`closed` turns false
+ * again, `reconnects` counts it) — deliberately NOT like the reference transport, whose `close()` has been final since vx-conversation-core 8533766: this stands for a host's own
+ * transport (the module accepts any `SignalTransportFactory`), so that « line closed » in the specs proves the module's `ClosableSignalTransport` wrapper and not the fake's
+ * complaisance.
  */
 export class FakeSignalConnection implements SignalTransport {
   closed = false;
@@ -71,27 +72,51 @@ export class FakeSignalConnection implements SignalTransport {
   readonly buffered: string[] = [];
   private waiters: Array<() => void> = [];
 
+  /** Notifications this line refused to buffer (a `receives: false` line of the real transport drops and counts them). */
+  dropped = 0;
+
   constructor(
     readonly index: number,
     private readonly daemon: FakeSignalDaemon,
+    /** What the host opened the line with: its receive mode and whether it receives (`receives: false` = a send-only line). */
+    readonly options: SocketOptions = {},
   ) {}
 
+  /** Whether this line reads what the daemon pushes: every line does, but a `receives: false` one. */
+  get receives(): boolean {
+    return this.options.receives !== false;
+  }
+
   push(line: string): void {
+    if (!this.receives) {
+      this.dropped += 1;
+      return;
+    }
     this.buffered.push(line);
     for (const wake of this.waiters.splice(0)) wake();
   }
+
+  /** True from the moment the daemon went away: the subscription is gone until the line reconnects. */
+  lost = false;
 
   close(): void {
     this.closed = true;
     for (const wake of this.waiters.splice(0)) wake();
   }
 
+  /** The daemon went away: the connection (and its subscription) is lost; the next use reconnects and subscribes again. */
+  disconnect(): void {
+    this.lost = true;
+  }
+
   /** The real transport connects at the next use: a closed line used again is open again (unless the daemon is down). */
   private reopen(): boolean {
     if (this.daemon.down) return false;
-    if (this.closed) {
+    if (this.closed || this.lost) {
+      if (this.closed) this.reconnects += 1;
       this.closed = false;
-      this.reconnects += 1;
+      this.lost = false;
+      this.daemon.subscribed(this);
     }
     return true;
   }
@@ -115,22 +140,58 @@ export class FakeSignalDaemon implements SignalTransportFactory {
   readonly endpoints: string[] = [];
   readonly trusts: SocketTrust[] = [];
   readonly sends: SignalSend[] = [];
-  /** True = unreachable (every call and drain). */
-  down = false;
+  private unreachable = false;
+  /**
+   * True = unreachable (every call and drain). Going down also drops every connection's SUBSCRIPTION (a subscription vanishes with its connection: the real transport
+   * subscribes again after it reconnects, which is what `reopen` models).
+   */
+  get down(): boolean {
+    return this.unreachable;
+  }
+
+  set down(value: boolean) {
+    if (value) for (const connection of this.connections) connection.disconnect();
+    this.unreachable = value;
+  }
+  /**
+   * The daemon's `--receive-mode`. `on-connection` (default, what the fake always was): a notification is pushed to every open connection. `manual`: only to the connections that
+   * SUBSCRIBED (a line opened with `receiveMode: 'manual'` and `receives` true subscribes when it connects, like the real transport), and while none is open the daemon HOLDS the
+   * notifications (Signal keeps them) and hands them to the next subscriber.
+   */
+  receiveMode: 'on-connection' | 'manual' = 'on-connection';
+  /** Notifications held while no subscriber was connected (`manual` mode). */
+  readonly held: string[] = [];
   /** What the daemon answers to the next `send`s (a JSON-RPC response line without its `id`, or null = never answers), by default a success. */
   reply: ((params: Record<string, unknown>) => Record<string, unknown> | null) | null = null;
   private nextTimestamp = 1_800_100_000_000;
 
-  connect(endpoint: string, trust: SocketTrust): FakeSignalConnection {
+  /** `options` carry the trust rules and the line's receive mode: the trust is recorded apart (`trusts`), every option on the connection (`options`). */
+  connect(endpoint: string, options: SocketOptions = {}): FakeSignalConnection {
     this.endpoints.push(endpoint);
-    this.trusts.push(trust);
-    const connection = new FakeSignalConnection(this.connections.length, this);
+    this.trusts.push({ ...(options.trustedOwnerUid === undefined ? {} : { trustedOwnerUid: options.trustedOwnerUid }), ...(options.trustedGid === undefined ? {} : { trustedGid: options.trustedGid }) } satisfies SocketTrust);
+    const connection = new FakeSignalConnection(this.connections.length, this, options);
     this.connections.push(connection);
+    this.subscribed(connection);
     return connection;
   }
 
-  /** Pushes a notification line to every open connection (the daemon broadcasts: a connection nobody drains keeps its copy). */
+  /** The line (re)connected: in `manual` mode a receiving line subscribes now and gets what the daemon held. */
+  subscribed(connection: FakeSignalConnection): void {
+    if (this.receiveMode !== 'manual' || !connection.receives || this.held.length === 0) return;
+    for (const line of this.held.splice(0)) connection.push(line);
+  }
+
+  /**
+   * Pushes a notification line. `on-connection`: to every open connection (a connection nobody drains keeps its copy). `manual`: to every open receiving connection, or held
+   * for the next one when there is none (a closed poll line, a lease not taken yet).
+   */
   push(line: string): void {
+    if (this.receiveMode === 'manual') {
+      const receivers = this.connections.filter((connection) => !connection.closed && !connection.lost && connection.receives);
+      if (receivers.length === 0) this.held.push(line);
+      for (const connection of receivers) connection.push(line);
+      return;
+    }
     for (const connection of this.connections) if (!connection.closed) connection.push(line);
   }
 

@@ -7,9 +7,10 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-// Closing a line to the Signal daemon is FINAL (RB3 M1): the reference transport reconnects at the next use and a close during the connect does nothing, so the
-// wrapper refuses every operation after the close and closes the inner line again when an operation that began earlier settles. The real socket transport on a
-// loopback server proves the premise (without the wrapper a closed line comes back) and the fix.
+// Closing a line to the Signal daemon is FINAL (RB3 M1). Since vx-conversation-core 8533766 the reference transport's own `close()` is final too (no reconnect afterwards,
+// a connection being opened is destroyed on completion): the real socket transport on a loopback server proves that premise. The wrapper STAYS, as the host's own seam:
+// the module accepts any `SignalTransportFactory` (a host's own transport, a fake), and « a closed line stays closed » is the module's guarantee, not the transport's. It
+// refuses every operation after the close and closes the inner line again when an operation that began earlier settles; it is idempotent with the transport's final close.
 import { afterEach, describe, expect, it } from '@jest/globals';
 import { createServer, type Server, type Socket } from 'node:net';
 import { connectSignalTransport } from '../core/connectors/signal/cjs';
@@ -57,23 +58,47 @@ afterEach(async () => {
 });
 
 describe('ClosableSignalTransport', () => {
-  it('premise: the reference transport reconnects after close() and a close during the connect leaves the line open', async () => {
+  it('premise: the reference transport\'s own close() is FINAL (core 8533766): no reconnect at the next use, and a close during the connect leaves no line open', async () => {
     const daemon = await loopbackDaemon();
     const bare = reference(daemon);
     expect((await bare.call(REQUEST)).ok).toBe(true);
     bare.close();
     await settle();
     expect(daemon.stats.open).toBe(0);
-    expect((await bare.call(REQUEST)).ok).toBe(true);
-    expect(daemon.stats.open).toBe(1);
-    bare.close();
+    expect(await bare.call(REQUEST)).toEqual({ ok: false, code: 'UNREACHABLE' });
+    expect(await bare.drain({ maxLines: 1, waitMs: 0 })).toEqual({ ok: false, code: 'UNREACHABLE' });
+    expect(daemon.stats).toMatchObject({ connections: 1, open: 0, requests: 1 });
     const during = reference(daemon);
     const pending = during.drain({ maxLines: 1, waitMs: 100 });
     during.close();
     await pending;
     await settle();
-    expect(daemon.stats.open).toBe(1);
-    during.close();
+    expect(daemon.stats.open).toBe(0);
+  });
+
+  it('the guarantee does not depend on the transport: over an inner line whose close() is NOT final (a host\'s own, a fake), the wrapper still keeps the line closed', async () => {
+    let connections = 0;
+    let open = false;
+    const reconnecting = {
+      async call() {
+        if (!open) (open = true, connections += 1);
+        return { ok: true as const, line: '{}' };
+      },
+      async drain() {
+        if (!open) (open = true, connections += 1);
+        return { ok: true as const, lines: [], dropped: 0 };
+      },
+      close() {
+        open = false;
+      },
+    };
+    const line = new ClosableSignalTransport(reconnecting);
+    expect((await line.call(REQUEST)).ok).toBe(true);
+    line.close();
+    line.close();
+    expect(await line.call(REQUEST)).toEqual({ ok: false, code: 'UNREACHABLE' });
+    expect(await line.drain({ maxLines: 1, waitMs: 0 })).toEqual({ ok: false, code: 'UNREACHABLE' });
+    expect({ connections, open }).toEqual({ connections: 1, open: false });
   });
 
   it('after close(): call and drain answer UNREACHABLE and never touch the daemon again (no reconnect, no request)', async () => {

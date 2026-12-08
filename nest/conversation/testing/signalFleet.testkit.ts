@@ -21,6 +21,8 @@ import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { InboundInstances } from '../inbound/InboundInstances';
 import { resolveInboundOptions, type InboundInstanceSpec, type InboundRuntimeOptions, type SignalHostConfig, type SignalInstanceSpec } from '../inbound/inboundOptions';
+import { TEXT_LIMITS, plainTextPlan } from '../inbound/ConversationChannelDeliveries';
+import { SignalChallenges } from '../inbound/SignalChallenges';
 import { SignalFleet } from '../inbound/SignalFleet';
 import type { InboundUpdateRouter } from '../inbound/InboundUpdateRouter';
 import type { WhatsAppWindows } from '../inbound/whatsappWindows';
@@ -43,6 +45,7 @@ export interface SignalShared {
 export interface SignalRig {
   fleet: SignalFleet;
   instances: InboundInstances;
+  challenges: SignalChallenges;
   states: ConnectorStateStore;
   router: RecordingRouter;
   log: MemoryLog;
@@ -63,7 +66,8 @@ export const signalSpec = (over: Partial<SignalInstanceSpec> = {}): SignalInstan
 });
 
 /** One process of the module on `db` talking to the fake daemon; pass the first rig's `shared` for a second worker. */
-export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared): Promise<SignalRig> {
+/** `hostOver` overrides the default host configuration of a NEW world (`receiveMode`, `accountMode`…); `shared` joins an existing one (another worker). */
+export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared, hostOver: Partial<SignalHostConfig> = {}): Promise<SignalRig> {
   useTestKeyEnv();
   const secrets = shared?.secrets ?? new FakeSecretStore();
   if (shared === undefined) {
@@ -72,7 +76,7 @@ export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared): P
   }
   const common: SignalShared = shared ?? {
     list: { current: [signalSpec()] },
-    host: { current: { allowExperimental: true, endpoint: 'unix:/run/vx-signal/socket', sendSpacingMs: 250 } },
+    host: { current: { allowExperimental: true, endpoint: 'unix:/run/vx-signal/socket', sendSpacingMs: 250, ...hostOver } },
     secrets,
     clock: { now: Date.now() },
     daemon: new FakeSignalDaemon(),
@@ -87,15 +91,17 @@ export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared): P
   const options = resolveInboundOptions({});
   const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
   const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
-  const instances = new InboundInstances(new ConversationSecrets(secrets, log), connectors, new NotifyKeys(), options, http, http, http, log, { list: async () => common.list.current }, {} as unknown as WhatsAppWindows, locales, { read: async () => common.host.current }, common.daemon);
   const states = new ConnectorStateStore(db.dataSource.getRepository(ConvConnectorStateEntity));
+  const challenges = new SignalChallenges(states, log);
+  challenges.clock = () => common.clock.now;
+  const instances = new InboundInstances(new ConversationSecrets(secrets, log), connectors, new NotifyKeys(), options, http, http, http, log, { list: async () => common.list.current }, {} as unknown as WhatsAppWindows, locales, { read: async () => common.host.current }, common.daemon, challenges);
   const router = new RecordingRouter();
   const role = { isWorker: () => true } as unknown as InstanceRoleService;
-  const fleet = new SignalFleet(instances, states, router as unknown as InboundUpdateRouter, new ConversationKeyService(), options, { background: false }, log, role);
+  const fleet = new SignalFleet(instances, states, router as unknown as InboundUpdateRouter, new ConversationKeyService(), options, { background: false }, log, role, challenges);
   fleet.clock = () => common.clock.now;
   await instances.start();
   await fleet.begin();
-  return { fleet, instances, states, router, log, registered, unregistered, options, shared: common };
+  return { fleet, instances, challenges, states, router, log, registered, unregistered, options, shared: common };
 }
 
 let stamp = 1_800_000_000_000;
@@ -200,7 +206,7 @@ export function describeSignalFleet(name: string, database: () => HarnessDatabas
       await other.fleet.stop();
     });
 
-    it('KNOWN LIMIT (README « Prise de relais »): a message that arrives between the old owner\'s last read and the new owner\'s connection is on the other lines only: the new owner never reads it', async () => {
+    it('KNOWN LIMIT in on-connection mode (README « Prise de relais »; closed for the lines this module opens in manual mode, see below): a message that arrives between the old owner\'s last read and the new owner\'s connection is on the other lines only: the new owner never reads it', async () => {
       const other = await otherWorker();
       await tick();
       rig.shared.clock.now += rig.options.signalLeaseMs + 1;
@@ -336,6 +342,166 @@ export function describeSignalFleet(name: string, database: () => HarnessDatabas
       const traced = JSON.stringify(rig.log.records);
       for (const secret of [SIGNAL_ACCOUNT, SIGNAL_BOT_UUID, SIGNAL_ALICE.uuid, SIGNAL_ALICE.number, SIGNAL_BRUNO.uuid, SIGNAL_BRUNO.number, SIGNAL_ALICE.name]) expect(signalLeaks(traced, secret) || traced.includes(secret)).toBe(false);
       expect(JSON.stringify(rig.fleet.status())).not.toContain(SIGNAL_ACCOUNT);
+    });
+
+    // ---- Lot of 2026-12-08: receive mode, account mode, persistent captcha challenge ----
+
+    const until = async (done: () => Promise<boolean> | boolean): Promise<void> => {
+      const start = Date.now();
+      while (!(await done()) && Date.now() - start < 3_000) await new Promise((resolve) => setTimeout(resolve, 10));
+    };
+    const sendHello = (target: SignalRig, key: string) => (target.registered.at(-1) as Connector).execute({ target: { address: SIGNAL_ALICE.uuid }, key, plan: plainTextPlan('hello', TEXT_LIMITS.signal), buttons: [] } as never);
+    const PROOF = () => ({ result: { timestamp: 1, results: [{ type: 'PROOF_REQUIRED_FAILURE', token: 'FAKE-CHALLENGE-TOKEN' }] } });
+    const manualRig = async (over: Partial<SignalHostConfig> = {}): Promise<SignalRig> => {
+      const manual = await buildSignalRig(db, undefined, { receiveMode: 'manual', ...over });
+      manual.shared.daemon.receiveMode = 'manual';
+      return manual;
+    };
+
+    it('manual receive mode: ONLY the poll line receives (the send line is `receives: false` and holds nothing); the poll line subscribes, reads, and re-subscribes after the daemon went away: a message that came while no line was subscribed is HELD by the daemon and read by the next poll line', async () => {
+      const manual = await manualRig();
+      const talk = manual.shared.daemon;
+      expect(await tick(manual)).toMatchObject({ status: 'polled', updates: 0 });
+      expect(talk.connections.map((connection) => connection.options)).toMatchObject([{ receiveMode: 'manual', receives: false }, { receiveMode: 'manual', receives: true }]);
+      talk.push(signalReceive(SIGNAL_ALICE, 'one', next()));
+      expect(await tick(manual)).toMatchObject({ status: 'polled', updates: 1, handled: 1 });
+      expect(talk.connections[0].buffered).toEqual([]);
+      expect(talk.held).toEqual([]);
+      // The daemon goes away (the subscription vanishes with the connection) and a message arrives meanwhile: nobody is subscribed, the daemon holds it.
+      talk.down = true;
+      expect(await tick(manual)).toMatchObject({ status: 'failed', code: 'DAEMON_UNREACHABLE' });
+      talk.push(signalReceive(SIGNAL_ALICE, 'in the gap', next()));
+      expect(talk.held).toHaveLength(1);
+      expect(talk.connections[0].buffered).toEqual([]);
+      talk.down = false;
+      manual.shared.clock.now += 20 * 60_000;
+      expect(await tick(manual)).toMatchObject({ status: 'polled', updates: 1, handled: 1 });
+      expect(manual.router.texts()).toEqual(['one', 'in the gap']);
+      await manual.fleet.stop();
+    });
+
+    it('manual receive mode, the narrower KNOWN LIMIT: a stalled former owner\'s line is still subscribed until its next cycle, so a message that arrives before the NEW owner\'s line connects goes to the old line and the new owner never reads it', async () => {
+      const manual = await manualRig();
+      const talk = manual.shared.daemon;
+      const other = await buildSignalRig(db, manual.shared);
+      await tick(manual);
+      manual.shared.clock.now += manual.options.signalLeaseMs + 1;
+      talk.push(signalReceive(SIGNAL_ALICE, 'in the gap', next()));
+      expect(await tick(other)).toMatchObject({ status: 'polled', updates: 0 });
+      expect(other.router.texts()).toEqual([]);
+      expect(talk.held).toEqual([]);
+      await other.fleet.stop();
+      await manual.fleet.stop();
+    });
+
+    it('on-connection mode (the default) is unchanged: every line receives, the send line keeps a copy nobody reads', async () => {
+      await tick();
+      expect(daemon().connections.map((connection) => connection.options.receiveMode)).toEqual(['on-connection', 'on-connection']);
+      expect(daemon().connections.every((connection) => connection.receives)).toBe(true);
+    });
+
+    it('single account mode: the connector sends NO `account` parameter and a notification that names ANOTHER account fails the poll `ACCOUNT_MISMATCH`, a violation, never carrying a number', async () => {
+      const single = await buildSignalRig(db, undefined, { accountMode: 'single' });
+      expect(await tick(single)).toMatchObject({ status: 'polled' });
+      expect(await sendHello(single, 'k1')).toMatchObject({ result: { status: 'sent' } });
+      expect(single.shared.daemon.sends[0].params).not.toHaveProperty('account');
+      single.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'hello', next()).replace(SIGNAL_ACCOUNT, '+15550000777'));
+      expect(await tick(single)).toMatchObject({ status: 'failed', code: 'ACCOUNT_MISMATCH' });
+      expect(single.log.of('conversation.signal.poll').filter((trace) => trace.outcome === 'violation')).toMatchObject([{ fields: { code: 'ACCOUNT_MISMATCH', instance: SIGNAL_INSTANCE } }]);
+      expect(await db.dataSource.getRepository(ConvConnectorStateEntity).findOne({ where: { channel: 'signal', instance: SIGNAL_INSTANCE } })).toMatchObject({ lastCode: 'ACCOUNT_MISMATCH' });
+      expect(JSON.stringify(single.log.records)).not.toContain('+15550000777');
+      await single.fleet.stop();
+    });
+
+    it('multi account mode (the default): every request names the account, and a notification that names none is not taken for ours', async () => {
+      await tick();
+      expect(await sendHello(rig, 'k1')).toMatchObject({ result: { status: 'sent' } });
+      expect(daemon().sends[0].account).toBe(SIGNAL_ACCOUNT);
+      daemon().push(signalReceive(SIGNAL_ALICE, 'hello', next()).replace(`,"account":"${SIGNAL_ACCOUNT}"`, ''));
+      expect(await tick()).toMatchObject({ status: 'polled', updates: 1, handled: 0, ignored: 1 });
+    });
+
+    it('an unknown receive or account mode is refused with a FIXED code, the value never echoed, and no line is opened for the poll', async () => {
+      rig.shared.host.current = { ...rig.shared.host.current, receiveMode: 'Manual' };
+      expect(await tick()).toMatchObject({ status: 'failed', code: 'BAD_RECEIVE_MODE' });
+      rig.shared.host.current = { ...rig.shared.host.current, receiveMode: 'manual', accountMode: 'both' };
+      expect(await tick()).toMatchObject({ status: 'failed', code: 'BAD_ACCOUNT_MODE' });
+      expect(JSON.stringify(rig.log.records)).not.toMatch(/Manual|both/);
+    });
+
+    it('a captcha challenge is PERSISTED when the daemon asks for proof (a boolean and its time, never the token), survives a rebuild: the new connector starts blocked and calls the daemon NOT', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      expect(await sendHello(rig, 'k1')).toMatchObject({ result: { status: 'failed', code: 'PROOF_REQUIRED' } });
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: true, since: rig.shared.clock.now });
+      expect(rig.log.of('conversation.channel.signal.challenge')).toMatchObject([{ outcome: 'violation', fields: { code: 'RAISED', instance: SIGNAL_INSTANCE } }]);
+      expect(JSON.stringify(rig.log.records)).not.toContain('FAKE-CHALLENGE-TOKEN');
+      expect(JSON.stringify(await stateOf())).not.toContain('FAKE-CHALLENGE-TOKEN');
+      // A restart / rebuild (a new process on the same database): the guard is back, nothing reaches the daemon.
+      daemon().reply = null;
+      const restarted = await buildSignalRig(db, rig.shared);
+      const before = daemon().sends.length;
+      expect(await sendHello(restarted, 'k2')).toMatchObject({ result: { status: 'failed', code: 'PROOF_REQUIRED' } });
+      expect(daemon().sends).toHaveLength(before);
+      expect(restarted.log.of('conversation.channel.signal.challenge')).toMatchObject([{ outcome: 'info', fields: { code: 'RESTORED', instance: SIGNAL_INSTANCE } }]);
+      await restarted.fleet.stop();
+    });
+
+    it('only the administrator\'s action ends it: `clear` persists false and resumes the live connectors of the process; a second clear is a no-op; the rest of the row (the lease) is untouched', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      daemon().reply = null;
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(true);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: false, since: null });
+      expect(await sendHello(rig, 'k3')).toMatchObject({ result: { status: 'sent' } });
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(false);
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED', 'CLEARED']);
+      expect((await stateOf())?.leaseOwner).toBe(rig.fleet.leaseOwnerOf(SIGNAL_INSTANCE));
+    });
+
+    it('the polling process follows a clear done through ANOTHER process within one poll cycle (while one of its connectors is blocked); no read otherwise', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      daemon().reply = null;
+      const admin = await buildSignalRig(db, rig.shared);
+      expect(await admin.challenges.clear(SIGNAL_INSTANCE)).toBe(true);
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      expect(await tick()).toMatchObject({ status: 'polled' });
+      expect(await sendHello(rig, 'k3')).toMatchObject({ result: { status: 'sent' } });
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED', 'CLEARED_ELSEWHERE']);
+      await admin.fleet.stop();
+    });
+
+    it('the flag survives the account being switched off and on (the loop\'s forget resets the row, it does not delete it) and a list that no longer names it; the connector rebuilt afterwards starts blocked', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      daemon().reply = null;
+      rig.shared.list.current = [];
+      await rig.instances.sync();
+      await rig.fleet.reconcile();
+      expect(await stateOf()).toMatchObject({ leaseOwner: null, failures: 0, lastCode: null });
+      expect((await stateOf())?.challengeAt).not.toBeNull();
+      rig.shared.list.current = [signalSpec()];
+      await rig.instances.sync();
+      await rig.fleet.reconcile();
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(true);
+    });
+
+    it('a failed read of the flag at build time leaves NO connector (`SETUP_FAILED`, tried again): never started unguarded', async () => {
+      rig.challenges.stateOf = async () => {
+        throw new Error('database down');
+      };
+      rig.shared.clock.now += rig.options.signalLeaseMs + 1;
+      expect(await tick()).toMatchObject({ status: 'failed', code: 'SETUP_FAILED' });
     });
 
     it('the real loop: started, it reads on its own and stops cleanly (the lease freed, the line closed)', async () => {

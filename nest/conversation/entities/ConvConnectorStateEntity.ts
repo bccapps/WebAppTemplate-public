@@ -61,6 +61,14 @@ export class ConvConnectorStateEntity {
   @Column({ name: 'last_update_at', type: 'bigint', nullable: true, transformer: epochMillis })
   lastUpdateAt: number | null;
 
+  /**
+   * Signal (lot C9.6, EXPERIMENTAL): host ms when a captcha challenge (`PROOF_REQUIRED`) was raised for the account and not yet cleared by an administrator; null = none
+   * pending. A boolean with its time, NEVER the challenge token. Written by whoever raises it (any process that sends) and by the administrator's action; the reset of a row
+   * that nobody polls any more (`ConnectorStateStore.forget`) keeps it. Added nullable: `sync` adds it without loss; every other channel leaves it null.
+   */
+  @Column({ name: 'challenge_at', type: 'bigint', nullable: true, transformer: epochMillis })
+  challengeAt: number | null;
+
   @Column({ name: 'updated_at', type: 'bigint', transformer: epochMillis })
   updatedAt: number;
 }
