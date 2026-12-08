@@ -770,8 +770,15 @@
     },
     "ConfirmWords": {
       "additionalProperties": false,
-      "description": "The words that answer a confirmation in one language; a line answers when one of them opens it.",
+      "description": "The words that answer a confirmation in one language; a line answers when one of them opens it, and a yes only\nwhen nothing but other yes phrases, benign phrases and fillers follows it (docs/commands.md §9).",
       "properties": {
+        "benign": {
+          "description": "Courtesy and assent words that may come with a yes without changing it (« merci beaucoup », « super », « por\nfavor », « thank you »); they never answer alone. After a leading yes, every other word (one that is neither a\nyes, a benign phrase nor a filler of the core) leaves the line unanswered. Absent = none: only yes phrases and\nfillers may follow a yes. Since contract 1.8.0.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "cancel": {
           "description": "Abandon the whole action (« annule », « cancel »), not only refuse it.",
           "items": {
@@ -780,6 +787,13 @@
           "type": "array"
         },
         "no": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "vetoes": {
+          "description": "Words that put a yes in doubt when they follow it (« mais », « attends », « pas », « but », « wait »): the line\nanswers nothing, never yes. A no or cancel phrase after a yes needs no veto (the line is that answer). Absent =\nnone. Since contract 1.7.0.",
           "items": {
             "type": "string"
           },
@@ -2833,6 +2847,12 @@
             "speaker": {
               "description": "Participant id of the speaker the host recognised (voice print), when it differs from the sender.",
               "type": "string"
+            },
+            "speechStartedAt": {
+              "description": "When the speech of the utterance began, host ms on the clock of `InboundEvent.t` (since 1.9.0): at most\n`t`, and at most one hour before it (`INVALID_EVENT` otherwise). Addressing reads the invited window at this\ninstant instead of `t`, so a sentence begun inside the window whose final arrives after it closed is still\ninvited (vx-voice-engine `activation.invitedFromSpeechStart`); nothing else moves (the sticky interlocutor,\nthe focus, the command guard `engaged` and the message's `at` stay read at `t`). Absent = read at `t`.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
             },
             "text": {
               "type": "string"
@@ -7316,10 +7336,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.6.0",
+  "$id": "urn:vx-conversation-core:contract:1.9.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.6.0"
+  "x-schemaVersion": "1.9.0"
 }

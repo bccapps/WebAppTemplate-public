@@ -64,6 +64,14 @@ export type InboundInput = {
      * Whether the voice core judged the utterance addressed to the system (until addressing moves here, P8).
      */
     addressed?: boolean;
+    /**
+     * When the speech of the utterance began, host ms on the clock of `InboundEvent.t` (since 1.9.0): at most
+     * `t`, and at most one hour before it (`INVALID_EVENT` otherwise). Addressing reads the invited window at this
+     * instant instead of `t`, so a sentence begun inside the window whose final arrives after it closed is still
+     * invited (vx-voice-engine `activation.invitedFromSpeechStart`); nothing else moves (the sticky interlocutor,
+     * the focus, the command guard `engaged` and the message's `at` stay read at `t`). Absent = read at `t`.
+     */
+    speechStartedAt?: number;
 } | {
     "type": "attachment";
     /**
