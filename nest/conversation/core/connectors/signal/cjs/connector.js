@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.DEFAULT_SEND_SPACING_MS = exports.MAX_QUEUED = void 0;
 const index_js_1 = require("../../core/cjs/index.js");
+const accountGuard_js_1 = require("./accountGuard.js");
 const failures_js_1 = require("./failures.js");
 const ids_js_1 = require("./ids.js");
 const poller_js_1 = require("./poller.js");
@@ -21,6 +22,8 @@ function checkedHooks(options) {
         throw new Error('SignalConnector: expectedAccount is a phone number in E.164 form');
     if (options.expectedAccount !== undefined && options.multiAccount === true)
         throw new Error('SignalConnector: expectedAccount and multiAccount exclude each other (a multi-account daemon serves other accounts)');
+    if (options.accountGuard !== undefined && !(options.accountGuard instanceof accountGuard_js_1.SignalAccountGuard))
+        throw new Error('SignalConnector: accountGuard is a SignalAccountGuard');
     if (options.initialChallenge !== undefined && typeof options.initialChallenge !== 'boolean')
         throw new Error('SignalConnector: initialChallenge is a boolean');
     if (options.onChallenge !== undefined && typeof options.onChallenge !== 'function')
@@ -55,6 +58,8 @@ class SignalConnector {
     #queue = new index_js_1.SerialQueue(exports.MAX_QUEUED);
     #clock;
     #onChallenge;
+    #guard;
+    #tracer;
     #challenge = null;
     #callbackErrors = 0;
     constructor(options) {
@@ -65,10 +70,12 @@ class SignalConnector {
         this.#multiAccount = options.multiAccount === true;
         this.#clock = options.clock ?? Date.now;
         this.#onChallenge = options.onChallenge;
+        this.#guard = options.accountGuard ?? new accountGuard_js_1.SignalAccountGuard();
+        this.#tracer = options.tracer;
         if (options.initialChallenge === true)
             this.#challenge = { at: this.#clock() };
         this.#poller = new poller_js_1.SignalPoller({
-            transport: options.transport, channel: this.channel, waitMs: options.pollWaitMs ?? poller_js_1.POLL_WAIT_MS,
+            transport: options.transport, channel: this.channel, waitMs: options.pollWaitMs ?? poller_js_1.POLL_WAIT_MS, guard: this.#guard,
             ...(options.expectedAccount === undefined ? {} : { expectedAccount: options.expectedAccount }), ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
         });
         this.#sender = new sender_js_1.SignalSender({
@@ -134,13 +141,20 @@ class SignalConnector {
         if (!(0, index_js_1.isVerified)(update))
             throw new Error('parseUpdate: unverified update');
         const site = { channel: this.channel, profile: this.profile, instance: this.instance, account: this.#account, selfUuid: this.#selfUuid, multiAccount: this.#multiAccount };
-        return (0, updates_js_1.parseSignalBody)(update.body, site, context);
+        // The account check is done: the daemon's number (`daemonAccount`) leaves no update that goes to a host handler.
+        return (0, updates_js_1.parseSignalBody)(update.body, site, context).map(({ daemonAccount: _account, ...rest }) => rest);
     }
-    /** A pending challenge gives the delivery up before the daemon is called; the decision is taken when its turn comes in the queue. */
+    /**
+     * A pending challenge, or a daemon seen speaking as another account, gives the delivery up before the daemon is called; the decision is taken when its
+     * turn comes in the queue.
+     */
     #send(request) {
-        if (this.#challenge === null)
+        if (this.#challenge !== null)
+            return Promise.resolve({ result: (0, index_js_1.failedResult)('unauthorized', failures_js_1.PROOF_REQUIRED), sent: [] });
+        if (!this.#guard.mismatched)
             return this.#sender.send(request);
-        return Promise.resolve({ result: (0, index_js_1.failedResult)('unauthorized', failures_js_1.PROOF_REQUIRED), sent: [] });
+        this.#tracer?.emit('conv.connector.send_failed', 'warn', { channel: this.channel, reason: poller_js_1.ACCOUNT_MISMATCH, delivery: request.key });
+        return Promise.resolve({ result: (0, index_js_1.failedResult)('unauthorized', poller_js_1.ACCOUNT_MISMATCH), sent: [] });
     }
     /** Never throws (a bug is a transient failure the core relaunches). */
     async execute(request) {

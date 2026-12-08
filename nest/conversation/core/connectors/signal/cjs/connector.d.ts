@@ -8,6 +8,7 @@
  */
 import type { Connector, ExecuteOutcome, ExecuteRequest, ParseContext, ParsedUpdate, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { ConnectorTracer } from '../../core/cjs/index.js';
+import { SignalAccountGuard } from './accountGuard.js';
 import type { PollHealth, SignalBatch } from './poller.js';
 import type { SignalTransport } from './transport.js';
 /** Deliveries waiting for the account: beyond, a delivery is refused (`QUEUE_FULL`, transient) rather than queued for ever. */
@@ -36,11 +37,19 @@ export interface SignalConnectorOptions {
     readonly multiAccount?: boolean;
     /**
      * The account number the host holds for this connector (E.164, normally equal to `account`; not with `multiAccount`, whose daemon
-     * legitimately serves others). A notification that names ANOTHER account fails the poll `ACCOUNT_MISMATCH` (the daemon does not
-     * speak as the configured number), the notifications are counted (`diagnostics()`) and dropped. Exact comparison, no normalisation:
-     * signal-cli writes numbers in E.164, as the constructor requires. Never written out.
+     * legitimately serves others). A notification that names ANOTHER account is dropped and counted (`diagnostics()`), the rest of its batch
+     * is kept (ours is not lost), and the poll reports the issue `ACCOUNT_MISMATCH` (`pollHealth().lastCode`, failures 0). Exact comparison, no
+     * normalisation: signal-cli writes numbers in E.164, as the constructor requires. Never written out.
+     * ACCOUNT GUARD: once a mismatch was seen, every SEND is refused `unauthorized/ACCOUNT_MISMATCH` (no call to the daemon, no number anywhere) until
+     * a poll batch with no foreign notification names the expected account, or the connector is rebuilt (in memory, like the captcha guard). A
+     * single-account daemon names its account only in what it receives: before the first notification nothing can be verified.
      */
     readonly expectedAccount?: string;
+    /**
+     * Where the mismatch is remembered. A host whose send line and poll line are two connectors of ONE account gives both the same guard (the sends
+     * of the account then stop when its poll line sees the mismatch). Default: a private guard (the connector that polls is the one that sends).
+     */
+    readonly accountGuard?: SignalAccountGuard;
     /** Start with a captcha challenge pending (the host persisted it: sends are refused `PROOF_REQUIRED` until `clearChallenge()`). `onChallenge` is not called for it. */
     readonly initialChallenge?: boolean;
     /**

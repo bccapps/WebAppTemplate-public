@@ -87,6 +87,16 @@ export class FakeSignalConnection implements SignalTransport {
     return this.options.receives !== false;
   }
 
+  /** True for a line that SUBSCRIBES (`subscribeReceive`) when it connects: a receiving line opened in `manual` mode. The daemon accepts the subscription in every `--receive-mode`. */
+  get subscribes(): boolean {
+    return this.options.receiveMode === 'manual' && this.receives;
+  }
+
+  /** The account a subscribing line named (`subscribeReceive { account }`), or undefined = subscribed to EVERY account of the daemon. */
+  get subscribedAccount(): string | undefined {
+    return this.options.subscribeAccount;
+  }
+
   push(line: string): void {
     if (!this.receives) {
       this.dropped += 1;
@@ -154,11 +164,13 @@ export class FakeSignalDaemon implements SignalTransportFactory {
     this.unreachable = value;
   }
   /**
-   * The daemon's `--receive-mode`. `on-connection` (default, what the fake always was): a notification is pushed to every open connection. `manual`: only to the connections that
-   * SUBSCRIBED (a line opened with `receiveMode: 'manual'` and `receives` true subscribes when it connects, like the real transport), and while none is open the daemon HOLDS the
-   * notifications (Signal keeps them) and hands them to the next subscriber.
+   * The daemon's `--receive-mode`. `on-start` (signal-cli's own default) and `on-connection`: a notification is pushed, in the AUTOMATIC shape, to every open connection — and
+   * a line that also SUBSCRIBED (a receiving line opened with `receiveMode: 'manual'`: the daemon accepts `subscribeReceive` in every mode) gets the same message AGAIN in the
+   * WRAPPED shape (`params.subscription` + `params.result`). `manual`: only to the connections that subscribed, in the wrapped shape, and while none is open the daemon HOLDS
+   * the notifications (Signal keeps them) and hands them to the next subscriber. The fake models a daemon of SEVERAL accounts: a subscription that named an account
+   * (`subscribeAccount`) is pushed that account's notifications only; one that named none is pushed every account's.
    */
-  receiveMode: 'on-connection' | 'manual' = 'on-connection';
+  receiveMode: 'on-start' | 'on-connection' | 'manual' = 'on-connection';
   /** Notifications held while no subscriber was connected (`manual` mode). */
   readonly held: string[] = [];
   /** What the daemon answers to the next `send`s (a JSON-RPC response line without its `id`, or null = never answers), by default a success. */
@@ -175,24 +187,36 @@ export class FakeSignalDaemon implements SignalTransportFactory {
     return connection;
   }
 
-  /** The line (re)connected: in `manual` mode a receiving line subscribes now and gets what the daemon held. */
+  /** The line (re)connected: in `manual` mode a subscribing line gets what the daemon held (the notifications its account covers). */
   subscribed(connection: FakeSignalConnection): void {
-    if (this.receiveMode !== 'manual' || !connection.receives || this.held.length === 0) return;
-    for (const line of this.held.splice(0)) connection.push(line);
+    if (this.receiveMode !== 'manual' || !connection.subscribes || this.held.length === 0) return;
+    for (const line of this.held.splice(0)) this.handOver(connection, line);
   }
 
-  /**
-   * Pushes a notification line. `on-connection`: to every open connection (a connection nobody drains keeps its copy). `manual`: to every open receiving connection, or held
-   * for the next one when there is none (a closed poll line, a lease not taken yet).
-   */
+  /** Pushes a notification line: see `receiveMode` for who gets it, in which shape. */
   push(line: string): void {
+    const subscribers = this.connections.filter((connection) => !connection.closed && !connection.lost && connection.subscribes && this.covers(connection, line));
     if (this.receiveMode === 'manual') {
-      const receivers = this.connections.filter((connection) => !connection.closed && !connection.lost && connection.receives);
-      if (receivers.length === 0) this.held.push(line);
-      for (const connection of receivers) connection.push(line);
+      if (subscribers.length === 0) this.held.push(line);
+      for (const connection of subscribers) this.handOver(connection, line);
       return;
     }
     for (const connection of this.connections) if (!connection.closed) connection.push(line);
+    for (const connection of subscribers) this.handOver(connection, line);
+  }
+
+  /** Whether a subscription covers the notification's account (a subscription naming none covers every account). */
+  private covers(connection: FakeSignalConnection, line: string): boolean {
+    const wanted = connection.subscribedAccount;
+    if (wanted === undefined) return true;
+    const params = (JSON.parse(line) as { params?: { account?: unknown } }).params;
+    return params?.account === wanted;
+  }
+
+  /** The WRAPPED shape of a subscription's notification: `params: { subscription, result: { envelope, account } }`. */
+  private handOver(connection: FakeSignalConnection, line: string): void {
+    const { envelope, account } = (JSON.parse(line) as { params: { envelope: unknown; account?: unknown } }).params;
+    connection.push(JSON.stringify({ jsonrpc: '2.0', method: 'receive', params: { subscription: connection.index, result: { envelope, ...(account === undefined ? {} : { account }) } } }));
   }
 
   open(): FakeSignalConnection[] {

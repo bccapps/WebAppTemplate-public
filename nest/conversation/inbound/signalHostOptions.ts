@@ -13,7 +13,12 @@
 
 import type { SocketOptions } from '../core/connectors/signal/cjs';
 
-/** How the daemon delivers received messages: `on-connection` (pushes to every client that connects; the daemon's default) or `manual` (only to a client that subscribed). */
+/**
+ * How the daemon delivers received messages: `manual` (only to a client that subscribed: the mode the daemon SHOULD be started in, `--receive-mode manual`, and the hub's default) or
+ * `on-connection` (pushes to every client that connects). signal-cli's OWN default is `on-start` (it pushes to every connection from its start): a daemon left in it, or in
+ * `on-connection`, still works against `manual` (the subscription is accepted in every mode), at worst each message reaches the poll line twice (both notification shapes,
+ * one `updateRef`, absorbed by the router's replay de-duplication), the send lines dropping and counting what is pushed to them.
+ */
 export type SignalReceiveMode = 'on-connection' | 'manual';
 /** How many accounts the daemon serves: `multi` (started WITHOUT `-a`: every request names its account; verified on signal-cli 0.14.11) or `single` (started with `-a <number>`: NOT TRIED). */
 export type SignalAccountMode = 'multi' | 'single';
@@ -24,9 +29,9 @@ export type SignalLineRole = 'poll' | 'send';
 export const BAD_RECEIVE_MODE = 'BAD_RECEIVE_MODE';
 export const BAD_ACCOUNT_MODE = 'BAD_ACCOUNT_MODE';
 
-/** The receive mode of the host's setting: absent = `on-connection` (backward compatible); anything but the two exact words is `undefined` (refused by the caller). */
+/** The receive mode of the host's setting: absent = `manual` (no send line ever buffers message plaintext, no takeover gap); anything but the two exact words is `undefined` (refused by the caller). */
 export function signalReceiveModeOf(value: unknown): SignalReceiveMode | undefined {
-  if (value === undefined || value === null || value === '') return 'on-connection';
+  if (value === undefined || value === null || value === '') return 'manual';
   return value === 'manual' || value === 'on-connection' ? value : undefined;
 }
 
@@ -39,8 +44,12 @@ export function signalAccountModeOf(value: unknown): SignalAccountMode | undefin
 /**
  * What a line of the daemon is opened with, beyond the trust rules: in `manual` mode ONLY the poll line receives (it subscribes once after every connection); every send
  * line is `receives: false` (never subscribed, never buffers), so a message the daemon pushes is never read by a line nobody drains — and while no poll line is
- * connected the daemon keeps the messages at Signal. In `on-connection` mode every line receives (the daemon pushes to all of them), as before.
+ * connected the daemon keeps the messages at Signal. On a MULTI-account daemon the poll line subscribes to the configured account ONLY (`subscribeAccount`): without it the
+ * daemon would subscribe the line to every account and the hub would read other tenants' messages; a `single`-account daemon is given none (it ignores it). In
+ * `on-connection` mode every line receives (the daemon pushes to all of them).
  */
-export function signalLineOptionsOf(mode: SignalReceiveMode, role: SignalLineRole): Pick<SocketOptions, 'receiveMode' | 'receives'> {
-  return mode === 'manual' ? { receiveMode: 'manual', receives: role === 'poll' } : { receiveMode: 'on-connection' };
+export function signalLineOptionsOf(mode: SignalReceiveMode, role: SignalLineRole, account?: { mode: SignalAccountMode; number: string }): Pick<SocketOptions, 'receiveMode' | 'receives' | 'subscribeAccount'> {
+  if (mode !== 'manual') return { receiveMode: 'on-connection' };
+  const subscribes = role === 'poll' && account?.mode === 'multi';
+  return { receiveMode: 'manual', receives: role === 'poll', ...(subscribes ? { subscribeAccount: account.number } : {}) };
 }

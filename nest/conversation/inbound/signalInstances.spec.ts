@@ -249,18 +249,26 @@ describe('InboundInstances — Signal (lot C9.6, experimental)', () => {
     expect(await rig.instances.signalPollConnector('other')).toEqual({ ok: false, code: 'NOT_RUNNING' });
   });
 
-  it('the daemon\'s receive mode (server configuration): `on-connection` by default; `manual` opens the SEND line `receives: false` and the POLL line `receives: true`, both in manual mode; an unknown word is `BAD_RECEIVE_MODE`, a fixed code that never echoes it, and nothing is opened', async () => {
+  it('the daemon\'s receive mode (server configuration): `manual` by default (SEND line `receives: false`, POLL line `receives: true`, the poll line subscribed to the configured account on a multi-account daemon); `on-connection` stays selectable (every line receives); an unknown word (`on-start` included) is `BAD_RECEIVE_MODE`, a fixed code that never echoes it, and nothing is opened', async () => {
     const byDefault = build([spec()]);
     await byDefault.instances.start();
     const polled = await byDefault.instances.signalPollConnector(SIGNAL_INSTANCE);
     expect(polled.ok).toBe(true);
-    expect(byDefault.daemon.connections.map((connection) => connection.options.receiveMode)).toEqual(['on-connection', 'on-connection']);
-    expect(byDefault.daemon.connections.every((connection) => connection.receives)).toBe(true);
+    expect(byDefault.daemon.connections.map((connection) => [connection.options.receiveMode, connection.options.receives, connection.options.subscribeAccount])).toEqual([['manual', false, undefined], ['manual', true, SIGNAL_ACCOUNT]]);
+    const connected = build([spec()], { receiveMode: 'on-connection' });
+    await connected.instances.start();
+    expect((await connected.instances.signalPollConnector(SIGNAL_INSTANCE)).ok).toBe(true);
+    expect(connected.daemon.connections.map((connection) => connection.options.receiveMode)).toEqual(['on-connection', 'on-connection']);
+    expect(connected.daemon.connections.every((connection) => connection.receives && connection.options.subscribeAccount === undefined)).toBe(true);
+    const single = build([spec()], { accountMode: 'single' });
+    await single.instances.start();
+    expect((await single.instances.signalPollConnector(SIGNAL_INSTANCE)).ok).toBe(true);
+    expect(single.daemon.connections.map((connection) => connection.options.subscribeAccount)).toEqual([undefined, undefined]);
     const manual = build([spec()], { receiveMode: 'manual' });
     await manual.instances.start();
     expect((await manual.instances.signalPollConnector(SIGNAL_INSTANCE)).ok).toBe(true);
     expect(manual.daemon.connections.map((connection) => [connection.options.receiveMode, connection.options.receives])).toEqual([['manual', false], ['manual', true]]);
-    for (const receiveMode of ['Manual', 'auto', 'manual ', 'on_connection']) {
+    for (const receiveMode of ['Manual', 'auto', 'manual ', 'on_connection', 'on-start']) {
       const refused = build([spec()], { receiveMode });
       await refused.instances.start();
       expect(refused.instances.status()).toEqual([{ channel: 'signal', instance: SIGNAL_INSTANCE, state: 'error', code: 'BAD_RECEIVE_MODE' }]);

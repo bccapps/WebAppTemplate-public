@@ -127,6 +127,26 @@ describe('Signal through the router (lot C9.6)', () => {
     expect(await router.dispatch(later, context)).toBe('unhandled');
   });
 
+  it('a daemon left in `on-start` (signal-cli\'s own default) gives a SUBSCRIBED poll line each message in BOTH shapes: they carry one `updateRef`, so the chain runs ONCE and the second is acknowledged `handled`, traced DUPLICATE_UPDATE', async () => {
+    const { router, context, daemon, keys, traces } = rig();
+    daemon.receiveMode = 'on-start';
+    const subscribed = new SignalConnector({ acceptUnofficialRisk: true, transport: daemon.connect('unix:/run/vx-signal/socket', { receiveMode: 'manual', receives: true }), account: SIGNAL_ACCOUNT, selfUuid: SIGNAL_BOT_UUID, instance: SIGNAL_INSTANCE, sendSpacingMs: 250 });
+    let ran = 0;
+    router.register({ handle: () => (ran += 1, false) });
+    daemon.push(signalReceive(SIGNAL_ALICE, 'hello', next()));
+    const result = await ingestPolled(subscribed as unknown as Connector, { context: { t: 1, refOf: keys.refHasher().forChannel('signal') } });
+    if (result.ok === false) throw new Error('poll failed');
+    expect(result.updates).toHaveLength(2);
+    const refs = result.updates.map((update) => (update.type === 'inbound' ? update.inbound.updateRef : null));
+    expect(refs[0]).not.toBeNull();
+    expect(refs[0]).toBe(refs[1]);
+    const verdicts = [];
+    for (const update of result.updates) verdicts.push(await router.dispatch(update, context));
+    expect(verdicts).toEqual(['unhandled', 'handled']);
+    expect(ran).toBe(1);
+    expect(traces.filter((trace) => trace.fields.code === 'DUPLICATE_UPDATE')).toHaveLength(1);
+  });
+
   it('the person is the code link of THIS instance, never what the update says: a stranger, another instance and a person whose link names another ACI are nobody', async () => {
     const { router, poll, world, ref, connector } = rig();
     world.links.push({ id: 'l1', channel: 'signal', instance: SIGNAL_INSTANCE, userId: ALICE_ID, senderRef: ref(userRawId(SIGNAL_INSTANCE, SIGNAL_ALICE.uuid)), address: SIGNAL_ALICE.uuid } as ConvChannelLinkEntity);

@@ -1646,7 +1646,7 @@
       "id": "conversation.channel.signal.challenge",
       "module": "conversation",
       "title": "Un défi captcha de Signal suspend les envois jusqu'à l'action de l'administrateur, redémarrages compris",
-      "description": "SignalChallenges (lot C9.6) : un PROOF_REQUIRED du démon lève un drapeau PERSISTANT (conv_connector_state.challenge_at : un booléen et son heure, jamais le jeton) ; un connecteur construit ensuite (reconstruction, redémarrage) démarre bloqué (RESTORED) ; seule l'action de l'administrateur le lève (CLEARED : le drapeau, puis les connecteurs vivants du processus). Le processus qui relève relit le drapeau au plus une fois par cycle, seulement tant qu'un de ses connecteurs est bloqué (CLEARED_ELSEWHERE) ; un processus qui ne fait qu'envoyer ne suit qu'à sa prochaine reconstruction (limite connue). violation = RAISED (défi demandé : à résoudre sur le serveur avec signal-cli submitRateLimitChallenge puis reprendre les envois), PERSIST_FAILED (drapeau non écrit : la garde ne vit que dans ce processus) ; info = ALREADY_RAISED, RESTORED, CLEARED, CLEARED_ELSEWHERE. Étiquette d'instance et code seulement.",
+      "description": "SignalChallenges (C9.6) : un PROOF_REQUIRED du démon lève un drapeau PERSISTANT (conv_connector_state.challenge_at : un booléen et son heure, jamais le jeton) ; un connecteur construit ensuite démarre bloqué (RESTORED) ; seule l'action de l'administrateur le lève (CLEARED : comparaison et échange sur l'heure lue, puis les connecteurs vivants ; un défi plus récent d'un autre processus n'est pas effacé : CLEAR_RACED). onChallenge(false) n'écrit rien ; écritures sérialisées. Le processus qui relève relit le drapeau une fois par cycle tant qu'un connecteur est bloqué : levé ailleurs (CLEARED_ELSEWHERE) ou jamais écrit ici (PERSIST_FAILED : réécrit, RE_RAISED, jamais levé). violation = RAISED, RE_RAISED, PERSIST_FAILED ; info = ALREADY_RAISED, RESTORED, CLEARED, CLEARED_ELSEWHERE, CLEAR_RACED. Instance et code seulement.",
       "scenario": "Le démon demande un captcha pour le numéro du hub (envois bloqués, vue d'administration « défi captcha en attente ») ; le hub redémarre ; l'administrateur résout le défi sur le serveur puis clique « Reprendre les envois » (web ou tableau Extérieur de Quest) ; les envois repartent.",
       "expect": {
         "traces": [
@@ -1659,10 +1659,12 @@
       "fields": {
         "code": [
           "RAISED",
+          "RE_RAISED",
           "ALREADY_RAISED",
           "RESTORED",
           "CLEARED",
           "CLEARED_ELSEWHERE",
+          "CLEAR_RACED",
           "PERSIST_FAILED"
         ],
         "instance": "string"
@@ -1703,7 +1705,7 @@
       "id": "conversation.signal.poll-single",
       "module": "conversation",
       "title": "Chaque compte Signal est relevé par un seul processus, sur sa propre ligne vers le démon",
-      "description": "SignalFleet (lot C9.6, expérimental) : un bail en base (conv_connector_state) fait relever chaque compte par un processus à la fois ; santé écrite par le seul détenteur, bail renouvelé après chaque relève et AVANT chaque mise à jour remise. Le connecteur de relève est construit à la prise du bail (sa PROPRE ligne vers le démon, clés et socket jugées de nouveau), fermé à la perte du bail ; en mode de réception manual il est la seule ligne abonnée. Bail perdu pendant un lot : LEASE_LOST (violation, handled et dropped). Échec = code fixe (DAEMON_UNREACHABLE, EXPERIMENTAL_NOT_ALLOWED, BAD_RECEIVE_MODE, BAD_ACCOUNT_MODE…), attente doublée jusqu'à 15 min ; violations : ENDPOINT_UNSAFE (socket accessible aux autres) et ACCOUNT_MISMATCH (le démon parle sous un autre compte que le numéro configuré : erreur d'exploitant, jamais le numéro). Un compte retiré s'arrête, bail libéré, lignes fermées.",
+      "description": "SignalFleet (C9.6, expérimental) : un bail en base fait relever chaque compte par un processus à la fois ; santé écrite par le seul détenteur, bail renouvelé avant chaque mise à jour remise. Le connecteur de relève a sa PROPRE ligne vers le démon (mode manual par défaut : seule ligne abonnée, à votre seul numéro sur un démon multi-compte). Bail perdu pendant un lot : LEASE_LOST (violation). Échec = code fixe, attente doublée jusqu'à 15 min ; violations : ENDPOINT_UNSAFE et ACCOUNT_MISMATCH (mode single : notification d'un autre compte jetée et comptée, les nôtres traitées, relevé réussi avec failures 0 et le mot en lastCode, envois arrêtés jusqu'à un lot sans fautive nommant le compte attendu ; jamais le numéro). Un compte retiré s'arrête.",
       "scenario": "Le compte Signal du hub tourne sur un ou plusieurs processus ; des personnes écrivent ; le démon s'arrête ou sa socket devient accessible aux autres ; un processus s'arrête ; l'opérateur éteint une clé.",
       "expect": {
         "traces": [

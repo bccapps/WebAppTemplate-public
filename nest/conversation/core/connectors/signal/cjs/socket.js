@@ -19,12 +19,16 @@ Object.defineProperty(exports, "connectSignalTransport", { enumerable: true, get
 //    newest first, so a flood of messages cannot grow memory nor starve the reader), a garbled line is dropped and counted;
 //  - a response is matched by the numeric `id` of its request, so a notification can never be taken for one (nor the reverse).
 // It reconnects on the next `drain` / `call` after the connection is lost, until `close()`, which is FINAL. Nothing is logged; no
-// error carries the path. Receive modes: `on-connection` (default) leaves the daemon to push on connect; `manual` subscribes with
-// `subscribeReceive` after every (re)connect (a subscription is treated as bound to its connection) and keeps only the integer id;
-// a line with `receives: false` never subscribes and never buffers a notification (a send-only line).
+// error carries the path. Receive modes: `on-connection` (default: the transport subscribes to nothing and the daemon pushes, whether it
+// runs `--receive-mode on-start`, signal-cli's own default, or `on-connection`); `manual` subscribes with `subscribeReceive` after every
+// (re)connect (a subscription is bound to its connection; the daemon accepts it in ALL its modes, so a line that subscribes to a daemon not in
+// manual mode may get each message in both shapes) and keeps only the integer id; `subscribeAccount` names the one account a line subscribes to
+// on a multi-account daemon (else the line is subscribed to every account); a line with `receives: false` never subscribes and never buffers
+// a notification (a send-only line). A call in flight belongs to its connection: a late `close` of an earlier one never fails a later one.
 const node_fs_1 = require("node:fs");
 const node_net_1 = require("node:net");
 const endpoint_js_1 = require("./endpoint.js");
+const ids_js_1 = require("./ids.js");
 const lineReader_js_1 = require("./lineReader.js");
 const socketSafety_js_1 = require("./socketSafety.js");
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,6 +38,8 @@ function checkReceiveOptions(options) {
         throw new Error("SignalSocketTransport: receiveMode is 'on-connection' or 'manual'");
     if (options.receives !== undefined && typeof options.receives !== 'boolean')
         throw new Error('SignalSocketTransport: receives is a boolean');
+    if (options.subscribeAccount !== undefined && !(0, ids_js_1.isPhoneNumber)(options.subscribeAccount))
+        throw new Error('SignalSocketTransport: subscribeAccount is a phone number in E.164 form');
 }
 /** The subscription id of a `subscribeReceive` answer: a non-negative safe integer in `result`; null for anything else (an error answer has none). */
 function subscriptionIdOf(line) {
@@ -50,6 +56,7 @@ function subscriptionIdOf(line) {
 class SignalSocketTransport {
     #endpoint;
     #o;
+    #subscribeParams;
     #trust;
     #lines = [];
     #waiters = new Set();
@@ -67,22 +74,30 @@ class SignalSocketTransport {
         this.#endpoint = endpoint;
         this.#trust = { ...(options.trustedOwnerUid === undefined ? {} : { trustedOwnerUid: options.trustedOwnerUid }), ...(options.trustedGid === undefined ? {} : { trustedGid: options.trustedGid }) };
         this.#o = { maxLineBytes: options.maxLineBytes ?? 256 * 1024, maxBufferedLines: options.maxBufferedLines ?? 1000, maxBufferedBytes: options.maxBufferedBytes ?? 4 * 1024 * 1024, connectTimeoutMs: options.connectTimeoutMs ?? 5000, receiveMode: options.receiveMode ?? 'on-connection', receives: options.receives ?? true };
+        this.#subscribeParams = options.subscribeAccount === undefined ? undefined : { account: options.subscribeAccount };
+    }
+    /** Notification lines held for the next drain (always 0 after `close()`: message plaintext is not kept). */
+    get buffered() {
+        return this.#lines.length;
     }
     /** The id of the current `subscribeReceive` subscription (`manual` mode, a receiving line), or null: nothing else of the answer is kept. */
     get subscription() {
         return this.#subscription;
     }
     /**
-     * FINAL. Closes the connection (pending calls end `DISCONNECTED`, waiting drains are released);
-     * a connection being opened is destroyed when it completes; afterwards `call` and `drain` answer `UNREACHABLE` without touching the network.
+     * FINAL. Closes the connection (pending calls end `DISCONNECTED`, waiting drains are released) and forgets the buffered lines (message plaintext
+     * is not kept past the line); a connection being opened is destroyed when it completes; afterwards `call` and `drain` answer `UNREACHABLE`
+     * without touching the network.
      */
     close() {
         this.#closed = true;
         this.#subscription = null;
+        this.#lines.length = 0;
+        this.#bytes = 0;
         const socket = this.#socket;
         this.#socket = null;
         socket?.destroy();
-        this.#release();
+        this.#release(null);
     }
     async drain(options) {
         const connected = await this.#connect();
@@ -112,9 +127,12 @@ class SignalSocketTransport {
         const id = this.#nextId++;
         return new Promise((resolve) => {
             const timer = setTimeout(() => this.#settle(id, { ok: false, code: 'TIMEOUT' }), timeoutMs);
-            this.#pending.set(id, (reply) => {
-                clearTimeout(timer);
-                resolve(reply);
+            this.#pending.set(id, {
+                socket,
+                settle: (reply) => {
+                    clearTimeout(timer);
+                    resolve(reply);
+                },
             });
             socket.write(`${JSON.stringify({ jsonrpc: '2.0', method, ...(params === undefined ? {} : { params }), id })}\n`, (error) => {
                 if (error)
@@ -122,17 +140,19 @@ class SignalSocketTransport {
             });
         });
     }
-    /** Pending calls end `DISCONNECTED`, waiting drains are released. */
-    #release() {
-        for (const id of [...this.#pending.keys()])
-            this.#settle(id, { ok: false, code: 'DISCONNECTED' });
+    /** The calls written on `socket` (every call when null: the final `close()`) end `DISCONNECTED`; waiting drains are released. Another connection's calls are untouched. */
+    #release(socket) {
+        for (const [id, pending] of [...this.#pending]) {
+            if (socket === null || pending.socket === socket)
+                this.#settle(id, { ok: false, code: 'DISCONNECTED' });
+        }
         for (const wake of [...this.#waiters])
             wake();
     }
     #settle(id, reply) {
         const pending = this.#pending.get(id);
         this.#pending.delete(id);
-        pending?.(reply);
+        pending?.settle(reply);
     }
     #waitForLine(ms) {
         return new Promise((resolve) => {
@@ -213,7 +233,7 @@ class SignalSocketTransport {
         this.#attach(socket);
         if (this.#o.receiveMode !== 'manual' || !this.#o.receives)
             return 'ok';
-        const reply = await this.#request(socket, 'subscribeReceive', undefined, this.#o.connectTimeoutMs);
+        const reply = await this.#request(socket, 'subscribeReceive', this.#subscribeParams, this.#o.connectTimeoutMs);
         const id = reply.ok ? subscriptionIdOf(reply.line) : null;
         if (id !== null && !this.#closed && this.#socket === socket) {
             this.#subscription = id;
@@ -237,7 +257,7 @@ class SignalSocketTransport {
                 this.#socket = null;
                 this.#subscription = null;
             }
-            this.#release();
+            this.#release(socket);
         });
         this.#socket = socket;
     }

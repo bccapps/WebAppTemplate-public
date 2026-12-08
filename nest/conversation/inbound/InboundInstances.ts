@@ -13,7 +13,7 @@ import { maskKnownSecrets, type Connector, type HttpAnswer, type HttpClient, typ
 import { DiscordConnector } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { MatrixConnector } from '../core/connectors/matrix/cjs';
-import { SignalConnector, connectSignalTransport, parseSignalEndpoint, type SocketTrust } from '../core/connectors/signal/cjs';
+import { SignalAccountGuard, SignalConnector, connectSignalTransport, parseSignalEndpoint, type SocketTrust } from '../core/connectors/signal/cjs';
 import { SlackConnector } from '../core/connectors/slack/cjs';
 import { WhatsAppConnector } from '../core/connectors/whatsapp/cjs';
 import { ConversationConnectors } from '../host/ConversationConnectors';
@@ -76,8 +76,18 @@ export interface InboundInstance {
 interface BuiltInstance {
   connector: Connector;
   answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
-  /** Signal (lot C9.6): the account's ACI (kept in memory for the press rule only, never exposed) and the closer of the connector's line to the daemon. */
-  signal?: { selfUuid: string; close: () => void };
+  /** Signal (lot C9.6): the account's ACI (kept in memory for the press rule only, never exposed), the closer of the connector's line to the daemon and the account's guard. */
+  signal?: SignalBuilt;
+}
+
+/**
+ * What a Signal connector's build keeps: the ACI, the closer of its line, and the account guard (« the daemon speaks as ANOTHER account than the configured one », `single` mode). The
+ * guard is made with the registered (sending) connector and handed to the polling connector of the same instance: a mismatch seen by the poll line stops the sends.
+ */
+interface SignalBuilt {
+  selfUuid: string;
+  close: () => void;
+  guard: SignalAccountGuard;
 }
 
 /** The channels whose instances join the module's connector registry (deliveries to a person); an inbound mailbox only receives. */
@@ -172,7 +182,7 @@ class InboundSetupError extends Error {
  */
 @Injectable()
 export class InboundInstances implements OnApplicationShutdown {
-  private readonly running = new Map<string, { fingerprint: string; instance: InboundInstance; spec: InboundInstanceSpec; signal?: { selfUuid: string; close: () => void } }>();
+  private readonly running = new Map<string, { fingerprint: string; instance: InboundInstance; spec: InboundInstanceSpec; signal?: SignalBuilt }>();
   private readonly listeners = new Set<() => void>();
   private readonly failed = new Map<string, { fingerprint: string; status: InboundInstanceStatus }>();
   /** The token reference each Matrix instance was last built with (running or refused): a different one at the next build is a replaced token, whose account is checked. */
@@ -257,7 +267,7 @@ export class InboundInstances implements OnApplicationShutdown {
     const spec = this.running.get(keyOf('signal', instance))?.spec;
     if (spec === undefined || spec.channel !== 'signal') return { ok: false, code: 'NOT_RUNNING' };
     try {
-      const { connector, signal } = await this.signalBuilt(spec, await this.signalHostConfig(), 'poll');
+      const { connector, signal } = await this.signalBuilt(spec, await this.signalHostConfig(), 'poll', this.running.get(keyOf('signal', instance))?.signal?.guard);
       return { ok: true, connector: connector as SignalConnector, close: signal.close };
     } catch (error) {
       return { ok: false, code: error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED' };
@@ -473,18 +483,20 @@ export class InboundInstances implements OnApplicationShutdown {
    * `NO_ENDPOINT` / `BAD_ENDPOINT`; nothing of the spec can name or change it); the account's number and ACI are read by reference (`signal.account`,
    * `signal.selfUuid`: exact owner and purpose, fail closed) and handed to the connector privately. A malformed number, ACI, label or trust option is `BAD_CONFIG`, never
    * named; the line to the daemon opened for the attempt is closed again when the connector is not built. The connector's `instance` is the spec's label.
-   * The host's two daemon settings shape the connector: `receiveMode` (`manual`: only the POLL line receives, every send line is `receives: false`) and `accountMode`
-   * (`multi`: `multiAccount` + `accountParam`; `single`: `expectedAccount` = the configured number, no `account` parameter), an unknown word being `BAD_RECEIVE_MODE` /
+   * The host's two daemon settings shape the connector: `receiveMode` (`manual`, the default: only the POLL line receives, every send line is `receives: false`; on a `multi`
+   * daemon the poll line subscribes to the configured account ONLY, `subscribeAccount`) and `accountMode` (`multi`: `multiAccount` + `accountParam`; `single`: `expectedAccount` =
+   * the configured number, no `account` parameter; both lines of an instance share one `SignalAccountGuard`), an unknown word being `BAD_RECEIVE_MODE` /
    * `BAD_ACCOUNT_MODE`. The persistent captcha-challenge flag (`SignalChallenges`) is read here: the connector starts blocked when one is pending, and persists a new one.
    */
-  private async signalBuilt(spec: SignalInstanceSpec, host: SignalHostConfig, role: SignalLineRole): Promise<BuiltInstance> {
+  private async signalBuilt(spec: SignalInstanceSpec, host: SignalHostConfig, role: SignalLineRole, shared?: SignalAccountGuard): Promise<BuiltInstance> {
     if (host.allowExperimental !== true) throw new InboundSetupError('EXPERIMENTAL_NOT_ALLOWED');
     if (spec.acknowledgeUnofficialRisk !== true) throw new InboundSetupError('RISK_NOT_ACKNOWLEDGED');
     const endpoint = signalEndpointOf(host.endpoint);
     const trust = signalTrustOf(host);
-    const lines = signalLineOptionsOf(signalReceiveModeSetting(host), role);
     const accountMode = signalAccountModeSetting(host);
     const account = await this.secrets.reveal(spec.account.ref, spec.account.ownerUserId, CONVERSATION_SECRET_KINDS.signalAccount);
+    const lines = signalLineOptionsOf(signalReceiveModeSetting(host), role, { mode: accountMode, number: account });
+    const guard = shared ?? new SignalAccountGuard();
     const selfUuid = await this.secrets.reveal(spec.selfUuid.ref, spec.selfUuid.ownerUserId, CONVERSATION_SECRET_KINDS.signalSelfUuid);
     const challenge = await this.challenges?.hooksFor(spec.instance);
     let transport: ClosableSignalTransport | null = null;
@@ -499,11 +511,12 @@ export class InboundInstances implements OnApplicationShutdown {
         tracer: connectorTracerOf(this.log),
         ...(host.sendSpacingMs == null ? {} : { sendSpacingMs: host.sendSpacingMs }),
         ...(accountMode === 'single' ? { expectedAccount: account, accountParam: false } : { multiAccount: true, accountParam: true }),
+        accountGuard: guard,
         ...(challenge === undefined ? {} : challenge),
       });
       const opened = transport;
       const untrack = this.challenges?.track(spec.instance, connector);
-      return { connector, signal: { selfUuid: selfUuid.toLowerCase(), close: () => (untrack?.(), opened.close()) } };
+      return { connector, signal: { selfUuid: selfUuid.toLowerCase(), guard, close: () => (untrack?.(), opened.close()) } };
     } catch {
       transport?.close();
       throw new InboundSetupError('BAD_CONFIG');

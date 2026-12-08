@@ -162,14 +162,16 @@ export interface SignalHostConfig {
   /** Least time between two sends of the account (ms; the connector refuses less than 250 and defaults to 1000: a client that bursts is what Signal limits); null / absent = the default. */
   sendSpacingMs?: number | null;
   /**
-   * How the daemon was started (`--receive-mode`): `manual` (recommended: ONLY the poll line subscribes, every send line is `receives: false`, so no message is ever read by a line
-   * nobody drains) or `on-connection` (the daemon's default: it pushes to every connected line). Absent / null = `on-connection` (backward compatible); any other value makes Signal
-   * unable to run (`BAD_RECEIVE_MODE`, the value never echoed). Server configuration, like the socket.
+   * How the daemon was started (`--receive-mode`): `manual` (the hub's DEFAULT and what the daemon should run: ONLY the poll line subscribes, every send line is `receives: false`, so
+   * no message is ever read by a line nobody drains) or `on-connection` (the daemon pushes to every connected line). Absent / null = `manual`. signal-cli's own default is `on-start`:
+   * against a daemon left in it (or in `on-connection`) `manual` still works, each message possibly reaching the poll line twice (absorbed by the replay de-duplication). Any other value
+   * makes Signal unable to run (`BAD_RECEIVE_MODE`, the value never echoed). Server configuration, like the socket.
    */
   receiveMode?: string | null;
   /**
-   * `multi` (default: the daemon was started WITHOUT `-a`, every request names its account — what was verified on signal-cli 0.14.11) or `single` (started with `-a <number>`: the connector
-   * checks the daemon's account against the configured one, `ACCOUNT_MISMATCH`, and sends no `account` parameter — NOT TRIED on a real daemon). Any other value: `BAD_ACCOUNT_MODE`.
+   * `multi` (default: the daemon was started WITHOUT `-a`, every request names its account and the poll line subscribes to the configured account only — verified on signal-cli 0.14.11
+   * without an account) or `single` (started with `-a <number>`: no `account` parameter; the daemon's account is checked against the configured one in what it receives, a foreign
+   * notification is dropped, `ACCOUNT_MISMATCH` shows and the sends stop — NOT TRIED on a real daemon). Any other value: `BAD_ACCOUNT_MODE`.
    */
   accountMode?: string | null;
 }
@@ -181,7 +183,7 @@ export interface SignalHostSource {
 
 /** Opens the line to the daemon (default `connectSignalTransport`: a Unix socket, rights checked at every connection). A spec injects an in-process fake. */
 export interface SignalTransportFactory {
-  /** `options` = the host's trust rules (`trustedOwnerUid`, `trustedGid`) and the line's receive mode (`receiveMode`, `receives`); a factory may ignore what it does not model. */
+  /** `options` = the host's trust rules (`trustedOwnerUid`, `trustedGid`) and the line's receive mode (`receiveMode`, `receives`, `subscribeAccount`); a factory may ignore what it does not model. */
   connect(endpoint: string, options: SocketOptions): SignalTransport & { close?(): void };
 }
 

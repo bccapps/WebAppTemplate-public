@@ -76,6 +76,8 @@ interface SignalSlot extends PollSlot {
   closePoll: (() => void) | null;
   /** Host ms until which this process knows it holds the lease (set at each take and renewal): a polling connector kept past it may hold what another owner read. */
   heldUntil: number;
+  /** How many foreign-account notifications the polling connector had counted when last looked at (a fresh connector counts from 0): a rise is traced. */
+  mismatches: number;
 }
 
 /** What the admin screen reads about an account of this process. */
@@ -100,7 +102,9 @@ export interface SignalFleetStatus {
  *  - the registered connector (what a delivery speaks through) never polls; updates are handed to the router with it as their connector;
  *  - a lease lost during a batch drops the rest of it (`LEASE_LOST`, a violation, with the count): a message the daemon pushed to this connection exists nowhere else, so
  *    the loss is the price of never writing as a process that no longer owns the account — traced, never silent;
- *  - the wait between cycles is the connector's own `pollHealth().nextDelayMs` (250 ms when well, 5 s doubled up to 15 min on failure).
+ *  - the wait between cycles is the connector's own `pollHealth().nextDelayMs` (250 ms when well, 5 s doubled up to 15 min on failure);
+ *  - `single` account mode: a notification of ANOTHER account is dropped by the connector (the rest of its batch is handled), traced as a violation `ACCOUNT_MISMATCH`, shown as the
+ *    health's `lastCode` (failures 0) and its guard stops the account's sends (both lines of an instance share it).
  * Loops run only on a worker process with `background` on; every process registers the senders. Never a number, an ACI, a text or a name in a trace: codes and the
  * instance label only.
  */
@@ -206,7 +210,7 @@ export class SignalFleet implements OnModuleDestroy {
   }
 
   private add(instance: string, sender: Connector): void {
-    const slot: SignalSlot = { instance, sender, owner: randomUUID(), poll: null, closePoll: null, heldUntil: 0, busy: false, owned: false, stopped: false, releaseOnIdle: false, inflight: null, timer: null };
+    const slot: SignalSlot = { instance, sender, owner: randomUUID(), poll: null, closePoll: null, heldUntil: 0, mismatches: 0, busy: false, owned: false, stopped: false, releaseOnIdle: false, inflight: null, timer: null };
     this.slots.set(instance, slot);
     if (this.loop.polling) this.loop.schedule(slot, 0);
   }
@@ -287,7 +291,7 @@ export class SignalFleet implements OnModuleDestroy {
       built.close();
       return { status: 'stopped', delayMs: this.options.signalIdleMs };
     }
-    [slot.poll, slot.closePoll] = [built.connector, built.close];
+    [slot.poll, slot.closePoll, slot.mismatches] = [built.connector, built.close, 0];
     return null;
   }
 
@@ -302,6 +306,7 @@ export class SignalFleet implements OnModuleDestroy {
     const result = await ingestPolled(poll as unknown as Connector, { context: this.parseContext(), tracer: connectorTracerOf(this.log) });
     const health = poll.pollHealth();
     if (result.ok === false) return this.failed(slot, result.detail ?? result.code, health);
+    this.noteMismatches(slot, poll);
     // Whatever was read is in hand now: the lease must still be ours to hand any of it on.
     if (!(await this.renewed(slot))) return this.lost(slot, 0, result.updates.length);
     return this.process(slot, result.updates, health);
@@ -318,10 +323,21 @@ export class SignalFleet implements OnModuleDestroy {
   private async failed(slot: SignalSlot, raw: string, health: PollHealth): Promise<SignalTickOutcome> {
     const code = signalPollCodeOf(raw);
     await this.states.report(SIGNAL, slot.instance, slot.owner, { failures: health.failures, lastCode: code }, this.clock());
-    // The socket is refused as unsafe (a folder or a file other users can write to), or the daemon speaks as ANOTHER account than the configured one: operator errors, the
-    // same for every person, never to be left in the dark (violations, like the lost lease).
-    this.log.trace('conversation.signal.poll', code === 'ENDPOINT_UNSAFE' || code === 'ACCOUNT_MISMATCH' ? 'violation' : 'info', { instance: slot.instance, code, failures: health.failures });
+    // The socket is refused as unsafe (a folder or a file other users can write to): an operator error, the same for every person, never to be left in the dark (a violation, like
+    // the lost lease).
+    this.log.trace('conversation.signal.poll', code === 'ENDPOINT_UNSAFE' ? 'violation' : 'info', { instance: slot.instance, code, failures: health.failures });
     return { status: 'failed', code, delayMs: health.nextDelayMs };
+  }
+
+  /**
+   * The daemon speaks as ANOTHER account than the configured one (`single` mode): the connector dropped those notifications (counted), kept ours, and its guard now stops the sends
+   * of the account. An operator error, never left in the dark: a violation each time the count rises, with the instance label and the fixed code only.
+   */
+  private noteMismatches(slot: SignalSlot, poll: SignalConnector): void {
+    const { accountMismatches } = poll.diagnostics();
+    if (accountMismatches <= slot.mismatches) return;
+    slot.mismatches = accountMismatches;
+    this.log.trace('conversation.signal.poll', 'violation', { instance: slot.instance, code: 'ACCOUNT_MISMATCH', failures: 0 });
   }
 
   /** The lease is gone: the batch in hand is dropped (counted), the polling connector closed (a later takeover builds afresh). */
@@ -341,7 +357,8 @@ export class SignalFleet implements OnModuleDestroy {
       if (update.type === 'ignored') this.ignore(slot, update.code, tally);
       else tally[await this.dispatch(update, context)] += 1;
     }
-    await this.states.report(SIGNAL, slot.instance, slot.owner, { failures: 0, lastCode: null }, this.clock());
+    // A working poll that carries a standing issue (`ACCOUNT_MISMATCH`: failures 0, the code in `lastCode`) reports it: the settings page shows it until the daemon names the right account.
+    await this.states.report(SIGNAL, slot.instance, slot.owner, { failures: 0, lastCode: health.lastCode === null ? null : signalPollCodeOf(health.lastCode) }, this.clock());
     if (updates.length > 0) this.log.trace('conversation.signal.poll', 'ok', { instance: slot.instance, updates: updates.length, ...tally });
     return { status: 'polled', delayMs: health.nextDelayMs, updates: updates.length, ...tally };
   }

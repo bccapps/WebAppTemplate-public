@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.readNotification = exports.parseSignalBody = exports.parseNotification = exports.daemonAccountOf = exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = exports.isSignalTransport = exports.isTrustedEntry = exports.isSafeUnixSocket = exports.isSafeAncestor = exports.connectSignalTransport = exports.SignalSocketTransport = exports.recipientOf = exports.SEND_TIMEOUT_MS = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.decodeLines = exports.SignalPollError = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.LineReader = exports.uuidOf = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.looksLikePhoneNumber = exports.isSignalTimestamp = exports.isPhoneNumber = exports.isInstanceLabel = exports.dropControls = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.pollCodeOf = exports.interpretSendReply = exports.backoffMs = exports.UNTRUSTED_IDENTITY = exports.PROOF_REQUIRED = exports.SEND_UNCONFIRMED = exports.parseSignalEndpoint = exports.isLoopbackLiteral = exports.MAX_SOCKET_PATH_BYTES = exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.MAX_QUEUED = exports.DEFAULT_SEND_SPACING_MS = void 0;
+exports.readNotification = exports.parseSignalBody = exports.parseNotification = exports.daemonAccountOf = exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = exports.isSignalTransport = exports.isTrustedEntry = exports.isSafeUnixSocket = exports.isSafeAncestor = exports.connectSignalTransport = exports.SignalSocketTransport = exports.recipientOf = exports.SEND_TIMEOUT_MS = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.decodeLines = exports.SignalPollError = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.ACCOUNT_MISMATCH = exports.LineReader = exports.uuidOf = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.looksLikePhoneNumber = exports.isSignalTimestamp = exports.isPhoneNumber = exports.isInstanceLabel = exports.dropControls = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.pollCodeOf = exports.interpretSendReply = exports.backoffMs = exports.UNTRUSTED_IDENTITY = exports.PROOF_REQUIRED = exports.SEND_UNCONFIRMED = exports.parseSignalEndpoint = exports.isLoopbackLiteral = exports.MAX_SOCKET_PATH_BYTES = exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.MAX_QUEUED = exports.DEFAULT_SEND_SPACING_MS = exports.SignalAccountGuard = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -9,6 +9,8 @@ exports.readNotification = exports.parseSignalBody = exports.parseNotification =
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
+var accountGuard_js_1 = require("./accountGuard.js");
+Object.defineProperty(exports, "SignalAccountGuard", { enumerable: true, get: function () { return accountGuard_js_1.SignalAccountGuard; } });
 var connector_js_1 = require("./connector.js");
 Object.defineProperty(exports, "DEFAULT_SEND_SPACING_MS", { enumerable: true, get: function () { return connector_js_1.DEFAULT_SEND_SPACING_MS; } });
 Object.defineProperty(exports, "MAX_QUEUED", { enumerable: true, get: function () { return connector_js_1.MAX_QUEUED; } });
@@ -42,6 +44,7 @@ Object.defineProperty(exports, "uuidOf", { enumerable: true, get: function () { 
 var lineReader_js_1 = require("./lineReader.js");
 Object.defineProperty(exports, "LineReader", { enumerable: true, get: function () { return lineReader_js_1.LineReader; } });
 var poller_js_1 = require("./poller.js");
+Object.defineProperty(exports, "ACCOUNT_MISMATCH", { enumerable: true, get: function () { return poller_js_1.ACCOUNT_MISMATCH; } });
 Object.defineProperty(exports, "MAX_LINE_CHARS", { enumerable: true, get: function () { return poller_js_1.MAX_LINE_CHARS; } });
 Object.defineProperty(exports, "MIN_SPACING_MS", { enumerable: true, get: function () { return poller_js_1.MIN_SPACING_MS; } });
 Object.defineProperty(exports, "POLL_WAIT_MS", { enumerable: true, get: function () { return poller_js_1.POLL_WAIT_MS; } });

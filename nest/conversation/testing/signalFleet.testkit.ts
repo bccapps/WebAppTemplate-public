@@ -66,7 +66,10 @@ export const signalSpec = (over: Partial<SignalInstanceSpec> = {}): SignalInstan
 });
 
 /** One process of the module on `db` talking to the fake daemon; pass the first rig's `shared` for a second worker. */
-/** `hostOver` overrides the default host configuration of a NEW world (`receiveMode`, `accountMode`…); `shared` joins an existing one (another worker). */
+/**
+ * `hostOver` overrides the default host configuration of a NEW world (`receiveMode`, `accountMode`…): the rig's default is the explicit `on-connection` of the fake daemon,
+ * the HUB's own default (`manual`) is exercised with `receiveMode: undefined`; `shared` joins an existing one (another worker).
+ */
 export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared, hostOver: Partial<SignalHostConfig> = {}): Promise<SignalRig> {
   useTestKeyEnv();
   const secrets = shared?.secrets ?? new FakeSecretStore();
@@ -76,7 +79,7 @@ export async function buildSignalRig(db: OpenDatabase, shared?: SignalShared, ho
   }
   const common: SignalShared = shared ?? {
     list: { current: [signalSpec()] },
-    host: { current: { allowExperimental: true, endpoint: 'unix:/run/vx-signal/socket', sendSpacingMs: 250, ...hostOver } },
+    host: { current: { allowExperimental: true, endpoint: 'unix:/run/vx-signal/socket', sendSpacingMs: 250, receiveMode: 'on-connection', ...hostOver } },
     secrets,
     clock: { now: Date.now() },
     daemon: new FakeSignalDaemon(),
@@ -394,23 +397,65 @@ export function describeSignalFleet(name: string, database: () => HarnessDatabas
       await manual.fleet.stop();
     });
 
-    it('on-connection mode (the default) is unchanged: every line receives, the send line keeps a copy nobody reads', async () => {
+    it('on-connection mode (selectable): every line receives, the send line keeps a copy nobody reads', async () => {
       await tick();
       expect(daemon().connections.map((connection) => connection.options.receiveMode)).toEqual(['on-connection', 'on-connection']);
       expect(daemon().connections.every((connection) => connection.receives)).toBe(true);
     });
 
-    it('single account mode: the connector sends NO `account` parameter and a notification that names ANOTHER account fails the poll `ACCOUNT_MISMATCH`, a violation, never carrying a number', async () => {
+    it('single account mode: NO `account` parameter; a notification of ANOTHER account is dropped and counted, OURS in the same batch is handled, the poll works and carries the issue `ACCOUNT_MISMATCH` (a violation, no number), and the SENDS of the account stop until the daemon names the configured account again', async () => {
       const single = await buildSignalRig(db, undefined, { accountMode: 'single' });
       expect(await tick(single)).toMatchObject({ status: 'polled' });
       expect(await sendHello(single, 'k1')).toMatchObject({ result: { status: 'sent' } });
       expect(single.shared.daemon.sends[0].params).not.toHaveProperty('account');
-      single.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'hello', next()).replace(SIGNAL_ACCOUNT, '+15550000777'));
-      expect(await tick(single)).toMatchObject({ status: 'failed', code: 'ACCOUNT_MISMATCH' });
-      expect(single.log.of('conversation.signal.poll').filter((trace) => trace.outcome === 'violation')).toMatchObject([{ fields: { code: 'ACCOUNT_MISMATCH', instance: SIGNAL_INSTANCE } }]);
-      expect(await db.dataSource.getRepository(ConvConnectorStateEntity).findOne({ where: { channel: 'signal', instance: SIGNAL_INSTANCE } })).toMatchObject({ lastCode: 'ACCOUNT_MISMATCH' });
+      single.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'foreign', next()).replace(SIGNAL_ACCOUNT, '+15550000777'));
+      single.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'ours', next()));
+      expect(await tick(single)).toMatchObject({ status: 'polled', updates: 1, handled: 1 });
+      expect(single.router.texts()).toEqual(['ours']);
+      expect(single.fleet.status()).toMatchObject([{ failures: 0, lastCode: 'ACCOUNT_MISMATCH' }]);
+      expect(single.log.of('conversation.signal.poll').filter((trace) => trace.outcome === 'violation')).toMatchObject([{ fields: { code: 'ACCOUNT_MISMATCH', instance: SIGNAL_INSTANCE, failures: 0 } }]);
+      expect(await db.dataSource.getRepository(ConvConnectorStateEntity).findOne({ where: { channel: 'signal', instance: SIGNAL_INSTANCE } })).toMatchObject({ failures: 0, lastCode: 'ACCOUNT_MISMATCH' });
+      const sends = single.shared.daemon.sends.length;
+      expect(await sendHello(single, 'k2')).toMatchObject({ result: { status: 'failed', failure: 'unauthorized', code: 'ACCOUNT_MISMATCH' } });
+      expect(single.shared.daemon.sends).toHaveLength(sends);
+      single.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'ours again', next()));
+      expect(await tick(single)).toMatchObject({ status: 'polled', handled: 1 });
+      expect(single.fleet.status()).toMatchObject([{ failures: 0, lastCode: null }]);
+      expect(await sendHello(single, 'k3')).toMatchObject({ result: { status: 'sent' } });
       expect(JSON.stringify(single.log.records)).not.toContain('+15550000777');
+      expect(JSON.stringify(single.log.records)).not.toContain(SIGNAL_ACCOUNT);
       await single.fleet.stop();
+    });
+
+    it('the HUB default receive mode is `manual` (an unset variable): the send line never receives, the poll line subscribes — and on a MULTI-account daemon to the configured account ONLY, so another account\'s message is never read; single mode names none', async () => {
+      const byDefault = await buildSignalRig(db, undefined, { receiveMode: undefined });
+      byDefault.shared.daemon.receiveMode = 'manual';
+      expect(await tick(byDefault)).toMatchObject({ status: 'polled', updates: 0 });
+      expect(byDefault.shared.daemon.connections.map((connection) => connection.options)).toMatchObject([{ receiveMode: 'manual', receives: false }, { receiveMode: 'manual', receives: true, subscribeAccount: SIGNAL_ACCOUNT }]);
+      byDefault.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'someone else', next()).replace(SIGNAL_ACCOUNT, '+15550000777'));
+      byDefault.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'for us', next()));
+      expect(await tick(byDefault)).toMatchObject({ status: 'polled', updates: 1 });
+      expect(byDefault.router.texts()).toEqual(['for us']);
+      await byDefault.fleet.stop();
+      const single = await buildSignalRig(db, undefined, { receiveMode: undefined, accountMode: 'single' });
+      await tick(single);
+      expect(single.shared.daemon.connections[1].options).not.toHaveProperty('subscribeAccount');
+      await single.fleet.stop();
+    });
+
+    it('a daemon left in `on-start` (signal-cli\'s own default) against the default `manual`: the poll line also gets the automatic push, each message arrives in BOTH shapes with ONE `updateRef`, the send line only drops and counts', async () => {
+      const left = await buildSignalRig(db, undefined, { receiveMode: undefined });
+      left.shared.daemon.receiveMode = 'on-start';
+      await tick(left);
+      left.shared.daemon.push(signalReceive(SIGNAL_ALICE, 'once', next()));
+      expect(await tick(left)).toMatchObject({ status: 'polled', updates: 2 });
+      const refs = left.router.seen.map((update) => (update.type === 'inbound' ? update.inbound.updateRef : null));
+      expect(refs).toHaveLength(2);
+      expect(refs[0]).not.toBeNull();
+      expect(refs[0]).toBe(refs[1]);
+      expect(left.shared.daemon.connections[0].dropped).toBe(1);
+      expect(left.shared.daemon.connections[0].buffered).toEqual([]);
+      await left.fleet.stop();
     });
 
     it('multi account mode (the default): every request names the account, and a notification that names none is not taken for ours', async () => {
@@ -476,6 +521,97 @@ export function describeSignalFleet(name: string, database: () => HarnessDatabas
       expect(await sendHello(rig, 'k3')).toMatchObject({ result: { status: 'sent' } });
       expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED', 'CLEARED_ELSEWHERE']);
       await admin.fleet.stop();
+    });
+
+    it('L1, a raise whose write FAILED is raised again, never lifted: the next poll cycle finds the flag absent while a live connector is blocked, re-persists it (RE_RAISED) and the sends stay stopped', async () => {
+      await tick();
+      const real = rig.states.raiseChallenge.bind(rig.states);
+      rig.states.raiseChallenge = async () => {
+        throw new Error('database down');
+      };
+      daemon().reply = PROOF;
+      expect(await sendHello(rig, 'k1')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      await until(() => rig.log.of('conversation.channel.signal.challenge').length > 0);
+      expect(rig.log.of('conversation.channel.signal.challenge')).toMatchObject([{ outcome: 'violation', fields: { code: 'PERSIST_FAILED' } }]);
+      expect((await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending).toBe(false);
+      rig.states.raiseChallenge = real;
+      daemon().reply = null;
+      expect(await tick()).toMatchObject({ status: 'polled' });
+      expect((await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending).toBe(true);
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['PERSIST_FAILED', 'RE_RAISED']);
+      const before = daemon().sends.length;
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      expect(daemon().sends).toHaveLength(before);
+      expect(await tick()).toMatchObject({ status: 'polled' });
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['PERSIST_FAILED', 'RE_RAISED']);
+    });
+
+    it('L1, `onChallenge(false)` writes NOTHING and a clear is a compare-and-set: a challenge raised by another process after the one that was read is NOT wiped, nothing is lifted (CLEAR_RACED)', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      const first = (await rig.challenges.stateOf(SIGNAL_INSTANCE)).since as number;
+      // Another process cleared it and a send there failed again: a NEWER raise sits in the database.
+      expect(await rig.states.clearChallenge('signal', SIGNAL_INSTANCE, first + 1)).toBe(true);
+      expect(await rig.states.raiseChallenge('signal', SIGNAL_INSTANCE, first + 5_000)).toBe(true);
+      // The compare-and-set of the store: the stale time clears nothing.
+      expect(await rig.states.clearChallenge('signal', SIGNAL_INSTANCE, first + 6_000, first)).toBe(false);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: true, since: first + 5_000 });
+      // The administrator's clear read the OLD value (a stale read): it clears nothing and lifts no connector.
+      const read = rig.challenges.stateOf.bind(rig.challenges);
+      let reads = 0;
+      rig.challenges.stateOf = async (instance) => (reads++ === 0 ? { pending: true, since: first } : read(instance));
+      daemon().reply = null;
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(false);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: true, since: first + 5_000 });
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED', 'CLEAR_RACED']);
+      // `onChallenge(false)` (a connector that was cleared) writes nothing: the flag a real clear left is never touched by it.
+      rig.challenges.stateOf = read;
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(true);
+      const writes: string[] = [];
+      const clearWrite = rig.states.clearChallenge.bind(rig.states);
+      rig.states.clearChallenge = async (...args) => (writes.push('clear'), clearWrite(...args));
+      const hooks = await rig.challenges.hooksFor(SIGNAL_INSTANCE);
+      await hooks.onChallenge(false);
+      expect(writes).toEqual([]);
+    });
+
+    it('L1, a raise in flight cannot interleave with a reconcile: the poll cycle waits for the write, finds the flag there and changes nothing', async () => {
+      await tick();
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => void (release = resolve));
+      const real = rig.states.raiseChallenge.bind(rig.states);
+      rig.states.raiseChallenge = async (...args) => {
+        await gate;
+        return real(...args);
+      };
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      daemon().reply = null;
+      const cycle = tick();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      release();
+      expect(await cycle).toMatchObject({ status: 'polled' });
+      expect((await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending).toBe(true);
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED']);
+    });
+
+    it('L1, the administrator clears while a send fails again and re-raises: the clear holds (the flag false, the sends resume), the re-raise is a NEW challenge with its own time, and nothing wipes it', async () => {
+      await tick();
+      daemon().reply = PROOF;
+      await sendHello(rig, 'k1');
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      expect(await rig.challenges.clear(SIGNAL_INSTANCE)).toBe(true);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: false, since: null });
+      rig.shared.clock.now += 5_000;
+      expect(await sendHello(rig, 'k2')).toMatchObject({ result: { code: 'PROOF_REQUIRED' } });
+      await until(async () => (await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending);
+      expect(await rig.challenges.stateOf(SIGNAL_INSTANCE)).toEqual({ pending: true, since: rig.shared.clock.now });
+      expect(await tick()).toMatchObject({ status: 'polled' });
+      expect((await rig.challenges.stateOf(SIGNAL_INSTANCE)).pending).toBe(true);
+      expect(rig.log.of('conversation.channel.signal.challenge').map((trace) => trace.fields.code)).toEqual(['RAISED', 'CLEARED', 'RAISED']);
     });
 
     it('the flag survives the account being switched off and on (the loop\'s forget resets the row, it does not delete it) and a list that no longer names it; the connector rebuilt afterwards starts blocked', async () => {

@@ -203,14 +203,17 @@ export class ConnectorStateStore {
     return (done.affected ?? 0) === 1;
   }
 
-  /** Clears the challenge (the administrator's explicit action, or its echo from a connector): true when one was pending. */
-  async clearChallenge(channel: string, instance: string, now: number): Promise<boolean> {
-    const done = await this.rows
+  /**
+   * Clears the challenge (the administrator's explicit action only): true when one was pending. With `since` it is a COMPARE-AND-SET on `challenge_at`: it clears only the
+   * challenge that was read (a newer raise from another process, with another time, is left alone and the call answers false); without it, whatever is pending is cleared.
+   */
+  async clearChallenge(channel: string, instance: string, now: number, since?: number): Promise<boolean> {
+    const query = this.rows
       .createQueryBuilder()
       .update()
       .set({ challengeAt: null, updatedAt: now })
-      .where('channel = :channel AND instance = :instance AND challenge_at IS NOT NULL', { channel, instance })
-      .execute();
+      .where('channel = :channel AND instance = :instance AND challenge_at IS NOT NULL', { channel, instance });
+    const done = await (since === undefined ? query : query.andWhere('challenge_at = :since', { since })).execute();
     return (done.affected ?? 0) === 1;
   }
 

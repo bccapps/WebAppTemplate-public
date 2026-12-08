@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SignalPoller = exports.SignalPollError = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.POLL_WAIT_MS = void 0;
+exports.SignalPoller = exports.SignalPollError = exports.ACCOUNT_MISMATCH = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.POLL_WAIT_MS = void 0;
 Object.defineProperty(exports, "decodeLines", { enumerable: true, get: function () { return decodeLines; } });
 const failures_js_1 = require("./failures.js");
 const updates_js_1 = require("./updates.js");
@@ -10,6 +10,8 @@ exports.POLL_WAIT_MS = 20_000;
 exports.MAX_LINE_CHARS = 256 * 1024;
 /** Spacing of polls when all goes well (the poll itself waits, this only avoids a tight loop on a transport that does not). */
 exports.MIN_SPACING_MS = 250;
+/** The fixed word of the daemon speaking as another account than the configured one (a poll issue, a send refusal). */
+exports.ACCOUNT_MISMATCH = 'ACCOUNT_MISMATCH';
 /** A failed poll: `code` is a fixed word (`DAEMON_UNREACHABLE`, `ENDPOINT_UNSAFE`, `POLL_BUSY`), the only thing `ingestPolled` keeps. */
 class SignalPollError extends Error {
     code;
@@ -60,7 +62,8 @@ class SignalPoller {
         this.#o = options;
     }
     health() {
-        return { failures: this.#failures, lastCode: this.#lastCode, nextDelayMs: this.#failures === 0 ? exports.MIN_SPACING_MS : (0, failures_js_1.backoffMs)(this.#failures) };
+        const issue = this.#o.guard.mismatched ? exports.ACCOUNT_MISMATCH : null;
+        return { failures: this.#failures, lastCode: this.#failures === 0 ? issue : this.#lastCode, nextDelayMs: this.#failures === 0 ? exports.MIN_SPACING_MS : (0, failures_js_1.backoffMs)(this.#failures) };
     }
     /** Notifications dropped for naming another account than the expected one, since construction. */
     accountMismatches() {
@@ -89,24 +92,31 @@ class SignalPoller {
         if ('code' in read)
             return this.#fail(read.code);
         const { notifications, skipped } = decodeLines(read.lines);
-        const mismatched = this.#countMismatches(notifications);
-        if (mismatched > 0) {
-            this.#mismatched += mismatched;
-            return this.#fail('ACCOUNT_MISMATCH');
-        }
+        const kept = this.#screen(notifications);
         this.#failures = 0;
         this.#lastCode = null;
-        return { kind: updates_js_1.BATCH_KIND, notifications, skipped: skipped + Math.max(0, read.lines.length - updates_js_1.MAX_NOTIFICATIONS), dropped: read.dropped };
+        return { kind: updates_js_1.BATCH_KIND, notifications: kept, skipped: skipped + Math.max(0, read.lines.length - updates_js_1.MAX_NOTIFICATIONS), dropped: read.dropped };
     }
-    /** How many notifications name an account other than the expected one (0 without an expected account). */
-    #countMismatches(notifications) {
-        const { expectedAccount } = this.#o;
+    /**
+     * Without an expected account, everything is kept. With one: the notifications naming ANOTHER account are dropped and counted (the guard is raised, the issue
+     * traced once per batch that had one), the others kept; a batch with none foreign and one that names the expected account confirms the guard away.
+     */
+    #screen(notifications) {
+        const { expectedAccount, guard } = this.#o;
         if (expectedAccount === undefined)
-            return 0;
-        return notifications.filter((notification) => {
-            const account = (0, updates_js_1.daemonAccountOf)(notification);
-            return account !== undefined && account !== expectedAccount;
-        }).length;
+            return [...notifications];
+        const accounts = notifications.map(updates_js_1.daemonAccountOf);
+        const foreign = accounts.filter((account) => account !== undefined && account !== expectedAccount).length;
+        if (foreign > 0)
+            this.#raise(foreign);
+        else if (accounts.includes(expectedAccount))
+            guard.confirm();
+        return notifications.filter((_notification, at) => accounts[at] === undefined || accounts[at] === expectedAccount);
+    }
+    #raise(foreign) {
+        this.#mismatched += foreign;
+        this.#o.guard.raise();
+        this.#o.tracer?.emit('conv.connector.poll_issue', 'warn', { channel: this.#o.channel, reason: exports.ACCOUNT_MISMATCH, dropped: foreign });
     }
     #fail(code) {
         this.#failures += 1;

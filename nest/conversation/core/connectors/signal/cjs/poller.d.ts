@@ -7,6 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import type { ConnectorTracer } from '../../core/cjs/index.js';
+import { SignalAccountGuard } from './accountGuard.js';
 import type { SignalTransport } from './transport.js';
 import { BATCH_KIND } from './updates.js';
 /** How long one poll waits for a message when none is buffered (ms). */
@@ -22,10 +23,12 @@ export interface SignalBatch {
     readonly skipped: number;
     readonly dropped: number;
 }
+/** The fixed word of the daemon speaking as another account than the configured one (a poll issue, a send refusal). */
+export declare const ACCOUNT_MISMATCH = "ACCOUNT_MISMATCH";
 export interface PollHealth {
     /** Failed polls in a row (0 after a good one). */
     readonly failures: number;
-    /** The fixed word of the last failure, or null. */
+    /** The fixed word of the last failure; with no failure, the standing non-fatal issue (`ACCOUNT_MISMATCH`: the poll works, an operator must act); else null. */
     readonly lastCode: string | null;
     /** How long the host waits before the next poll. */
     readonly nextDelayMs: number;
@@ -39,8 +42,10 @@ export interface PollerOptions {
     readonly transport: SignalTransport;
     readonly channel: string;
     readonly waitMs: number;
-    /** The configured account (E.164): a notification naming another account fails the poll `ACCOUNT_MISMATCH`. Never written out. */
+    /** The configured account (E.164): a notification naming another account is dropped and counted, and raises `guard`. Never written out. */
     readonly expectedAccount?: string;
+    /** Where the account mismatch is remembered (shared with the sending side of the account). */
+    readonly guard: SignalAccountGuard;
     readonly tracer?: ConnectorTracer;
 }
 /** Decodes the lines: the parsed notifications, and how many could not be read (not JSON, too long, not an object). */
