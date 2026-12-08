@@ -721,3 +721,79 @@ oldTest('OLD main script + --harden + a conflicting COMPOSE_FILE_NAME in back/.e
     assert.deepEqual(tmpEntries(s), []);
   } finally { rmSync(s.base, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// DEPLOY_FROM_MAIN=true + the project compose override (COMPOSE_OVERRIDE_FILE, scripts-local/docker-compose.override.yml by default):
+// a tracked project file, so the tree deploys MAIN's version; resolved in the working copy first, it must exist in main and main's
+// scripts must know the variable, or the deploy stops before anything is built (never a deploy of main silently without it).
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+const OVERRIDE_REL = 'scripts-local/docker-compose.override.yml';
+const MAIN_OVERRIDE = 'services:\n  back:\n    volumes:\n      - /srv/vx-signal/run:/run/vx-signal\n    build:\n      context: ../back\n';
+
+/** Publishes `content` as OVERRIDE_REL on origin/main (from another clone: the working copy is not touched). */
+function publishOverrideOnMain(s, content) {
+  const other = path.join(s.base, 'other-override');
+  git(s.base, ['clone', '-q', path.join(s.R, 'app.git'), other], s.env);
+  write(path.join(other, OVERRIDE_REL), content);
+  git(other, ['add', '-A'], s.env);
+  git(other, ['commit', '-qm', 'compose override'], s.env);
+  git(other, ['push', '-q', 'origin', 'main'], s.env);
+}
+
+dfmTest('DEPLOY_FROM_MAIN + the compose override tracked in main: the tree stages MAIN\'s version, not the working copy\'s', () => {
+  const s = hardenScenario({ composeLine: '' });
+  publishOverrideOnMain(s, MAIN_OVERRIDE);
+  write(path.join(s.wc, OVERRIDE_REL), 'services:\n  back:\n    environment: {FROM: working-copy}\n');
+  const before = snapshot(s.wc, s.env);
+  const r = runDeploy(s, ['--target=back'], KEEP);
+  try {
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /\[main\] Compose override scripts-local\/docker-compose\.override\.yml: main's version is used/);
+    const ctx = /Build context staged at (\S+)/.exec(r.out)[1];
+    assert.equal(readFileSync(path.join(ctx, 'docker-compose.override.yml'), 'utf8'), stage(MAIN_OVERRIDE));
+    assert.equal(deployedCompose(r.out), 'default');
+    assert.deepEqual(diff(before, snapshot(s.wc, s.env)), { gone: [], added: [] }, 'working copy unchanged');
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('DEPLOY_FROM_MAIN + an override only in the working copy (not in main): refused before anything is built, tree removed', () => {
+  const s = hardenScenario({ composeLine: '' });
+  write(path.join(s.wc, OVERRIDE_REL), MAIN_OVERRIDE);
+  const before = snapshot(s.wc, s.env);
+  const r = runDeploy(s, ['--target=back']);
+  try {
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /compose override scripts-local\/docker-compose\.override\.yml is not in origin\/main/i);
+    assert.doesNotMatch(r.out, /Build context staged/);
+    assert.deepEqual(tmpEntries(s), []);
+    assert.deepEqual(diff(before, snapshot(s.wc, s.env)), { gone: [], added: [] });
+    // COMPOSE_OVERRIDE_FILE= deploys main without it
+    const ok = runDeploy(s, ['--target=back'], { ...KEEP, COMPOSE_OVERRIDE_FILE: '' });
+    assert.equal(ok.status, 0, ok.out);
+    assert.ok(!existsSync(path.join(/Build context staged at (\S+)/.exec(ok.out)[1], 'docker-compose.override.yml')));
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('DEPLOY_FROM_MAIN + an explicit missing override file: refused before the fetch and the clone', () => {
+  const s = hardenScenario({ composeLine: 'COMPOSE_OVERRIDE_FILE=deploy/missing.yml' });
+  const r = runDeploy(s, ['--target=back']);
+  try {
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /COMPOSE_OVERRIDE_FILE=deploy\/missing\.yml but deploy\/missing\.yml does not exist/);
+    assert.doesNotMatch(r.out, /Deploying origin\/main/, 'refused before the fetch and the clone');
+    assert.deepEqual(tmpEntries(s), []);
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('DEPLOY_FROM_MAIN + an override while main records deploy scripts that predate COMPOSE_OVERRIDE_FILE: refused, never deployed without it', () => {
+  const s = makeScenario(); // fake child: main's scripts/ holds only its own deploy-full.sh (no lib/compose-file.sh)
+  write(path.join(s.wc, OVERRIDE_REL), MAIN_OVERRIDE);
+  const r = runDeploy(s, ['--target=back']);
+  try {
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /predate COMPOSE_OVERRIDE_FILE/);
+    assert.equal(existsSync(s.record), false, 'the deploy of the tree never started');
+    assert.deepEqual(tmpEntries(s), []);
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});

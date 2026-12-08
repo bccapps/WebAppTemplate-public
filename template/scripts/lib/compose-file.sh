@@ -32,6 +32,27 @@
 #                                       e.g. the one of a DEPLOY_FROM_MAIN clone, reads). No-op without the flag.
 #   resolve_compose_file_path <default> sets COMPOSE_FILE_PATH (no leading ./): the hardened file under --harden, else
 #                                       ${COMPOSE_FILE_NAME:-<default>} exactly as the scripts always did.
+#
+# Project OVERRIDE file (COMPOSE_OVERRIDE_FILE): a compose file owned by the project, merged by Compose on top of the file
+# above (hardened one included), so a project never copies a template compose file to add a volume or a `group_add`.
+#   - COMPOSE_OVERRIDE_FILE unset            -> scripts-local/docker-compose.override.yml when it exists, else no override
+#                                               (nothing changes: every command line is exactly what it was);
+#   - COMPOSE_OVERRIDE_FILE=<path>           -> that file (relative to the project root, inside it); missing = exit 1;
+#   - COMPOSE_OVERRIDE_FILE= (set, empty)    -> no override, the default file included.
+# How it reaches Compose: the build context of a deployment is flat and every `docker compose` call of deploy-full.sh,
+# lib/deploy-versions.sh and lib/deploy-images.sh gives `--project-directory <context>` and NO `-f`: Compose then loads
+# docker-compose.yml AND docker-compose.override.yml of that directory. The override is therefore staged under that
+# name (stage_compose_override, same `../back` -> `./back` rewrite as the main file) and no call site changes: none can
+# miss it. A call that names its file (`--file` / `-f`: migrate-db.sh, restart.sh) disables that auto-load and passes the override
+# as a second file itself (COMPOSE_OVERRIDE_PATH, or STAGED_COMPOSE_OVERRIDE).
+#
+#   resolve_compose_override_path       sets COMPOSE_OVERRIDE_PATH ("" = none); exits 1 on a missing explicit file, a path
+#                                       outside the project, or an environment COMPOSE_FILE (it would replace the file list
+#                                       Compose builds, override included). Call it before anything is built or started.
+#   override_preflight <back env file>  run.sh: resolve_compose_override_path with that env file sourced (in a subshell), so
+#                                       a missing explicit file stops BEFORE the library sync, like harden_preflight.
+#   stage_compose_override <context>    copies the override (rewritten) to <context>/docker-compose.override.yml and sets
+#                                       STAGED_COMPOSE_OVERRIDE (its path, "" = none); removes a stale one.
 # =============================================================================
 
 HARDENED_COMPOSE_FILE="scripts/docker-compose-hardened.yml"
@@ -94,4 +115,60 @@ resolve_compose_file_path() {
   fi
   COMPOSE_FILE_PATH="${COMPOSE_FILE_NAME:-$1}"
   COMPOSE_FILE_PATH="${COMPOSE_FILE_PATH#./}"
+}
+
+DEFAULT_COMPOSE_OVERRIDE_FILE="scripts-local/docker-compose.override.yml"
+STAGED_COMPOSE_OVERRIDE_NAME="docker-compose.override.yml"
+COMPOSE_OVERRIDE_PATH=""
+STAGED_COMPOSE_OVERRIDE=""
+
+resolve_compose_override_path() {
+  local name
+  COMPOSE_OVERRIDE_PATH=""
+  if [[ -n "${COMPOSE_OVERRIDE_FILE+x}" ]]; then
+    name="${COMPOSE_OVERRIDE_FILE}"
+    [[ -n "${name}" ]] || return 0
+    name="${name#./}"
+    if [[ "${name}" == /* || "${name}" == "~"* || "/${name}/" == *"/../"* ]]; then
+      echo "Error: COMPOSE_OVERRIDE_FILE='${COMPOSE_OVERRIDE_FILE}' must be a path inside the project (relative to $(pwd)), without '..'." >&2
+      exit 1
+    fi
+    if [[ ! -f "${name}" ]]; then
+      echo "Error: COMPOSE_OVERRIDE_FILE=${COMPOSE_OVERRIDE_FILE} but ${name} does not exist (relative to the project root $(pwd))." >&2
+      echo "       Not falling back to no override; create it, fix the path, or set COMPOSE_OVERRIDE_FILE= (empty) to deploy without one. Nothing was deployed." >&2
+      exit 1
+    fi
+  else
+    name="${DEFAULT_COMPOSE_OVERRIDE_FILE}"
+    [[ -f "${name}" ]] || return 0
+  fi
+  if [[ -n "${COMPOSE_FILE:-}" ]]; then
+    echo "Error: the environment variable COMPOSE_FILE is set ('${COMPOSE_FILE}'): Compose would use it instead of docker-compose.yml + the override ${name}." >&2
+    echo "       Unset COMPOSE_FILE, or disable the override with COMPOSE_OVERRIDE_FILE= (empty). Nothing was deployed." >&2
+    exit 1
+  fi
+  COMPOSE_OVERRIDE_PATH="${name}"
+}
+
+stage_compose_override() {
+  local dst="${1}/${STAGED_COMPOSE_OVERRIDE_NAME}"
+  STAGED_COMPOSE_OVERRIDE=""
+  rm -f "${dst}"
+  [[ -n "${COMPOSE_OVERRIDE_PATH}" ]] || return 0
+  if ! sed -e 's|\.\./back|./back|g' -e 's|\.\./front|./front|g' "${COMPOSE_OVERRIDE_PATH}" > "${dst}"; then
+    echo "Error: could not stage the compose override ${COMPOSE_OVERRIDE_PATH} into ${1}." >&2
+    exit 1
+  fi
+  STAGED_COMPOSE_OVERRIDE="${dst}"
+}
+
+override_preflight() {
+  local file="${1:-}"
+  (
+    if [[ -n "${file}" && -f "${file}" ]]; then
+      # shellcheck disable=SC1090 # the env file of the deployment, sourced as deploy-full.sh does
+      source "${file}" >/dev/null 2>&1 || true
+    fi
+    resolve_compose_override_path
+  ) || exit 1
 }

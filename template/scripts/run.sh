@@ -46,6 +46,9 @@ set -euo pipefail
 #                                     deployed) when scripts/docker-compose-hardened.yml is missing or when
 #                                     COMPOSE_FILE_NAME already names another compose file; never falls back to the
 #                                     default one. Applies to the migration, the deploy and the rollback.
+#   COMPOSE_OVERRIDE_FILE (back/.env*)  Project compose override merged on top of the compose file (default
+#                                     scripts-local/docker-compose.override.yml when it exists; empty = none). A missing explicit
+#                                     file refuses to start (exit 1, before the library sync). See deploy-full.sh --help.
 #   ./scripts/run.sh rollback <preprod|prod> [--restore-db] [--target=all|back|front]
 #                                     Swap back to the previous version kept by the last deploy (no build, no library
 #                                     sync, no submodule update). --restore-db also restores the SQLite backup taken
@@ -608,6 +611,7 @@ cmd_preprod() {
   split_deploy_args "$@"
   set -- ${DEPLOY_ARGS[@]+"${DEPLOY_ARGS[@]}"}
   harden_preflight "./back/.env.preprod"
+  override_preflight "./back/.env.preprod"
   maybe_update_common
 
   if [[ ! -f "${SCRIPT_DIR}/deploy-full.sh" ]]; then
@@ -644,6 +648,7 @@ cmd_prod() {
   split_deploy_args "$@"
   set -- ${DEPLOY_ARGS[@]+"${DEPLOY_ARGS[@]}"}
   harden_preflight "./back/.env"
+  override_preflight "./back/.env"
   maybe_update_common
 
   if [[ ! -f "${SCRIPT_DIR}/deploy-full.sh" ]]; then
@@ -702,6 +707,7 @@ cmd_rollback() {
   fi
 
   harden_preflight "${back_env}"
+  override_preflight "${back_env}"
 
   info "Rolling back ${env_name} to the previous version (back: ${back_env}, front: ${front_env})..."
   BACK_ENV_FILE="${back_env}" FRONT_ENV_FILE="${front_env}" \
@@ -826,6 +832,9 @@ usage() {
   echo "                           use the hardened compose profile scripts/docker-compose-hardened.yml; same as"
   echo "                           COMPOSE_FILE_NAME=scripts/docker-compose-hardened.yml (still works). Refused when that file is"
   echo "                           missing or COMPOSE_FILE_NAME names another file; never falls back to the default compose file"
+  echo "  COMPOSE_OVERRIDE_FILE    (back/.env*) project compose override merged on top of the compose file (default"
+  echo "                           scripts-local/docker-compose.override.yml when it exists; empty = none). A missing explicit file"
+  echo "                           refuses to start (exit 1, before the library sync); see deploy-full.sh --help"
   echo "  rollback <preprod|prod> [--restore-db] [--target=all|back|front]"
   echo "                           Swap back to the previous deployed version (no build, no library sync);"
   echo "                           --restore-db restores the SQLite backup taken before the current version"

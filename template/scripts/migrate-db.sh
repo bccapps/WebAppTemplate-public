@@ -42,6 +42,9 @@ set -euo pipefail
 #   DB_ENGINE   - "postgres"/"selfhosted" (default, self-hosted DB) or cloud DB name
 #   COMPOSE_FILE_NAME - override compose file (default: scripts/docker-compose.yml
 #                       for self-hosted, scripts/docker-compose-cloud.yml for cloud)
+#   COMPOSE_OVERRIDE_FILE - project compose override merged on top of that file (default:
+#                       scripts-local/docker-compose.override.yml when it exists; missing explicit file = exit 1;
+#                       empty = none), see lib/compose-file.sh
 #   DEPLOY_HARDEN=1   - same as the --harden option: use scripts/docker-compose-hardened.yml
 #                       (refused when that file is missing or COMPOSE_FILE_NAME names another file)
 #
@@ -100,6 +103,7 @@ resolve_db_engine
 require_postgres_engine "migrate-db.sh"
 
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
+resolve_compose_override_path
 COMPOSE_FILE_ABS="./${COMPOSE_FILE_PATH}"
 if [[ ! -f "${COMPOSE_FILE_ABS}" ]]; then
   echo "Error: compose file '${COMPOSE_FILE_ABS}' not found."
@@ -440,6 +444,13 @@ if [[ "${BUILD_CONTEXT_DIR}/${COMPOSE_FILE_PATH}" != "${STAGED_COMPOSE_FILE}" ]]
 fi
 sed -i.bak -e 's|\.\./back|./back|g' -e 's|\.\./front|./front|g' "${STAGED_COMPOSE_FILE}"
 rm -f "${STAGED_COMPOSE_FILE}.bak"
+# Project override: these calls name their file (--file), which disables Compose's auto-load of
+# docker-compose.override.yml, so it is passed as a second --file (empty array = the command lines are unchanged).
+stage_compose_override "${BUILD_CONTEXT_DIR}"
+COMPOSE_OVERRIDE_ARGS=()
+if [[ -n "${STAGED_COMPOSE_OVERRIDE}" ]]; then
+  COMPOSE_OVERRIDE_ARGS=(--file "${STAGED_COMPOSE_OVERRIDE}")
+fi
 
 project_name_raw="${PROJECT_NAME:-$(basename "$PWD")}"
 project_slug=$(echo "${project_name_raw}" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]/-/g')
@@ -503,6 +514,7 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
   DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" compose \
     --project-directory "${BUILD_CONTEXT_DIR}" \
     --file "${STAGED_COMPOSE_FILE}" \
+    ${COMPOSE_OVERRIDE_ARGS[@]+"${COMPOSE_OVERRIDE_ARGS[@]}"} \
     --project-name "${host_project_name}" \
     build back
 
@@ -511,6 +523,7 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
     DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" compose \
       --project-directory "${BUILD_CONTEXT_DIR}" \
       --file "${STAGED_COMPOSE_FILE}" \
+      ${COMPOSE_OVERRIDE_ARGS[@]+"${COMPOSE_OVERRIDE_ARGS[@]}"} \
       --project-name "${host_project_name}" \
       run --rm back sh -c "\
         until pg_isready -h \"${DB_HOST}\" -p 5432 -U \"${DB_USER}\"; do echo 'waiting for postgres...'; sleep 1; done; \
@@ -525,6 +538,7 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
     DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" compose \
       --project-directory "${BUILD_CONTEXT_DIR}" \
       --file "${STAGED_COMPOSE_FILE}" \
+      ${COMPOSE_OVERRIDE_ARGS[@]+"${COMPOSE_OVERRIDE_ARGS[@]}"} \
       --project-name "${host_project_name}" \
       run --rm back sh -c "\
         SCHEMA_EXISTS=\$(PGPASSWORD=\"\${DB_PASSWORD}\" psql \"\${DATABASE_URL}\" -Atc \"select to_regclass('public.trades')\"); \

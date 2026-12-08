@@ -34,6 +34,14 @@ set -euo pipefail
 #                                            file is missing or COMPOSE_FILE_NAME names another file; never falls back to the default
 #   ./scripts/deploy-full.sh --help          Show this help
 #
+# Project compose override (COMPOSE_OVERRIDE_FILE in back/.env or the environment; lib/compose-file.sh): a compose file
+# owned by the project, merged on top of the compose file used (the hardened one included: the project is responsible for
+# what it loosens). Default scripts-local/docker-compose.override.yml when it exists; unset and absent = nothing changes;
+# an explicit value naming a missing file stops the script (exit 1) before anything is built, pushed or started;
+# COMPOSE_OVERRIDE_FILE= (empty) = none. Staged next to docker-compose.yml of the build context as
+# docker-compose.override.yml (same ../back, ../front rewrite), which Compose loads on its own: every `docker compose` call
+# of this script and of lib/deploy-versions.sh (rollback included) runs `--project-directory <context>` without `-f`.
+#
 # Registry mode (lib/deploy-images.sh; on when DEPLOY_REGISTRY is set, otherwise everything below is unchanged): the images are
 # built once, pushed under an immutable tag and pulled by every host.
 #   ./scripts/deploy-full.sh --build         Compile + build the image(s) on the builder (nothing pushed, no host touched)
@@ -209,6 +217,9 @@ if [[ "${ROLLBACK_MODE}" != "1" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]] \
   # deploy-full.sh main records may be older than this one (no lib/compose-file.sh, `--harden` ignored) and would
   # silently deploy the default compose file. Refuses (exit 1) before any clone on a missing file or a conflict.
   harden_preflight "${BACK_ENV_FILE}"
+  # Same for the project compose override: refused before the fetch when the explicit file is missing here; the tree
+  # must then record it too (dfm_check_compose_override).
+  resolve_compose_override_path
   source "${SCRIPT_DIR}/lib/deploy-from-main.sh"
   dfm_run "$@"
 fi
@@ -427,6 +438,7 @@ NO_CACHE_FLAG=""
 resolve_db_engine
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
 assert_compose_matches_db_engine "${COMPOSE_FILE_PATH}"
+resolve_compose_override_path
 KEEP_BUILD_CONTEXT="${KEEP_BUILD_CONTEXT:-0}"
 
 # Revision of this deploy (DEPLOY_REVISION, else git short sha + -dirty): injected into the back env below and shown
@@ -1556,6 +1568,12 @@ fi
 # but in the flat build context they sit next to docker-compose.yml as ./back and ./front
 sed -i.bak -e 's|\.\./back|./back|g' -e 's|\.\./front|./front|g' "${BUILD_CONTEXT_DIR}/docker-compose.yml"
 rm -f "${BUILD_CONTEXT_DIR}/docker-compose.yml.bak"
+# Project override (COMPOSE_OVERRIDE_FILE): Compose merges docker-compose.override.yml of the context on its own, in every
+# call below (no `-f` anywhere, only --project-directory).
+stage_compose_override "${BUILD_CONTEXT_DIR}"
+if [[ -n "${STAGED_COMPOSE_OVERRIDE}" ]]; then
+  echo "==> [LOCAL] Compose override ${COMPOSE_OVERRIDE_PATH} merged on top of ${COMPOSE_FILE_PATH}"
+fi
 fi  # end of the build/staging section (skipped by --rollback)
 
 NODE_PORT_DEFAULT=9741
@@ -2309,6 +2327,7 @@ stage_rollback_context() {
   mkdir -p "${BUILD_CONTEXT_DIR}/back" "${BUILD_CONTEXT_DIR}/front"
   cp "${COMPOSE_FILE_ABS}" "${BUILD_CONTEXT_DIR}/docker-compose.yml"
   portable_sed_inplace "${BUILD_CONTEXT_DIR}/docker-compose.yml" -e 's|\.\./back|./back|g' -e 's|\.\./front|./front|g'
+  stage_compose_override "${BUILD_CONTEXT_DIR}"
   cp "${BACK_ENV_FILE}" "${BUILD_CONTEXT_DIR}/.env"
   : > "${BUILD_CONTEXT_DIR}/back/.env"
   cp "${FRONT_ENV_FILE}" "${BUILD_CONTEXT_DIR}/front/.env"

@@ -27,6 +27,9 @@ set -euo pipefail
 #                  COMPOSE_FILE_NAME=scripts/docker-compose-hardened.yml; refused if the file is missing or
 #                  COMPOSE_FILE_NAME names another file
 #
+# Project compose override (COMPOSE_OVERRIDE_FILE, default scripts-local/docker-compose.override.yml when it exists, see
+# lib/compose-file.sh): passed as a second `-f` after the compose file, so the restarted services keep what the deploy gave them.
+#
 # Required env vars (from back/.env or back/.env.preprod):
 #   PROJECT_NAME, BACK_HOSTS, REMOTE_USER, REMOTE_SSH_PORT, SSH_KEY_FILE
 # ============================================================
@@ -102,6 +105,7 @@ restart_remote() {
   resolve_db_engine
   resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
   local compose_file="${COMPOSE_FILE_PATH}"
+  resolve_compose_override_path
   [[ ! -f "${compose_file}" ]] && err "Compose file not found: ${compose_file}"
   assert_compose_matches_db_engine "${compose_file}"
 
@@ -139,8 +143,13 @@ restart_remote() {
       "--context" "${context_name}"
       "compose"
       "-f" "${compose_file}"
-      "--project-name" "${project_name}"
     )
+    # Named files disable Compose's auto-load of docker-compose.override.yml: the override is a second -f (relative paths in
+    # it resolve against the directory of the first file, like the deploy's flattened copy: written as from scripts/).
+    if [[ -n "${COMPOSE_OVERRIDE_PATH}" ]]; then
+      compose_base+=("-f" "${COMPOSE_OVERRIDE_PATH}")
+    fi
+    compose_base+=("--project-name" "${project_name}")
 
     # Filter services by --back-only / --front-only
     local -a svcs=()

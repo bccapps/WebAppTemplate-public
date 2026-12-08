@@ -117,6 +117,8 @@ dv_use_host() {
 dv_tag() { printf '%s:%s' "${DV_ROLE}" "${DV_HOST}"; }
 
 dv_docker()  { DOCKER_SSH_COMMAND="${DV_DOCKER_SSH}" docker --context "${DV_CONTEXT}" "$@"; }
+# No `-f` here on purpose: Compose loads docker-compose.yml AND docker-compose.override.yml (the project override staged by
+# lib/compose-file.sh, COMPOSE_OVERRIDE_FILE) of --project-directory. Adding a `-f` would silently drop the override.
 dv_compose() { dv_docker compose --project-directory "${BUILD_CONTEXT_DIR}" --project-name "${DV_PROJECT}" "$@"; }
 dv_ssh()     { ssh "${DV_SSH_OPTS[@]}" "${DV_SSH_TARGET}" "$@"; }
 

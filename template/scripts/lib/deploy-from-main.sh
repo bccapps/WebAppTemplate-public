@@ -31,6 +31,12 @@
 #   5. an EXIT trap removes the tree once the child has ended: success, failure, rollback, Ctrl-C (SIGTERM / SIGHUP are
 #      acted on when the child stops: the tree is never removed under a running deploy). KEEP_BUILD_CONTEXT=1 keeps it.
 #
+#   Project compose override (COMPOSE_OVERRIDE_FILE, lib/compose-file.sh): a tracked project file, so the tree uses MAIN's
+#   version (never the working copy's, same rule as every source file); the explicit path or the default
+#   scripts-local/docker-compose.override.yml resolved in the working copy must exist in main too, and main's scripts must
+#   know the variable, otherwise the deploy stops before anything is built (dfm_check_compose_override): never a deploy
+#   of main silently WITHOUT the override. COMPOSE_OVERRIDE_FILE= (empty) deploys without it.
+#
 #   DEPLOY_FROM_MAIN_COPY="a b/c"  extra paths (relative to the project, files or folders) that git does not hold and
 #                                  the build needs, copied over main's version into the tree.
 # =============================================================================
@@ -226,6 +232,21 @@ dfm_copy_local_inputs() {
   done
 }
 
+# The project compose override found in the working copy (COMPOSE_OVERRIDE_PATH, resolved by deploy-full.sh before the
+# clone) must be deployable from the tree: main's scripts understand COMPOSE_OVERRIDE_FILE and main records the file.
+dfm_check_compose_override() {
+  [[ -n "${COMPOSE_OVERRIDE_PATH:-}" ]] || return 0
+  if ! grep -q 'resolve_compose_override_path' "${DFM_ROOT}/scripts/lib/compose-file.sh" 2>/dev/null; then
+    err "The compose override ${COMPOSE_OVERRIDE_PATH} is set but main records deploy scripts that predate COMPOSE_OVERRIDE_FILE: they would deploy WITHOUT it. Publish a main that records the updated scripts first (or set COMPOSE_OVERRIDE_FILE= to deploy without it) — nothing was deployed."
+    return 1
+  fi
+  if [[ ! -f "${DFM_ROOT}/${COMPOSE_OVERRIDE_PATH}" ]]; then
+    err "The compose override ${COMPOSE_OVERRIDE_PATH} is not in origin/main (the deploy ships main only, never an uncommitted or untracked file): commit and push it first (or set COMPOSE_OVERRIDE_FILE= to deploy without it) — nothing was deployed."
+    return 1
+  fi
+  info "[main] Compose override ${COMPOSE_OVERRIDE_PATH}: main's version is used"
+}
+
 # 3b. src/modules_shared is git-ignored (symlinks made by link-shared.mjs at install/prebuild); the deploy stages the
 # stacks BEFORE building them, so the links must exist in the tree from the start.
 dfm_link_shared_modules() {
@@ -331,6 +352,8 @@ dfm_run() {
   if ! cmp -s "${tree_script}" "${SCRIPT_DIR}/deploy-full.sh"; then
     warn "[main] main records another deploy-full.sh than the one launched: the deploy runs main's (publish main to deploy with newer scripts)"
   fi
+
+  dfm_check_compose_override || exit 1
 
   t0="$(dt_now)"
   dfm_copy_local_inputs || exit 1
