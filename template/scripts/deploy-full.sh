@@ -159,6 +159,17 @@ RUNNER_PROVISION_ORDER="${RUNNER_PROVISION_ORDER:-after}"
 # non-executable = strict no-op, byte-for-byte today's behavior.
 BACK_BUILD_HOOK="${BACK_BUILD_HOOK:-./scripts-local/stage-runner-dist.sh}"
 
+# ── Pre-deploy hook (opt-in, per-project) ────────────────────────────────────
+# A project-owned executable run ONCE, as early as possible: after the DEPLOY_FROM_MAIN clone (it sees, from its working directory = the
+# project root, the tree that ships), after back/.env is loaded, before the voice-engine resolution, any build, upload or connection to a
+# host. Typical use: refuse to deploy when an embedded shared library is stale, or prepare a local build input. It receives DEPLOY_TARGET
+# (all|back|front) and the env of this script. A non-zero exit STOPS the deploy (exit 1, nothing built, pushed or started). Default
+# ./scripts-local/pre-deploy.sh; missing or not executable = strict no-op, byte-for-byte today's behaviour; PRE_DEPLOY_HOOK= (set, empty) =
+# none; an explicit path that is not an executable file stops the deploy. Never run for a rollback (it builds nothing).
+# The hook may also set variables for the rest of the deploy: it appends `NAME=value` lines (plain values, no quotes, `$` or backticks) to
+# the file named by $PRE_DEPLOY_ENV_FILE, which are exported once it succeeded (e.g. VOICE_ENGINE_VERSION=main).
+# (resolved where it runs, below: back/.env, sourced after this point, may set PRE_DEPLOY_HOOK)
+
 # ======================
 # LOGGING
 # ======================
@@ -224,6 +235,37 @@ if [[ "${ROLLBACK_MODE}" != "1" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]] \
   dfm_run "$@"
 fi
 
+# ── Pre-deploy hook (PRE_DEPLOY_HOOK above): after the DEPLOY_FROM_MAIN clone, before anything is resolved, built or uploaded ──
+PRE_DEPLOY_HOOK_EXPLICIT=0
+[[ -z "${PRE_DEPLOY_HOOK+x}" ]] || PRE_DEPLOY_HOOK_EXPLICIT=1
+PRE_DEPLOY_HOOK="${PRE_DEPLOY_HOOK-./scripts-local/pre-deploy.sh}"
+if [[ "${ROLLBACK_MODE}" != "1" && -n "${PRE_DEPLOY_HOOK}" ]]; then
+  if [[ -f "${PRE_DEPLOY_HOOK}" && -x "${PRE_DEPLOY_HOOK}" ]]; then
+    PRE_DEPLOY_ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/${COMPOSE_PROJECT_NAME}-pre-deploy-env.XXXXXX")"
+    export PRE_DEPLOY_ENV_FILE
+    info "[LOCAL] Pre-deploy hook ${PRE_DEPLOY_HOOK}"
+    if ! DEPLOY_TARGET="${DEPLOY_TARGET}" BACK_ENV_FILE="${BACK_ENV_FILE}" "${PRE_DEPLOY_HOOK}"; then
+      rm -f "${PRE_DEPLOY_ENV_FILE}"
+      err "Pre-deploy hook ${PRE_DEPLOY_HOOK} failed — deploy stopped before anything was built, pushed or started."
+      exit 1
+    fi
+    while IFS= read -r pre_deploy_line || [[ -n "${pre_deploy_line}" ]]; do
+      if [[ -z "${pre_deploy_line}" || "${pre_deploy_line}" == \#* ]]; then continue; fi
+      if [[ ! "${pre_deploy_line}" =~ ^[A-Za-z_][A-Za-z0-9_]*=[^\$\`\"\']*$ ]]; then
+        rm -f "${PRE_DEPLOY_ENV_FILE}"
+        err "Pre-deploy hook ${PRE_DEPLOY_HOOK}: invalid line in PRE_DEPLOY_ENV_FILE (expected NAME=value, no quotes, \$ or backticks) — deploy stopped."
+        exit 1
+      fi
+      export "${pre_deploy_line}"
+    done < "${PRE_DEPLOY_ENV_FILE}"
+    rm -f "${PRE_DEPLOY_ENV_FILE}"
+    unset PRE_DEPLOY_ENV_FILE pre_deploy_line
+  elif [[ "${PRE_DEPLOY_HOOK_EXPLICIT}" == 1 ]]; then
+    err "PRE_DEPLOY_HOOK='${PRE_DEPLOY_HOOK}' is not an executable file (relative to the project root $(pwd)); set PRE_DEPLOY_HOOK= (empty) to deploy without a hook. Nothing was deployed."
+    exit 1
+  fi
+fi
+
 # ── back-worker on/off (BACK_WORKER in back/.env: on (default) | off) ────────
 # off = no back-worker container: `back` runs as a single process with NODE_ROLE=all (API + background work). The
 # compose files read it through `NODE_ROLE: ${BACK_NODE_ROLE:-api}`; BACK_NODE_ROLE is exported here, so it reaches every
@@ -255,6 +297,9 @@ fi
 #     leading `v`, validated as semver-like (MAJOR.MINOR.PATCH[-prerelease]) and exported as VOICE_ENGINE_VERSION (compose reads
 #     it for the image tag and the build argument). The resolved version is printed in the deploy output. Fail closed: no
 #     credential, API error, no published release or an unexpected tag stops the deploy before anything is built.
+#   - `main` (case-insensitive): NO release is looked at and NO GitHub credential is asked: the image is built from a build context the
+#     PROJECT provides through its compose override (COMPOSE_OVERRIDE_FILE: `voice-engine.build.context`), e.g. an engine packaged from
+#     the local checkout of the engine's `main`. Refused when the project has no compose override. The image is tagged `:main`.
 #   - any other value pins the deploy to that release: it must be the tag without the leading v and semver-like (e.g. 0.1.0).
 #     The resolution only happens when a back host is deployed (DEPLOY_TARGET != front, deploy phase on): in registry mode,
 #     `--deploy --tag=<t>` without `--build` REFUSES an unpinned version (nothing says which engine went with that tag: pin it).
@@ -363,7 +408,8 @@ voice_engine_no_credential() {
 }
 VOICE_ENGINE_ENABLED=0
 VOICE_ENGINE_UNPINNED=0       # 1 = unset/empty/latest: resolved to the latest release once the deploy phases are known
-VOICE_ENGINE_VERSION_KNOWN=0  # 1 = VOICE_ENGINE_VERSION holds the version this deploy ships (pinned, or resolved)
+VOICE_ENGINE_VERSION_KNOWN=0  # 1 = VOICE_ENGINE_VERSION holds the version this deploy ships (pinned, resolved, or `main`)
+VOICE_ENGINE_FROM_MAIN=0      # 1 = VOICE_ENGINE_VERSION=main: built from the project's own build context, no release, no credential
 VOICE_PROFILE_ARGS=()
 case "$(printf '%s' "${VOICE_ENGINE:-off}" | tr '[:upper:]' '[:lower:]')" in
   on|true|1) VOICE_ENGINE_ENABLED=1 ;;
@@ -376,17 +422,24 @@ esac
 if [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${ROLLBACK_MODE}" != "1" ]]; then
   [[ -n "${VOICE_ENGINE_TOKEN:-}" ]] || { err "VOICE_ENGINE=on needs VOICE_ENGINE_TOKEN (secret shared by the back and the engine)."; exit 1; }
   [[ "${VOICE_ENGINE_REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { err "VOICE_ENGINE_REPO='${VOICE_ENGINE_REPO}' is not owner/name."; exit 1; }
-  # Fail early, before anything is built: the value itself is dropped at once and asked again for the build.
-  voice_engine_has_credential || { voice_engine_no_credential; exit 1; }
-  # Unset, empty or `latest`: the engine follows the latest published release of VOICE_ENGINE_REPO (resolved below, once the deploy
-  # phases are known); any other value is a pin and must be a version.
-  if [[ -z "${VOICE_ENGINE_VERSION:-}" || "$(printf '%s' "${VOICE_ENGINE_VERSION}" | tr '[:upper:]' '[:lower:]')" == "latest" ]]; then
-    VOICE_ENGINE_UNPINNED=1
-  elif voice_engine_valid_version "${VOICE_ENGINE_VERSION}"; then
+  # `main`: the project builds the image from its own context (compose override): no release, no credential (checked against the override below).
+  if [[ "$(printf '%s' "${VOICE_ENGINE_VERSION:-}" | tr '[:upper:]' '[:lower:]')" == "main" ]]; then
+    VOICE_ENGINE_FROM_MAIN=1
+    export VOICE_ENGINE_VERSION=main
     VOICE_ENGINE_VERSION_KNOWN=1
   else
-    err "VOICE_ENGINE_VERSION='${VOICE_ENGINE_VERSION}' is not valid: expected a release version without the leading v (e.g. 0.1.0, 1.2.3-rc.1), or latest/unset to follow the latest release."
-    exit 1
+    # Fail early, before anything is built: the value itself is dropped at once and asked again for the build.
+    voice_engine_has_credential || { voice_engine_no_credential; exit 1; }
+    # Unset, empty or `latest`: the engine follows the latest published release of VOICE_ENGINE_REPO (resolved below, once the deploy
+    # phases are known); any other value is a pin and must be a version.
+    if [[ -z "${VOICE_ENGINE_VERSION:-}" || "$(printf '%s' "${VOICE_ENGINE_VERSION}" | tr '[:upper:]' '[:lower:]')" == "latest" ]]; then
+      VOICE_ENGINE_UNPINNED=1
+    elif voice_engine_valid_version "${VOICE_ENGINE_VERSION}"; then
+      VOICE_ENGINE_VERSION_KNOWN=1
+    else
+      err "VOICE_ENGINE_VERSION='${VOICE_ENGINE_VERSION}' is not valid: expected a release version without the leading v (e.g. 0.1.0, 1.2.3-rc.1), main, or latest/unset to follow the latest release."
+      exit 1
+    fi
   fi
 fi
 if [[ "${VOICE_ENGINE_ENABLED}" -eq 1 ]]; then
@@ -439,6 +492,10 @@ resolve_db_engine
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
 assert_compose_matches_db_engine "${COMPOSE_FILE_PATH}"
 resolve_compose_override_path
+if [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${VOICE_ENGINE_FROM_MAIN}" -eq 1 && "${DEPLOY_TARGET}" != "front" && -z "${COMPOSE_OVERRIDE_PATH}" ]]; then
+  err "VOICE_ENGINE_VERSION=main needs a project compose override (COMPOSE_OVERRIDE_FILE, default scripts-local/docker-compose.override.yml) that gives voice-engine its build context: none is in use. Nothing was deployed."
+  exit 1
+fi
 KEEP_BUILD_CONTEXT="${KEEP_BUILD_CONTEXT:-0}"
 
 # Revision of this deploy (DEPLOY_REVISION, else git short sha + -dirty): injected into the back env below and shown
@@ -471,6 +528,8 @@ if [[ "${ROLLBACK_MODE}" != "1" ]]; then
     VOICE_ENGINE_VERSION_KNOWN=1
     info "voice-engine: VOICE_ENGINE_VERSION not pinned — resolved the latest release of ${VOICE_ENGINE_REPO}: ${VOICE_ENGINE_VERSION} (pin it with VOICE_ENGINE_VERSION=<x.y.z> in back/.env)"
     unset voice_resolved_version
+  elif [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${VOICE_ENGINE_FROM_MAIN}" -eq 1 ]]; then
+    info "voice-engine: VOICE_ENGINE_VERSION=main — image built from the project's own build context (compose override), no release"
   elif [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${VOICE_ENGINE_VERSION_KNOWN}" -eq 1 ]]; then
     info "voice-engine: VOICE_ENGINE_VERSION pinned to ${VOICE_ENGINE_VERSION} (release of ${VOICE_ENGINE_REPO})"
   fi
@@ -1922,7 +1981,11 @@ deploy_back_host() {
     local voice_release_token
     dv_tag_previous_voice
     voice_xtrace_off
-    voice_release_token="$(voice_engine_release_token || true)"
+    if [[ "${VOICE_ENGINE_FROM_MAIN}" -eq 1 ]]; then
+      voice_release_token="not-used-a-local-build-context"   # compose wants the secret variable set; the project's Dockerfile never reads it
+    else
+      voice_release_token="$(voice_engine_release_token || true)"
+    fi
     if [[ -z "${voice_release_token}" ]]; then
       voice_xtrace_restore
       voice_engine_no_credential
