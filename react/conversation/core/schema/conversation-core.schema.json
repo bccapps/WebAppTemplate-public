@@ -2860,6 +2860,10 @@
             "type": {
               "const": "voiceUtterance",
               "type": "string"
+            },
+            "vouched": {
+              "description": "The HOST vouches for this very sentence (since 1.10.0): its own voice pipeline verified, for this line, that\nthe voiceprint of the person the voice context listens for (its owner) matched, or that a push-to-talk key\nwas held while it was said. A host assertion like `sender.assurance` (the core cannot check it): only the\nhost's audio path sets it, never anything said or typed. `true` lets the line pass the `engaged` guard of a\ncommand (`CommandGuard.engaged`) as an engaged author would, and does nothing else: not the `roles` nor the\n`minAssurance` of a guard, not the addressing of a message, not the sticky interlocutor, the invited window\nor the focus; it engages nobody for a later line and is ignored for a command without `engaged`. Absent or\n`false` = not vouched (the behaviour before 1.10.0). A host sends it only to a core whose `schemaVersion` is\nat least 1.10.0: an older core refuses the unknown field.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -7336,10 +7340,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.9.0",
+  "$id": "urn:vx-conversation-core:contract:1.10.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.9.0"
+  "x-schemaVersion": "1.10.0"
 }

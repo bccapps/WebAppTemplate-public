@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+8d050ab",
+  "stamp": "0.1.0+8291561",
   "coreApi": 1,
-  "schemaVersion": "1.9.0",
+  "schemaVersion": "1.10.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "e15240d46d77d17d4aeb0cd183f6acff763fa0e1f251b977d7f0616bcc28328f",
+      "sha256": "6fdf6584e8f375f758fa6abe82c64f81df99150579a997911d6b005256b8b4e6",
       "path": "VERSION"
     },
     {
@@ -2148,11 +2148,11 @@
       "path": "connectors/whatsapp/esm/window.js"
     },
     {
-      "sha256": "8e1e37df5976640512658f9d35e711f84cef232934d650341774798b8ba203ab",
+      "sha256": "81639640c3af5a5d68d4aa8978f756e7eb541d8b55c405c8b829e176cdd2cb00",
       "path": "facade/cjs/contract.d.ts"
     },
     {
-      "sha256": "afbf6da7e99c3dfb51536444ab1c050777c06549eb198a7560d3d1ed1ba63862",
+      "sha256": "0426fe043992c25891180bb8b6f4722ed62013e1dd816cb809c71fbe7530db5c",
       "path": "facade/cjs/contract.js"
     },
     {
@@ -2216,11 +2216,11 @@
       "path": "facade/cjs/util.js"
     },
     {
-      "sha256": "8e1e37df5976640512658f9d35e711f84cef232934d650341774798b8ba203ab",
+      "sha256": "81639640c3af5a5d68d4aa8978f756e7eb541d8b55c405c8b829e176cdd2cb00",
       "path": "facade/esm/contract.d.ts"
     },
     {
-      "sha256": "293eb7e1d1a72e5bc5b6be754b99367cd27e52747d82b50a2fdcbac22cd71dd7",
+      "sha256": "33b49cd4d2343c062c2ead264c71d766420d567c704c9081640a474af20c78e9",
       "path": "facade/esm/contract.js"
     },
     {
@@ -3024,7 +3024,7 @@
       "path": "node/vx_conversation_core.js"
     },
     {
-      "sha256": "eb3787160aec008ad650e40063adbf5d3e64c6ebccddc319c971eb9fa78083c2",
+      "sha256": "b4ffb5f49397c62a237e21445e8f538254b55ad30a021ef7dfe015215cb03a57",
       "path": "node/vx_conversation_core_bg.wasm"
     },
     {
@@ -3036,7 +3036,7 @@
       "path": "package.json"
     },
     {
-      "sha256": "c883114e2f77619c78b51ee20b2da7495fe1316299ac5dbf64fd39a452c675bf",
+      "sha256": "9b4cf52caf476fdbd3b1236bc9c7c425c5ee703b1e21a002f2ffd187016fe1c2",
       "path": "schema/conversation-core.schema.json"
     },
     {
@@ -3284,7 +3284,7 @@
       "path": "types/InboundEvent.d.ts"
     },
     {
-      "sha256": "ab82d586b61c62ea4a02dc668ac3be497ab28011386e90ebd097780941cb7b83",
+      "sha256": "20266527990d40e50eda9922d02ddcfb71c4acb676a7696717971d85f06521d2",
       "path": "types/InboundInput.d.ts"
     },
     {
@@ -3664,7 +3664,7 @@
       "path": "types/WritePolicy.d.ts"
     },
     {
-      "sha256": "254bec6039dcf74b528968115f02a32329ea51edc908a577e497ebc42202fac2",
+      "sha256": "c6256afb20eabcfb6b93fe6091fac480afede7f6f38b3a4a58e1638506e2b3e0",
       "path": "types/index.d.ts"
     },
     {
@@ -3688,7 +3688,7 @@
       "path": "web/vx_conversation_core.js"
     },
     {
-      "sha256": "e6ecd5dfbf6f97435bdc8aa0cb389ff22747c6f5560b10139bfc8f1a1e7cb2a6",
+      "sha256": "9e08c1f2e9d1e1b51b8b721e8ed0167b81bd81430c8264a83dd8794797561dff",
       "path": "web/vx_conversation_core_bg.wasm"
     },
     {

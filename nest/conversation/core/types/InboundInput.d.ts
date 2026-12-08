@@ -72,6 +72,18 @@ export type InboundInput = {
      * the focus, the command guard `engaged` and the message's `at` stay read at `t`). Absent = read at `t`.
      */
     speechStartedAt?: number;
+    /**
+     * The HOST vouches for this very sentence (since 1.10.0): its own voice pipeline verified, for this line, that
+     * the voiceprint of the person the voice context listens for (its owner) matched, or that a push-to-talk key
+     * was held while it was said. A host assertion like `sender.assurance` (the core cannot check it): only the
+     * host's audio path sets it, never anything said or typed. `true` lets the line pass the `engaged` guard of a
+     * command (`CommandGuard.engaged`) as an engaged author would, and does nothing else: not the `roles` nor the
+     * `minAssurance` of a guard, not the addressing of a message, not the sticky interlocutor, the invited window
+     * or the focus; it engages nobody for a later line and is ignored for a command without `engaged`. Absent or
+     * `false` = not vouched (the behaviour before 1.10.0). A host sends it only to a core whose `schemaVersion` is
+     * at least 1.10.0: an older core refuses the unknown field.
+     */
+    vouched?: boolean;
 } | {
     "type": "attachment";
     /**

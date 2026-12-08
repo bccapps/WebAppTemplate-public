@@ -7,4 +7,4 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.9.0";
+export declare const SCHEMA_VERSION = "1.10.0";
