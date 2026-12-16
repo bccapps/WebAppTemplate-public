@@ -10,7 +10,7 @@
 import '../../../styles/tokens.css';
 import { Box, Typography } from '@mui/material';
 import { i18n } from '../../../core/i18n/I18n';
-import { useThemeImage } from '../../../theme/hooks/useThemeImage';
+import { AppLogo } from '../logo/AppLogo';
 
 export interface ILoaderProps {
   size?: number;
@@ -19,7 +19,6 @@ export interface ILoaderProps {
 }
 
 export const Loader = ({ size = 96, label = i18n.get('common.loading'), logoSrc }: ILoaderProps) => {
-  const themeLogo = useThemeImage('logoMain');
   const ringSize = size + 20;
 
   return (
@@ -47,13 +46,13 @@ export const Loader = ({ size = 96, label = i18n.get('common.loading'), logoSrc 
           justifyContent: 'center',
         }}
       >
-        <Box
-          component="img"
-          src={logoSrc ?? themeLogo}
-          alt=""
+        {/* The theme's logo, else the page's favicon, else nothing: the ring alone, never a broken image. */}
+        <AppLogo
+          src={logoSrc}
           sx={{
             width: size,
             height: size,
+            objectFit: 'contain',
             borderRadius: '50%',
             position: 'relative',
             zIndex: 1,
