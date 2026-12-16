@@ -20,11 +20,14 @@ export const WA_BUSINESS = '15550000099';
 export const WA_PERSON = '15550000001';
 export const WA_OTHER = '15550000002';
 
+/** `FAKE_<name>_<16 hex digits>`. */
+const fakeSecret = (name: string): string => ['FAKE', name, '0123456789abcdef'].join('_');
+
 /** The three secrets of a business number, fake and made at run time. */
 export const WA_SECRETS = Object.freeze({
   accessToken: ['EAAFAKE', 'access', 'token', '0123456789', 'abcdefghijklmnop'].join(''),
-  appSecret: ['FAKE', 'app', 'secret', '0123456789abcdef'].join('_'),
-  verifyToken: ['FAKE', 'verify', 'token', 'abcdef0123456789'].join('_'),
+  appSecret: fakeSecret('app'),
+  verifyToken: fakeSecret('verify'),
 });
 
 /** A message id shaped like a real one: `wamid.` + base64 of (prefix, the sender's number, suffix, a counter). */
