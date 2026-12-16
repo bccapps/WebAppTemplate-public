@@ -746,7 +746,7 @@ test('backups: 2 kept by default on the volume (SQLite) and locally; a recent lo
   const p = deployedProject();
   const local = path.join(p.root, 'backups/deploy-prod');
   mkdirSync(local, { recursive: true });
-  const old = Date.now() / 1000 - 3 * 86400;
+  const old = Date.now() / 1000 - 4 * 86400; // well past the 72 h reuse window: at 3 days, a fast run still saw a recent copy
   for (const [i, name] of ['testapp-pre-a-20261001T000000Z.db.tar', 'testapp-pre-b-20261002T000000Z.db.tar.gz', 'other-pre-c.db.tar'].entries()) {
     writeFileSync(path.join(local, name), 'x');
     utimesSync(path.join(local, name), old + i, old + i);
