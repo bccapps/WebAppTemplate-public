@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+
+# =============================================================================
+# VXFramework
+#
+# Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+# SPDX-License-Identifier: MIT
+#
+# Licensed under the MIT License. See LICENSE in the project root.
+# =============================================================================
+#
+# Step 1b of update_common.sh: the shared cores follow the `main` of their own repository. SOURCED by update_common.sh, whose
+# info/ok/warn/err, any_error, PROJECT_ROOT, sync_repo and bump_repo it uses (tested by shared-cores.test.mjs).
+#
+#   module of the app   core repository        library        checkout (else a sibling, see vx_core_checkout)
+#   conversation        vx-conversation-core   vx-public      VX_CONVERSATION_CORE_DIR
+#   llm-client          vx-llm-core            vx-private     VX_LLM_CORE_DIR
+#   voice-live          vx-voice-engine        vx-private     VX_VOICE_ENGINE_DIR
+#
+# For each module the app lists in shared-modules.json: fast-forward the core's checkout on origin/main, compare its stamp with the vendored
+# one, and when they differ build the WASM archive, vendor it into the back mount of the library, commit it there, publish the library
+# (sync_repo) and bump its refs. A core is only ever taken from a clean checkout sitting exactly on origin/main: the library is shared by
+# every app, so a branch, an unpushed commit or a `-dirty` stamp is left alone with a warning. A failure restores the vendored files.
+#   VX_GUARD          memory guard (guarded_run.sh) that wraps the cargo/WASM build; default: the one of an AICompanion checkout next to the core
+#   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 4000)
+# Another core: one line in vx_core_describe, one vx_core_vendor_<module> function.
+
+VX_CORE_MODULES=(conversation llm-client voice-live)
+
+# vx_core_describe <module>: sets CORE_REPO, CORE_LIB, CORE_DIR (the explicit checkout), CORE_COPIES (folders holding a VERSION) and
+# CORE_PATHS (everything vendoring writes), both relative to the library.
+vx_core_describe() {
+  case "$1" in
+    conversation)
+      CORE_REPO=vx-conversation-core CORE_LIB=vx-public CORE_DIR="${VX_CONVERSATION_CORE_DIR:-}"
+      CORE_COPIES=(nest/conversation/core react/conversation/core)
+      CORE_PATHS=("${CORE_COPIES[@]}") ;;
+    llm-client)
+      CORE_REPO=vx-llm-core CORE_LIB=vx-private CORE_DIR="${VX_LLM_CORE_DIR:-}"
+      CORE_COPIES=(nest/llm-client/core/vendor react/llm-client/core/vendor)
+      CORE_PATHS=("${CORE_COPIES[@]}" nest/llm-client/setup react/llm-client/components/setup) ;;
+    voice-live)
+      CORE_REPO=vx-voice-engine CORE_LIB=vx-private CORE_DIR="${VX_VOICE_ENGINE_DIR:-}"
+      CORE_COPIES=(nest/voice-live/core react/voice-live/core)
+      CORE_PATHS=("${CORE_COPIES[@]}" nest/voice-live/protocol react/voice-live/protocol react/voice-live/locales) ;;
+    *) return 1 ;;
+  esac
+  # Physical path: a vendoring script reached through a symbolic link does not recognise itself as the entry point and does nothing.
+  CORE_MOUNT="$(cd "${PROJECT_ROOT}/back/.libs/${CORE_LIB}" 2>/dev/null && pwd -P || true)"
+}
+
+# vx_core_linked <module>: the app lists the module (back or front) in shared-modules.json.
+vx_core_linked() {
+  node -e '
+    const list = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    const names = Array.isArray(list) ? list : [...(list.nestcommon ?? []), ...(list.reactcommon ?? [])];
+    process.exit(names.includes(process.argv[2]) ? 0 : 1);
+  ' "${PROJECT_ROOT}/shared-modules.json" "$1" 2>/dev/null
+}
+
+# vx_core_checkout: prints the checkout of CORE_REPO. An explicit CORE_DIR is never replaced by another one; else the first of the
+# siblings of the project (Apps/<project> or Apps/<group>/<project>), then ~/Dev/Apps and ~/projects.
+vx_core_checkout() {
+  local candidate candidates=("${CORE_DIR}")
+  if [[ -z "${CORE_DIR}" ]]; then
+    candidates=("${PROJECT_ROOT}/../${CORE_REPO}" "${PROJECT_ROOT}/../../${CORE_REPO}" "${HOME}/Dev/Apps/${CORE_REPO}" "${HOME}/projects/${CORE_REPO}")
+  fi
+  for candidate in "${candidates[@]}"; do
+    if [[ -f "${candidate}/core/release/package.sh" ]]; then (cd "${candidate}" && pwd); return 0; fi
+  done
+  return 1
+}
+
+# vx_core_at_main <checkout>: fast-forwards it on origin/main; fails (with the reason) unless it ends exactly there.
+vx_core_at_main() {
+  local engine="$1" branch why=""
+  branch="$(git -C "${engine}" branch --show-current 2>/dev/null || true)"
+  if [[ "${branch}" != "main" ]]; then why="on '${branch:-a detached HEAD}', not main"
+  elif ! git -C "${engine}" fetch -q origin 2>/dev/null; then why="fetch failed (no network?)"
+  elif ! git -C "${engine}" merge -q --ff-only origin/main >/dev/null 2>&1; then why="cannot fast-forward on origin/main"
+  elif [[ "$(git -C "${engine}" rev-parse HEAD)" != "$(git -C "${engine}" rev-parse origin/main)" ]]; then why="has commits that are not pushed"
+  fi
+  [[ -z "${why}" ]] || { warn "${CORE_REPO}: ${engine} ${why} — keeping the vendored core"; return 1; }
+}
+
+# vx_core_current <stamp>: every vendored copy carries that stamp.
+vx_core_current() {
+  local copy
+  for copy in "${CORE_COPIES[@]}"; do
+    [[ "$(cat "${CORE_MOUNT}/${copy}/VERSION" 2>/dev/null || true)" == "$1" ]] || return 1
+  done
+}
+
+# vx_core_kits_current <checkout>: the access-setup kits delivered with the LLM core are those of its main (true for the other cores).
+vx_core_kits_current() {
+  [[ "${CORE_REPO}" == vx-llm-core && -f "${CORE_MOUNT}/scripts/sync-access-setup-kits.mjs" ]] || return 0
+  local pair want
+  for pair in "kits/nest nest/llm-client/setup" "kits/react react/llm-client/components/setup"; do
+    want="$(git -C "$1" log -1 --format=%h -- "${pair%% *}" kits/CONTRACT.md)"
+    grep -q "\"kitCommit\": \"${want}\"" "${CORE_MOUNT}/${pair#* }/UPSTREAM.json" 2>/dev/null || return 1
+  done
+}
+
+# vx_core_build <checkout> <dist dir>: the WASM archives, under the memory guard when there is one. 3 = the guard refused to start.
+vx_core_build() {
+  local guard="${VX_GUARD:-$1/../AICompanion/tools/guarded_run.sh}" run=()
+  if [[ -x "${guard}" ]]; then run=("${guard}" --max-rss-mb "${VX_GUARD_RSS_MB:-4000}" --)
+  elif [[ -n "${VX_GUARD:-}" ]]; then err "${CORE_REPO}: VX_GUARD=${VX_GUARD} is not executable"; return 1
+  fi
+  env VX_CORE_DIST="$2" ${run[@]+"${run[@]}"} "$1/core/release/package.sh" --wasm-only >/dev/null
+}
+
+# vx_core_vendor_<module> <checkout> <stamp> <dist dir>: from the archives to the two copies of the library.
+vx_core_vendor_conversation() {
+  local script="${CORE_MOUNT}/nest/conversation/scripts/vendor-core.mjs" archive="$3/vx-conversation-core-${2%%+*}-wasm.tgz"
+  node "${script}" --from "${archive}" \
+    && node "${script}" --from "${archive}" --dest "${CORE_MOUNT}/react/conversation/core" \
+         --only facade/esm,web,types,kits/react,kits/messages,schema
+}
+vx_core_vendor_llm_client() {
+  local archive="$3/vx-llm-core-${2%%+*}-wasm"
+  node "${CORE_MOUNT}/nest/llm-client/scripts/vendor-core.mjs" "$2" --from "${archive}.tgz" --from-back "${archive}-back.tgz"
+}
+vx_core_vendor_voice_live() {
+  local scripts="${CORE_MOUNT}/nest/voice-live/scripts" react="${CORE_MOUNT}/react/voice-live"
+  node "${scripts}/vendor-core.mjs" "$2" --from "$3/vx-voice-core-${2%%+*}-wasm.tgz" --react "${react}" \
+    && node "${scripts}/sync-protocol.mjs" --react "${react}"
+}
+
+# vx_core_save / vx_core_restore <dir>: the vendored files as they were, put back when a step fails.
+vx_core_save() {
+  local path
+  for path in "${CORE_PATHS[@]}"; do
+    [[ -e "${CORE_MOUNT}/${path}" ]] || continue
+    mkdir -p "$1/$(dirname "${path}")" && cp -R "${CORE_MOUNT}/${path}" "$1/${path}" || return 1
+  done
+}
+vx_core_restore() {
+  local path
+  for path in "${CORE_PATHS[@]}"; do
+    rm -rf "${CORE_MOUNT:?}/${path}"
+    [[ ! -e "$1/${path}" ]] || cp -R "$1/${path}" "${CORE_MOUNT}/${path}"
+  done
+}
+
+# vx_core_refresh <module> <checkout> <stamp> <work dir>: builds and vendors what is stale. 3 = the guard refused; nothing is written then.
+vx_core_refresh() {
+  local module="$1" engine="$2" stamp="$3" work="$4" rc=0
+  if ! vx_core_current "${stamp}"; then
+    info "${CORE_REPO}: vendored '$(cat "${CORE_MOUNT}/${CORE_COPIES[0]}/VERSION" 2>/dev/null || echo none)' -> '${stamp}' (building the WASM archive)"
+    vx_core_build "${engine}" "${work}/dist" || rc=$?
+    (( rc == 0 )) || return "${rc}"
+    "vx_core_vendor_${module//-/_}" "${engine}" "${stamp}" "${work}/dist" || return 1
+    vx_core_current "${stamp}" || { err "${CORE_REPO}: the archive does not carry ${stamp} (did the checkout move during the build?)"; return 1; }
+  fi
+  if [[ "${CORE_REPO}" == vx-llm-core && -f "${CORE_MOUNT}/scripts/sync-access-setup-kits.mjs" ]]; then
+    VX_LLM_CORE_DIR="${engine}" node "${CORE_MOUNT}/scripts/sync-access-setup-kits.mjs" || return 1
+  fi
+}
+
+# vx_core_publish <module> <stamp>: commits the vendored files in the library, pushes it, aligns the front mount, bumps the refs.
+vx_core_publish() {
+  local path present=()
+  for path in "${CORE_PATHS[@]}"; do [[ ! -e "${CORE_MOUNT}/${path}" ]] || present+=("${path}"); done
+  git -C "${CORE_MOUNT}" add -A -- "${present[@]}"
+  if ! git -C "${CORE_MOUNT}" diff --cached --quiet -- "${present[@]}"; then
+    git -C "${CORE_MOUNT}" commit -q -m "chore($1): vendor ${CORE_REPO} $2" -- "${present[@]}" \
+      || { err "${CORE_REPO}: commit refused in ${CORE_LIB} (see above)"; return 1; }
+  fi
+  sync_repo "${CORE_LIB}" && bump_repo "${CORE_LIB}"
+}
+
+# vx_sync_core <module>: the whole step for one core. Never stops the caller; an error sets any_error.
+vx_sync_core() {
+  local module="$1" engine stamp work rc=0
+  vx_core_describe "${module}" && vx_core_linked "${module}" || return 0
+  [[ -n "${CORE_MOUNT}" && -f "${CORE_MOUNT}/nest/${module}/scripts/vendor-core.mjs" ]] || return 0
+  if ! engine="$(vx_core_checkout)"; then
+    info "${CORE_REPO}: no checkout found — keeping the vendored core"; return 0
+  fi
+  vx_core_at_main "${engine}" || return 0
+  stamp="$("${engine}/core/release/package.sh" --stamp)" || { err "${CORE_REPO}: cannot read the stamp"; any_error=1; return 0; }
+  if [[ "${stamp}" == *-dirty ]]; then
+    warn "${CORE_REPO}: ${engine} has uncommitted core changes — keeping the vendored core"; return 0
+  fi
+  if vx_core_current "${stamp}" && vx_core_kits_current "${engine}"; then ok "${CORE_REPO}: up to date (${stamp})"; return 0; fi
+  work="$(mktemp -d)"
+  vx_core_save "${work}/saved" || { err "${CORE_REPO}: cannot save the vendored core"; rm -rf "${work}"; any_error=1; return 0; }
+  vx_core_refresh "${module}" "${engine}" "${stamp}" "${work}" || rc=$?
+  if (( rc != 0 )); then vx_core_restore "${work}/saved"; fi
+  rm -rf "${work}"
+  case "${rc}" in
+    0) if vx_core_publish "${module}" "${stamp}"; then ok "${CORE_REPO}: vendored ${stamp}"; else any_error=1; fi ;;
+    3) warn "${CORE_REPO}: the memory guard refused the build (another heavy process?) — keeping the vendored core, re-run later" ;;
+    *) err "${CORE_REPO}: vendoring ${stamp} failed (see above) — the vendored core is unchanged"; any_error=1 ;;
+  esac
+}

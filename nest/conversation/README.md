@@ -655,6 +655,8 @@ Trace `conversation.purge` (comptes : `conversations`, `tickets`, `deliveries`, 
 
 ## Cœur vendu (`core/`) et règles du gabarit
 
+`scripts/update_common.sh` (étape 1b) tient les deux copies à la dernière `main` de vx-conversation-core (README du gabarit, « Shared cores »). À la main :
+
 ```bash
 # Re-vendre une archive (une seule commande, générique : tout dossier de l'archive est repris) :
 node scripts/vendor-core.mjs --from /chemin/dist/vx-conversation-core-<version>-wasm.tgz    # --all | --only <préfixes> | --skip <préfixes>

@@ -176,14 +176,14 @@ const need = (t) => !spawnSync(t, ['--version']).error;
 
 /**
  * A project whose `scripts` link reaches a fake vx-public (a bare origin holding template/scripts = the real
- * update_common.sh, lib/git-paths.sh and project-docs.mjs), mounted at back/.libs and front/.libs.
+ * update_common.sh, lib/{git-paths,shared-cores}.sh and project-docs.mjs), mounted at back/.libs and front/.libs.
  */
 function project(sb, { claude }) {
   const { base, env } = sb;
   // fake library origin
   const lib = path.join(base, 'lib-work');
   mkdirSync(path.join(lib, 'template/scripts/lib'), { recursive: true });
-  for (const f of ['update_common.sh', 'project-docs.mjs', 'lib/git-paths.sh']) copyFileSync(path.join(SCRIPTS_DIR, f), path.join(lib, 'template/scripts', f));
+  for (const f of ['update_common.sh', 'project-docs.mjs', 'lib/git-paths.sh', 'lib/shared-cores.sh']) copyFileSync(path.join(SCRIPTS_DIR, f), path.join(lib, 'template/scripts', f));
   writeFileSync(path.join(lib, 'template/CLAUDE.md'), '# Template rules\n');
   git(lib, env, 'init', '-q');
   git(lib, env, 'add', '-A');

@@ -460,7 +460,7 @@ A module's own sources never go under `core/` with a `SHA256SUMS` (those are cop
 | `scripts/add-module.mjs <id>... [--remove]` | Add / remove shared modules in an existing project |
 | `scripts/add-desktop.mjs [--name <text>] [--identifier <id>] [--dry-run]` | Add the desktop shell (Tauri) to an existing project (see « Desktop application ») |
 | `scripts/add-pwa.mjs [--name <text>] [--source <image>] [--dry-run]` | Add the installable-app option (PWA) to an existing project (see « Front public files and PWA ») |
-| `scripts/update_common.sh [--push-only\|--pull-only]` | For each mounted library: switch to `main` (mounts default to a detached HEAD), commit local changes of the back mount, fetch, rebase on `origin/main`, push; then the same on the front mount (it rebases on what back just pushed); both end on the same SHA; the parent repo gets a `chore: bump <lib>` commit. Then symlinks, root `CLAUDE.md` imports / `AGENTS.md`, `package.json` regeneration (also with `--pull-only`), `npm install`, secret scanning (« Secret scanning ») and an auto-commit when something changed (a commit refused by a hook, the refs bump included, is an error: the other steps still run, exit 1). `git push` the parent afterwards. Refuses a legacy app (run the migration first) |
+| `scripts/update_common.sh [--push-only\|--pull-only]` | For each mounted library: switch to `main` (mounts default to a detached HEAD), commit local changes of the back mount, fetch, rebase on `origin/main`, push; then the same on the front mount (it rebases on what back just pushed); both end on the same SHA; the parent repo gets a `chore: bump <lib>` commit. Then the shared cores (« Shared cores » below). Then symlinks, root `CLAUDE.md` imports / `AGENTS.md`, `package.json` regeneration (also with `--pull-only`), `npm install`, secret scanning (« Secret scanning ») and an auto-commit when something changed (a commit refused by a hook, the refs bump included, is an error: the other steps still run, exit 1). `git push` the parent afterwards. Refuses a legacy app (run the migration first) |
 | `scripts/secret-scan.mjs setup\|config\|workflow\|hooks\|status [<root>]` | Secret scanning of the project (run by `update_common.sh`; `status` is read-only): see « Secret scanning » |
 | `scripts/gitleaks-config.mjs [--check] [<root>]` | Writes the generated `.gitleaks.toml` (`--check`: exit 1 when stale; exit 3: a hand-written file is kept) |
 | `scripts/migrate-to-webapptemplate.sh` | One-shot, idempotent migration of a legacy app (`nestcommon`/`reactcommon`/`apptemplate` submodules). Does not commit |
@@ -468,6 +468,25 @@ A module's own sources never go under `core/` with a `SHA256SUMS` (those are cop
 | `scripts/validation-report.mjs [--preprod] [--logs <dir\|archive>] [--since 24h] [--env dev\|preprod] [--only <module>] [--json] [--follow-up] [--show-values] [--check-registry]` | Validation by observation: compares the dev/preprod validation traces (`back/logs/validation-*.jsonl`) with the `<module>/validation/checks.json` registry, per source (`OBSERVED_OK` / `VIOLATION` / `NOT_YET_OBSERVED`; a critical/high check needs back traces) and scans every log file for leaked secrets (never printing them). Samples show field names only (`--show-values`, dev only, adds the scrubbed values). Exit 1 on a critical/high violation, a high-severity leak or a daily cap reached. Detail: `nest/common/README.md`, « Validation par observation » |
 | `scripts/fetch-preprod-validation-logs.mjs [--since 7d] [--max-files 8] [--max-mb 20] [--dry-run]` | Read-only copy of the preprod validation traces over SSH (same `back/.env.preprod` settings as `deploy-full.sh`, fixed allow-list of remote commands, minimal ssh environment) into `.validation-cache/preprod/` (git-ignored, replaced atomically); run by `validation-report.mjs --preprod`. Preprod needs `VALIDATION_TRACE=on`; logs live in the `back_logs` volume (`/app/logs`), never under `/app/shared` (served by the front). A production deploy forces `VALIDATION_TRACE=off` (`scripts/lib/validation-guard.sh`) |
 | `scripts/deploy-full.sh` | Deploys with the **latest `main`** of the libraries, not the refs pinned by the app commit: `git submodule update --init --remote`, skipped when `run.sh` just ran `update_common.sh` (same result). With `DEPLOY_FROM_MAIN=true`: the refs `main` records (« Deploy options, versions and rollback ») |
+
+### Shared cores
+
+No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`), `update_common.sh` brings each shared core the app uses to the
+`main` of its own repository (`scripts/lib/shared-cores.sh`). "Uses" = its module is listed in `shared-modules.json`.
+
+| Module | Core repository | Library | Explicit checkout |
+|---|---|---|---|
+| `conversation` | vx-conversation-core | vx-public | `VX_CONVERSATION_CORE_DIR` |
+| `llm-client` (+ its access-setup kits) | vx-llm-core | vx-private | `VX_LLM_CORE_DIR` |
+| `voice-live` | vx-voice-engine | vx-private | `VX_VOICE_ENGINE_DIR` |
+
+- The checkout (else a sibling of the project, `~/Dev/Apps`, `~/projects`) is fast-forwarded on `origin/main`. Its stamp differs from the vendored one:
+  the WASM archive is built, vendored, committed (`chore(<module>): vendor <core> <stamp>`) and the library is pushed, so every other app gets it
+  with its next sync. Same stamp: nothing is built.
+- No checkout, no network, a branch, an unpushed commit or uncommitted core changes: a warning, the vendored core is kept. A failed build or
+  vendoring restores the files and is an error (exit 1).
+- The build runs under the memory guard `VX_GUARD` (default: `tools/guarded_run.sh` of an AICompanion checkout next to the core; ceiling
+  `VX_GUARD_RSS_MB`, 4000). A refusal of the guard is a warning: re-run later.
 
 ## Project layout and agent docs
 

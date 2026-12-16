@@ -26,7 +26,7 @@ import { HOOK_MARKER, gitleaksStatus } from './secret-scan.mjs';
 
 const REPO = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '../..');
 const LIB_FILES = [
-  'template/scripts/update_common.sh', 'template/scripts/project-docs.mjs', 'template/scripts/lib/git-paths.sh',
+  'template/scripts/update_common.sh', 'template/scripts/project-docs.mjs', 'template/scripts/lib/git-paths.sh', 'template/scripts/lib/shared-cores.sh',
   'template/scripts/secret-scan.mjs', 'template/scripts/gitleaks-config.mjs', 'template/scripts/lib/secret-formats.mjs',
   'template/scripts/git-hooks/vx-secret-scan.sh', 'template/.github/workflows/secret-scan.yml', 'nest/common/validation/secret-formats.json',
 ];

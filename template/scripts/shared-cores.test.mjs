@@ -1,0 +1,294 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
+// Step 1b of update_common.sh (lib/shared-cores.sh), end to end with REAL git in throwaway repositories: a fake project mounting fake
+// vx-public / vx-private twice, fake core checkouts whose package.sh writes small archives (and logs every build), the real
+// vendor-core.mjs of `conversation`, stubs for the vendoring scripts of vx-private. No cargo, no network.
+//
+// Run: node --test scripts/shared-cores.test.mjs   (needs bash, git, node, tar)
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { git, put, sandbox } from './lib/secret-scan-testkit.mjs';
+
+const REPO = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.url))), '../..');
+const PUBLIC_FILES = [
+  'template/scripts/update_common.sh', 'template/scripts/lib/git-paths.sh', 'template/scripts/lib/shared-cores.sh',
+  'nest/conversation/scripts/vendor-core.mjs',
+];
+const NO_TOOLS = ['bash', 'git', 'tar'].some((t) => spawnSync(t, ['--version']).error) ? 'bash, git or tar not installed' : false;
+
+/** Fake core/release/package.sh: `--stamp` like the real ones; a build logs itself, then writes the archives named in ARCHIVES. */
+const PACKAGE_SH = (name, archives) => `#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+STAMP="0.1.0+$(git log -1 --format=%h -- core)$([ -n "$(git status --porcelain -- core)" ] && echo -dirty || true)"
+if [ "$1" = --stamp ]; then echo "$STAMP"; exit 0; fi
+echo "${name}" >> "$BUILD_LOG"
+if [ -f fail-build ]; then echo "build broken" >&2; exit 1; fi
+mkdir -p "$VX_CORE_DIST"
+for a in ${archives}; do node "$FAKE_ARCHIVE" "$VX_CORE_DIST/$a" "$STAMP" "$(cat core/src.txt)"; done
+( cd "$VX_CORE_DIST" && shasum -a 256 *.tgz > SHA256SUMS )
+`;
+
+/** Writes an archive vendor-core.mjs of `conversation` accepts (MANIFEST.json format 2): one file for the back, one for the browser. */
+const FAKE_ARCHIVE = `
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+const [, , out, stamp, content] = process.argv;
+const dir = mkdtempSync(path.join(tmpdir(), 'fake-core-'));
+const files = { VERSION: stamp + '\\n', 'facade/cjs/index.js': content, 'web/index.js': content };
+for (const [rel, text] of Object.entries(files)) { mkdirSync(path.dirname(path.join(dir, 'package', rel)), { recursive: true }); writeFileSync(path.join(dir, 'package', rel), text); }
+const list = Object.entries(files).map(([p, text]) => ({ sha256: createHash('sha256').update(text).digest('hex'), path: p }));
+writeFileSync(path.join(dir, 'package/MANIFEST.json'), JSON.stringify({ format: 2, files: list }));
+execFileSync('tar', ['czf', out, '-C', dir, 'package']);
+`;
+
+/** Stub of a vx-private vendoring script: logs its arguments, copies the stamp in both copies. */
+const VENDOR_STUB = (copies) => `
+import { appendFileSync, mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+const lib = path.resolve(import.meta.dirname, '../../..');
+const args = process.argv.slice(2);
+appendFileSync(process.env.VENDOR_LOG, args.map((a) => path.basename(a)).join(' ') + '\\n');
+for (const i of args.keys()) if (args[i].startsWith('--from') && !existsSync(args[i + 1])) throw new Error('missing ' + args[i + 1]);
+for (const c of ${JSON.stringify(copies)}) { mkdirSync(path.join(lib, c), { recursive: true }); writeFileSync(path.join(lib, c, 'VERSION'), args[0] + '\\n'); }
+`;
+/** Stub of sync-access-setup-kits.mjs: stamps both kits with the kit commit of the core; refuses on \`kits/refuse\`. */
+const KITS_STUB = `
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+const lib = path.resolve(import.meta.dirname, '..');
+const core = process.env.VX_LLM_CORE_DIR;
+for (const [from, to] of [['kits/nest', 'nest/llm-client/setup'], ['kits/react', 'react/llm-client/components/setup']]) {
+  const dest = path.join(lib, to);
+  rmSync(dest, { recursive: true, force: true });
+  if (existsSync(path.join(core, 'kits/refuse'))) throw new Error('schema range refused');
+  mkdirSync(dest, { recursive: true });
+  const kitCommit = execFileSync('git', ['-C', core, 'log', '-1', '--format=%h', '--', from, 'kits/CONTRACT.md'], { encoding: 'utf8' }).trim();
+  writeFileSync(path.join(dest, 'UPSTREAM.json'), JSON.stringify({ kitCommit }, null, 2));
+}
+`;
+
+/** Work clone + bare origin of a repository made of `files`. */
+function repository(sb, name, files) {
+  const work = path.join(sb.base, 'apps', name);
+  for (const [rel, content] of Object.entries(files)) put(work, rel, content);
+  if (files['core/release/package.sh']) chmodSync(path.join(work, 'core/release/package.sh'), 0o755);
+  git(work, sb.env, 'init', '-q');
+  git(work, sb.env, 'add', '-A');
+  git(work, sb.env, 'commit', '-q', '-m', 'init');
+  const origin = path.join(sb.base, `${name}.git`);
+  git(sb.base, sb.env, 'clone', '-q', '--bare', work, origin);
+  git(work, sb.env, 'remote', 'add', 'origin', origin);
+  git(work, sb.env, 'fetch', '-q', 'origin');
+  git(work, sb.env, 'branch', '-q', '-u', 'origin/main');
+  return { work, origin };
+}
+
+const core = (sb, name, archives, extra = {}) =>
+  repository(sb, name, { 'core/release/package.sh': PACKAGE_SH(name, archives), 'core/src.txt': 'one', ...extra });
+
+/** The project `app` listing `modules`, next to the three cores. */
+function setup(modules) {
+  const sb = sandbox('shared-cores-');
+  const fake = path.join(sb.base, 'fake-archive.mjs');
+  writeFileSync(fake, FAKE_ARCHIVE);
+  Object.assign(sb.env, { BUILD_LOG: path.join(sb.base, 'builds'), VENDOR_LOG: path.join(sb.base, 'vendor'), FAKE_ARCHIVE: fake });
+  const cores = {
+    conversation: core(sb, 'vx-conversation-core', 'vx-conversation-core-0.1.0-wasm.tgz'),
+    llm: core(sb, 'vx-llm-core', 'vx-llm-core-0.1.0-wasm.tgz vx-llm-core-0.1.0-wasm-back.tgz', { 'kits/nest/a': '1', 'kits/react/a': '1', 'kits/CONTRACT.md': '1' }),
+    voice: core(sb, 'vx-voice-engine', 'vx-voice-core-0.1.0-wasm.tgz'),
+  };
+  const publicWork = path.join(sb.base, 'apps/vx-public');
+  for (const rel of PUBLIC_FILES) { mkdirSync(path.dirname(path.join(publicWork, rel)), { recursive: true }); copyFileSync(path.join(REPO, rel), path.join(publicWork, rel)); }
+  const libs = {
+    'vx-public': repository(sb, 'vx-public', { 'react/conversation/index.ts': '' }),
+    'vx-private': repository(sb, 'vx-private', {
+      'nest/llm-client/scripts/vendor-core.mjs': VENDOR_STUB(['nest/llm-client/core/vendor', 'react/llm-client/core/vendor']),
+      'nest/voice-live/scripts/vendor-core.mjs': VENDOR_STUB(['nest/voice-live/core', 'react/voice-live/core']),
+      'nest/voice-live/scripts/sync-protocol.mjs': `import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.VENDOR_LOG, 'protocol\\n');\n`,
+      'scripts/sync-access-setup-kits.mjs': KITS_STUB,
+    }),
+  };
+  const root = path.join(sb.base, 'apps/app');
+  put(root, 'shared-modules.json', JSON.stringify({ nestcommon: ['common', ...modules], reactcommon: ['common'] }));
+  let gitmodules = '';
+  git(root, sb.env, 'init', '-q');
+  for (const lib of Object.keys(libs)) for (const stack of ['back', 'front']) {
+    mkdirSync(path.join(root, stack, '.libs'), { recursive: true });
+    git(root, sb.env, 'clone', '-q', libs[lib].origin, `${stack}/.libs/${lib}`);
+    gitmodules += `[submodule "${stack}/.libs/${lib}"]\n\tpath = ${stack}/.libs/${lib}\n\turl = x\n`;
+  }
+  put(root, '.gitmodules', gitmodules);
+  spawnSync('ln', ['-s', 'vx-public/template', path.join(root, 'front/.libs/apptemplate')]);
+  spawnSync('ln', ['-s', 'vx-public/template', path.join(root, 'back/.libs/apptemplate')]);
+  spawnSync('ln', ['-s', 'front/.libs/apptemplate/scripts', path.join(root, 'scripts')]);
+  git(root, sb.env, 'add', '-A');
+  git(root, sb.env, 'commit', '-q', '-m', 'init');
+
+  const lines = (file) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+  return {
+    sb, root, cores, libs,
+    run: (args = [], env = {}) => spawnSync('bash', [path.join(root, 'scripts/update_common.sh'), ...args], { cwd: root, env: { ...sb.env, ...env }, encoding: 'utf8' }),
+    stamp: (c) => spawnSync(path.join(c.work, 'core/release/package.sh'), ['--stamp'], { env: sb.env, encoding: 'utf8' }).stdout.trim(),
+    read: (rel) => (existsSync(path.join(root, rel)) ? readFileSync(path.join(root, rel), 'utf8').trim() : null),
+    builds: () => lines(sb.env.BUILD_LOG),
+    vendored: () => lines(sb.env.VENDOR_LOG),
+    subject: (lib) => git(libs[lib].origin, sb.env, 'log', '-1', '--format=%s', 'main'),
+    clean: (lib) => git(path.join(root, 'back/.libs', lib), sb.env, 'status', '--porcelain') === '',
+    release(c, file, text) {
+      put(c.work, file, text);
+      git(c.work, sb.env, 'add', '-A');
+      git(c.work, sb.env, 'commit', '-q', '-m', `change ${file}`);
+      git(c.work, sb.env, 'push', '-q', 'origin', 'main');
+    },
+  };
+}
+
+/** A test with its own sandbox. */
+const scenario = (name, modules, body) => test(name, { skip: NO_TOOLS }, () => {
+  const app = setup(modules);
+  try { body(app); } finally { app.sb.cleanup(); }
+});
+const passes = (r) => assert.equal(r.status, 0, r.stdout + r.stderr);
+
+const NEST = 'nest/conversation/core';
+const REACT = 'react/conversation/core';
+
+scenario('conversation: both copies vendored, library pushed, both mounts aligned, refs bumped; nothing to do the second time', ['conversation'], (app) => {
+  passes(app.run());
+  const stamp = app.stamp(app.cores.conversation);
+  for (const stack of ['back', 'front']) for (const copy of [NEST, REACT]) assert.equal(app.read(`${stack}/.libs/vx-public/${copy}/VERSION`), stamp);
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'one');
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/web/index.js`), null, 'the back copy skips the browser files');
+  assert.equal(app.read(`front/.libs/vx-public/${REACT}/web/index.js`), 'one');
+  assert.equal(app.read(`front/.libs/vx-public/${REACT}/facade/cjs/index.js`), null);
+  assert.equal(app.subject('vx-public'), `chore(conversation): vendor vx-conversation-core ${stamp}`);
+  assert.equal(git(app.root, app.sb.env, 'log', '-1', '--format=%s'), 'chore: bump vx-public');
+  assert.equal(git(app.root, app.sb.env, 'status', '--porcelain'), '');
+
+  const head = git(app.root, app.sb.env, 'rev-parse', 'HEAD');
+  const again = app.run();
+  passes(again);
+  assert.match(again.stdout, /vx-conversation-core: up to date/);
+  assert.deepEqual(app.builds(), ['vx-conversation-core']);
+  assert.equal(git(app.root, app.sb.env, 'rev-parse', 'HEAD'), head);
+});
+
+scenario('a commit pushed on the core by someone else is fetched, then vendored', ['conversation'], (app) => {
+  passes(app.run());
+  app.release(app.cores.conversation, 'core/src.txt', 'two');
+  git(app.cores.conversation.work, app.sb.env, 'reset', '-q', '--hard', 'HEAD~1');
+  passes(app.run());
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'two');
+});
+
+scenario('a core whose module the app does not list is not built', ['user'], (app) => {
+  passes(app.run());
+  assert.deepEqual(app.builds(), []);
+});
+
+scenario('--pull-only and --push-only never build a core', ['conversation', 'llm-client', 'voice-live'], (app) => {
+  passes(app.run(['--pull-only']));
+  passes(app.run(['--push-only']));
+  assert.deepEqual(app.builds(), []);
+});
+
+const UNUSABLE = {
+  'on a branch': [/not main/, (app, dir) => git(dir, app.sb.env, 'checkout', '-q', '-b', 'feat/x')],
+  'with uncommitted core changes': [/uncommitted core changes/, (app, dir) => put(dir, 'core/src.txt', 'draft')],
+  'with an unpushed commit': [/not pushed/, (app, dir) => git(dir, app.sb.env, 'commit', '-q', '--allow-empty', '-m', 'local')],
+  'that cannot be fetched': [/fetch failed/, (app, dir) => git(dir, app.sb.env, 'remote', 'set-url', 'origin', '/nonexistent')],
+};
+for (const [what, [message, spoil]] of Object.entries(UNUSABLE)) {
+  scenario(`a checkout ${what} is left alone: warning, vendored core kept, not an error`, ['conversation'], (app) => {
+    spoil(app, app.cores.conversation.work);
+    const r = app.run();
+    passes(r);
+    assert.match(r.stdout, message);
+    assert.deepEqual(app.builds(), []);
+    assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), null);
+  });
+}
+
+scenario('an explicit checkout that does not exist is never replaced by a sibling', ['conversation'], (app) => {
+  const r = app.run([], { VX_CONVERSATION_CORE_DIR: '/nonexistent' });
+  passes(r);
+  assert.match(r.stdout, /no checkout found/);
+  assert.deepEqual(app.builds(), []);
+});
+
+scenario('a failed build is an error, the vendored core and the library are unchanged', ['conversation'], (app) => {
+  passes(app.run());
+  const before = app.stamp(app.cores.conversation);
+  app.release(app.cores.conversation, 'core/src.txt', 'two');
+  put(app.cores.conversation.work, 'fail-build', '');
+  const r = app.run();
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /the vendored core is unchanged/);
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), before);
+  assert.ok(app.clean('vx-public'));
+});
+
+scenario('the memory guard wraps the build; its refusal (3) is a warning, not an error', ['conversation'], (app) => {
+  const guard = path.join(app.sb.base, 'guard.sh');
+  put(app.sb.base, 'guard.sh', '#!/usr/bin/env bash\necho "guard $*" >> "$BUILD_LOG"\n[ -z "${REFUSE:-}" ] || exit 3\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n');
+  chmodSync(guard, 0o755);
+  const refused = app.run([], { VX_GUARD: guard, REFUSE: '1' });
+  passes(refused);
+  assert.match(refused.stdout, /memory guard refused/);
+  assert.ok(app.clean('vx-public'));
+  passes(app.run([], { VX_GUARD: guard }));
+  assert.match(app.builds()[1], /^guard --max-rss-mb 4000 -- .*package\.sh --wasm-only$/);
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), app.stamp(app.cores.conversation));
+});
+
+scenario('llm-client: both profiles vendored with the setup kits; a kit change alone re-syncs the kits without a build', ['llm-client'], (app) => {
+  passes(app.run());
+  const stamp = app.stamp(app.cores.llm);
+  assert.deepEqual(app.vendored(), [`${stamp} --from vx-llm-core-0.1.0-wasm.tgz --from-back vx-llm-core-0.1.0-wasm-back.tgz`]);
+  assert.equal(app.read('front/.libs/vx-private/react/llm-client/core/vendor/VERSION'), stamp);
+
+  app.release(app.cores.llm, 'kits/react/a', '2');
+  passes(app.run());
+  const kit = git(app.cores.llm.work, app.sb.env, 'log', '-1', '--format=%h');
+  assert.equal(JSON.parse(app.read('front/.libs/vx-private/react/llm-client/components/setup/UPSTREAM.json')).kitCommit, kit);
+  assert.deepEqual(app.builds(), ['vx-llm-core']);
+  passes(app.run());
+  assert.equal(git(app.libs['vx-private'].origin, app.sb.env, 'rev-list', '--count', 'main'), '3');
+});
+
+scenario('llm-client: a setup kit that refuses the new core rolls everything back', ['llm-client'], (app) => {
+  passes(app.run());
+  const before = app.stamp(app.cores.llm);
+  put(app.cores.llm.work, 'kits/refuse', '');
+  app.release(app.cores.llm, 'core/src.txt', 'two');
+  assert.equal(app.run().status, 1);
+  assert.equal(app.read('back/.libs/vx-private/nest/llm-client/core/vendor/VERSION'), before);
+  assert.ok(existsSync(path.join(app.root, 'back/.libs/vx-private/nest/llm-client/setup/UPSTREAM.json')));
+  assert.ok(app.clean('vx-private'));
+});
+
+scenario('voice-live: vendored in one mount, protocol synced, next to another core of the same app', ['conversation', 'voice-live'], (app) => {
+  passes(app.run());
+  const stamp = app.stamp(app.cores.voice);
+  assert.deepEqual(app.vendored(), [`${stamp} --from vx-voice-core-0.1.0-wasm.tgz --react voice-live`, 'protocol']);
+  assert.equal(app.read('front/.libs/vx-private/react/voice-live/core/VERSION'), stamp);
+  assert.deepEqual(app.builds(), ['vx-conversation-core', 'vx-voice-engine']);
+  assert.equal(git(app.root, app.sb.env, 'status', '--porcelain'), '');
+});
