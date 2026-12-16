@@ -479,12 +479,16 @@ No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`),
 | `conversation` | vx-conversation-core | vx-public | `VX_CONVERSATION_CORE_DIR` |
 | `llm-client` (+ its access-setup kits) | vx-llm-core | vx-private | `VX_LLM_CORE_DIR` |
 | `voice-live` | vx-voice-engine | vx-private | `VX_VOICE_ENGINE_DIR` |
+| `lora` | vx-lora | vx-private | `VX_LORA_DIR` |
 
 - The checkout (else a sibling of the project, `~/Dev/Apps`, `~/projects`) is fast-forwarded on `origin/main`. Its stamp differs from the vendored one:
-  the WASM archive is built, vendored, committed (`chore(<module>): vendor <core> <stamp>`) and the library is pushed, so every other app gets it
+  its archive is built, vendored, committed (`chore(<module>): vendor <core> <stamp>`) and the library is pushed, so every other app gets it
   with its next sync. Same stamp: nothing is built.
+  A repository without a remote is taken from its local `main`.
 - No checkout, no network, a branch, an unpushed commit or uncommitted core changes: a warning, the vendored core is kept. A failed build or
   vendoring restores the files and is an error (exit 1).
+- **Copies an app keeps itself** (outside the libraries): an executable `scripts-local/shared-core-copies.sh` refreshes and commits them from the same
+  build (contract: header of `scripts/lib/shared-cores.sh`; example: AgentHub's runner).
 - The build runs under the memory guard `VX_GUARD` (default: `tools/guarded_run.sh` of an AICompanion checkout next to the core; ceiling
   `VX_GUARD_RSS_MB`, 4000). A refusal of the guard is a warning: re-run later.
 

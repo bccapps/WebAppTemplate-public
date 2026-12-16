@@ -113,6 +113,7 @@ function setup(modules) {
     conversation: core(sb, 'vx-conversation-core', 'vx-conversation-core-0.1.0-wasm.tgz'),
     llm: core(sb, 'vx-llm-core', 'vx-llm-core-0.1.0-wasm.tgz vx-llm-core-0.1.0-wasm-back.tgz', { 'kits/nest/a': '1', 'kits/react/a': '1', 'kits/CONTRACT.md': '1' }),
     voice: core(sb, 'vx-voice-engine', 'vx-voice-core-0.1.0-wasm.tgz'),
+    lora: core(sb, 'vx-lora', 'vx-lora-0.1.0-js.tgz'),
   };
   const publicWork = path.join(sb.base, 'apps/vx-public');
   for (const rel of PUBLIC_FILES) { mkdirSync(path.dirname(path.join(publicWork, rel)), { recursive: true }); copyFileSync(path.join(REPO, rel), path.join(publicWork, rel)); }
@@ -122,6 +123,7 @@ function setup(modules) {
       'nest/llm-client/scripts/vendor-core.mjs': VENDOR_STUB(['nest/llm-client/core/vendor', 'react/llm-client/core/vendor']),
       'nest/voice-live/scripts/vendor-core.mjs': VENDOR_STUB(['nest/voice-live/core', 'react/voice-live/core']),
       'nest/voice-live/scripts/sync-protocol.mjs': `import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.VENDOR_LOG, 'protocol\\n');\n`,
+      'nest/lora/scripts/vendor-core.mjs': VENDOR_STUB(['nest/lora/core', 'react/lora/core']),
       'scripts/sync-access-setup-kits.mjs': KITS_STUB,
     }),
   };
@@ -291,4 +293,68 @@ scenario('voice-live: vendored in one mount, protocol synced, next to another co
   assert.equal(app.read('front/.libs/vx-private/react/voice-live/core/VERSION'), stamp);
   assert.deepEqual(app.builds(), ['vx-conversation-core', 'vx-voice-engine']);
   assert.equal(git(app.root, app.sb.env, 'status', '--porcelain'), '');
+});
+
+/** The app's own copy: `own/VERSION`, committed by a script that logs its calls; `own/refuse` holds the exit code of `vendor`. */
+const COPIES_SH = `#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+echo "$1 $2 $3 $(basename "$4") $(ls "\${5:-/nonexistent}" 2>/dev/null | tr '\\n' ' ')" >> "$VENDOR_LOG"
+[ "$2" = llm-client ] || exit 0
+if [ "$1" = check ]; then [ "$(cat own/VERSION)" = "$3" ]; exit; fi
+if [ -f own/refuse ]; then exit "$(cat own/refuse)"; fi
+echo "$3" > own/VERSION
+git commit -q -m "chore: own copy $3" -- own/VERSION
+`;
+function withOwnCopy(app) {
+  put(app.root, 'scripts-local/shared-core-copies.sh', COPIES_SH);
+  chmodSync(path.join(app.root, 'scripts-local/shared-core-copies.sh'), 0o755);
+  put(app.root, 'own/VERSION', 'old');
+  git(app.root, app.sb.env, 'add', '-A');
+  git(app.root, app.sb.env, 'commit', '-q', '-m', 'own copy');
+}
+
+scenario("an app's own copy follows from the same build, also when the library is already current", ['conversation', 'llm-client'], (app) => {
+  withOwnCopy(app);
+  passes(app.run());
+  const stamp = app.stamp(app.cores.llm);
+  assert.equal(app.read('own/VERSION'), stamp);
+  assert.ok(app.vendored().includes(`vendor llm-client ${stamp} vx-llm-core SHA256SUMS vx-llm-core-0.1.0-wasm-back.tgz vx-llm-core-0.1.0-wasm.tgz `));
+  assert.deepEqual(app.builds(), ['vx-conversation-core', 'vx-llm-core']);
+  assert.equal(git(app.root, app.sb.env, 'status', '--porcelain'), '');
+
+  put(app.root, 'own/VERSION', 'old');
+  git(app.root, app.sb.env, 'commit', '-q', '-am', 'stale again');
+  const published = git(app.libs['vx-private'].origin, app.sb.env, 'rev-parse', 'main');
+  passes(app.run());
+  assert.equal(app.read('own/VERSION'), stamp);
+  assert.equal(app.builds().length, 3);
+  assert.equal(git(app.libs['vx-private'].origin, app.sb.env, 'rev-parse', 'main'), published, 'the library is not republished');
+  assert.match(app.run().stdout, /vx-llm-core: up to date/);
+});
+
+for (const [code, status, message] of [['3', 0, /postponed/], ['1', 1, /own copies could not be updated/]]) {
+  scenario(`an app's own copy that answers ${code}: the library is published all the same, exit ${status}`, ['llm-client'], (app) => {
+    withOwnCopy(app);
+    put(app.root, 'own/refuse', code);
+    const r = app.run();
+    assert.equal(r.status, status, r.stdout + r.stderr);
+    assert.match(r.stdout + r.stderr, message);
+    assert.equal(app.read('front/.libs/vx-private/react/llm-client/core/vendor/VERSION'), app.stamp(app.cores.llm));
+  });
+}
+
+scenario('lora: a core repository without a remote is taken from its local main, never from a branch', ['lora'], (app) => {
+  const { work } = app.cores.lora;
+  git(work, app.sb.env, 'remote', 'remove', 'origin');
+  passes(app.run());
+  const stamp = app.stamp(app.cores.lora);
+  assert.deepEqual(app.vendored(), [`${stamp} --from vx-lora-0.1.0-js.tgz`]);
+  assert.equal(app.read('front/.libs/vx-private/react/lora/core/VERSION'), stamp);
+
+  git(work, app.sb.env, 'checkout', '-q', '-b', 'feat/x');
+  put(work, 'core/src.txt', 'two');
+  git(work, app.sb.env, 'commit', '-q', '-am', 'branch work');
+  passes(app.run());
+  assert.equal(app.read('front/.libs/vx-private/react/lora/core/VERSION'), stamp);
 });

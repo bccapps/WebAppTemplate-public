@@ -21,7 +21,7 @@ set -euo pipefail
 #      then the same for the FRONT mount (it rebases on what back just pushed)
 #   3. both mounts end fast-forwarded on origin/main (same SHA, else error)
 #   4. bump the refs in the parent repo (commit "chore: bump R")
-# Then the shared cores the app uses (conversation, llm-client, voice-live) are re-vendored from their own `main` (step 1b).
+# Then the shared cores the app uses (conversation, llm-client, voice-live, lora) are re-vendored from their own `main` (step 1b).
 # Then: .libs/apptemplate symlinks, root `scripts` symlink, CLAUDE.md/AGENTS.md,
 # package.json regeneration (+ npm install), secret scanning (.gitleaks.toml, CI workflow, git hooks).
 #
@@ -201,7 +201,7 @@ for repo in "${REPOS[@]}"; do
 done
 
 # ============================================================
-# 1b. Shared cores (vx-conversation-core, vx-llm-core, vx-voice-engine): for each one whose module the app lists in shared-modules.json,
+# 1b. Shared cores (vx-conversation-core, vx-llm-core, vx-voice-engine, vx-lora): for each one whose module the app lists in shared-modules.json,
 # re-vendors the library's copy from the core's latest `main` and publishes the library (rules and variables: lib/shared-cores.sh).
 # Only in a normal sync: --push-only and --pull-only publish nothing new. Skipped for a library whose own sync failed above.
 # ============================================================
