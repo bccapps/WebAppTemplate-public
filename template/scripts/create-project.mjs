@@ -33,7 +33,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
-  DB_ENGINES, DB_ENGINE_LABELS, applyEnvValues, buildEnvFromAnswers, buildNewProjectConfigEntries, buildSharedModules,
+  DB_ENGINES, DB_ENGINE_LABELS, applyEnvValues, buildEnvFromAnswers, buildNewProjectConfigEntries, buildSharedModules, commentEnvVars,
   envExampleBody, frontPackageLocal, loadCatalog, normalizeAnswers, patchDefaultConfig, renderEnvExample, resolveDesktop, resolveProject, resolvePwa, supportsDatabase,
   validateAnswers, withQuestionDefaults,
 } from './lib/project-engine.mjs';
@@ -357,6 +357,13 @@ function mountLibs(root, opts, answers, sources) {
   run('bash', [path.join(SCRIPT_DIR, 'lib', 'libs.sh'), 'setup', answers.privateAccess ? '1' : '0'], { cwd: root });
 }
 
+const POSTGRES_ENV = ['DB_HOST', 'DB_PORT', 'DB_USER', 'DB_PASSWORD', 'DB_NAME'];
+
+/** Content of `<stack>/.env.dev`: the example with the generated values; a SQLite project gets no active Postgres variable. */
+export function envDevText(text, answers, values) {
+  return applyEnvValues(answers.database.engine === 'sqlite' ? commentEnvVars(text, POSTGRES_ENV) : text, values);
+}
+
 function stackEnvDev(root, stack, answers, resolved, catalog, values) {
   const dir = path.join(root, stack);
   const exampleSrc = path.join(dir, '.libs', 'apptemplate', stack, '.env.example');
@@ -369,7 +376,7 @@ function stackEnvDev(root, stack, answers, resolved, catalog, values) {
     log.ok(`${stack}/.env.dev already present — kept as-is.`);
     return;
   }
-  writeFileSync(dev, applyEnvValues(text, values));
+  writeFileSync(dev, envDevText(text, answers, values));
   log.ok(`${stack}/.env.dev written.`);
 }
 

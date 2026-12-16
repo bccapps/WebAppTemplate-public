@@ -715,6 +715,11 @@ export function renderEnvExample(input) {
   return `${ENV_EXAMPLE_HEADER}\n${envExampleBody(input)}`;
 }
 
+/** Comments out the active `VAR=` line of each name (the example's Postgres defaults in a SQLite project). */
+export function commentEnvVars(text, names) {
+  return text.replace(new RegExp(`^(?:${names.join('|')})=.*$`, 'gm'), (line) => `# ${line}`);
+}
+
 /** Uncomment/overwrite the first `VAR=` line (commented or not), or append it. */
 export function applyEnvValues(text, values) {
   let out = text;

@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { answersFromCli, backEnvValues, backPackageLocal, parseCli, renderPlan, sqliteDbPath } from './create-project.mjs';
+import { answersFromCli, backEnvValues, backPackageLocal, envDevText, parseCli, renderPlan, sqliteDbPath } from './create-project.mjs';
 import { makeLibs, manifest } from './lib/fixtures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -182,6 +182,14 @@ test('local trust --dry-run: accepted without the user module, refused with it',
   assert.match(bad.stderr, /localTrust only applies to applications without the user module/);
   libs.cleanup();
   rmSync(parent, { recursive: true, force: true });
+});
+
+test('sqlite: the Postgres defaults of .env.example are commented out in .env.dev, kept for the other engines', () => {
+  const example = readFileSync(path.join(HERE, '..', 'back', '.env.example'), 'utf8');
+  const active = (engine, values = {}) => envDevText(example, { database: { engine } }, values).match(/^DB_(HOST|PORT|USER|PASSWORD|NAME)=.*$/gm) ?? [];
+  assert.deepEqual(active('sqlite'), []);
+  assert.deepEqual(active('sqlite', { DB_HOST: 'kept' }), ['DB_HOST=kept']);
+  assert.equal(active('selfhosted').length, 5);
 });
 
 test('sqlite --dry-run: anonymous project accepted, a postgres-only private module refused', () => {
