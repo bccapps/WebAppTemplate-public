@@ -1,3 +1,12 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
 /* Colors of the notification screens (`--conversation-notify-<component>-<role>`), as tokens a theme may override. Defaults read the shared contract
    (react/common/theme/tokens.css): no literal here. The base classes (`cq-action`, `cq-list`, `cq-muted`…) and their tokens are the module's own (`../../styles`). */
 :where(:root) {

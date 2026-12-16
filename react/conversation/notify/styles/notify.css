@@ -1,3 +1,12 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
 /* The notification screens of the conversation module (preferences, Web Push, in-app box). Colors: tokens of `tokens.css` only (no literal). */
 .cq-notify { display: grid; gap: 0.75rem; }
 .cq-notify--quest { padding: 0.6rem; border: 2px solid var(--conversation-notify-quest-border); background: var(--conversation-notify-quest-bg); color: var(--conversation-notify-quest-fg); }
