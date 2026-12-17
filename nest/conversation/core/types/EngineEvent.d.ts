@@ -78,6 +78,19 @@ export type EngineEvent = {
      * it stays a message. Absent = the prompt cannot be replied to.
      */
     messageId?: string;
+    /**
+     * The question is still being SPOKEN (since 1.11.0): the confirmation opens unarmed, answers nothing (what is heard
+     * while the question plays, its own echo among it, is not an answer) and holds no deadline, until the host sends
+     * `confirmArm` when the speech ended. `expiresAt` and `remindAt` then count from that instant (the wait they give
+     * counted from `t`, kept whole). A host that never arms it gets it armed `ARM_WAIT_MS` (30 s) after `t`. Absent or
+     * `false` = armed at `t`, the behaviour before 1.11.0. A host sends it only to a core whose `schemaVersion` is at
+     * least 1.11.0: an older core refuses the unknown field.
+     */
+    armAfterSpeech?: boolean;
+} | {
+    "type": "confirmArm";
+    t: number;
+    confirmId: string;
 } | {
     "type": "confirmCancel";
     t: number;

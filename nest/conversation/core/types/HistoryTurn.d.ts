@@ -31,4 +31,11 @@ export type HistoryTurn = {
      * way to the brain.
      */
     trust: Trust;
+    /**
+     * `true` when this turn is the reply of a participant that was cut short: its `text` is what was HEARD of it
+     * (`heard` of the request, contract 1.12.0), not what was generated. The host passes it on to the brain so that
+     * the brain's own interruption marker follows the text (the marker and its language are the brain's, not the
+     * core's). Absent otherwise, never `false`.
+     */
+    interrupted?: boolean;
 };

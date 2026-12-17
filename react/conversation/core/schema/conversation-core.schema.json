@@ -1939,6 +1939,10 @@
           "additionalProperties": false,
           "description": "Wait for a written yes / no / cancel from a participant (the host asked the question itself): answered by a\n`confirm` resolution, reminded once at `remindAt` (`confirmRemind`), closed at `expiresAt` (`confirmExpired`)\n(§3.10, lot A4).",
           "properties": {
+            "armAfterSpeech": {
+              "description": "The question is still being SPOKEN (since 1.11.0): the confirmation opens unarmed, answers nothing (what is heard\nwhile the question plays, its own echo among it, is not an answer) and holds no deadline, until the host sends\n`confirmArm` when the speech ended. `expiresAt` and `remindAt` then count from that instant (the wait they give\ncounted from `t`, kept whole). A host that never arms it gets it armed `ARM_WAIT_MS` (30 s) after `t`. Absent or\n`false` = armed at `t`, the behaviour before 1.11.0. A host sends it only to a core whose `schemaVersion` is at\nleast 1.11.0: an older core refuses the unknown field.",
+              "type": "boolean"
+            },
             "confirmId": {
               "type": "string"
             },
@@ -1979,6 +1983,30 @@
             "confirmId",
             "participantId",
             "expiresAt"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The spoken question of a confirmation opened with `armAfterSpeech` ended (since 1.11.0): it starts taking answers and\nits wait starts now. An id the engine does not hold, or one that is already armed or closed, is no error (the host may\nrace an answer or a cancel): it is traced and nothing changes.",
+          "properties": {
+            "confirmId": {
+              "type": "string"
+            },
+            "t": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "confirmArm",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "t",
+            "confirmId"
           ],
           "type": "object"
         },
@@ -2591,6 +2619,20 @@
         }
       ]
     },
+    "HeardOfMessage": {
+      "additionalProperties": false,
+      "description": "What the user HEARD of one spoken reply that was cut short (contract 1.12.0): a fact the host measured (the voice\nside accounts for what was really played), never something the core infers. It replaces the text of that message in\nthe history, so the brain is not shown sentences the speech never reached. See `docs/history.md` §2ter.",
+      "properties": {
+        "text": {
+          "description": "The text that was heard: the sentences whose playback started, joined by the host. Empty (or blank once\ncleaned) = nothing was heard: the reply makes no turn at all. Cleaned and masked like every text of the core.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
     "HistoryBudget": {
       "additionalProperties": false,
       "description": "The size of a history; the oldest turns are cut first. At least one bound.",
@@ -2665,6 +2707,10 @@
         "author": {
           "description": "Participant id of the author.",
           "type": "string"
+        },
+        "interrupted": {
+          "description": "`true` when this turn is the reply of a participant that was cut short: its `text` is what was HEARD of it\n(`heard` of the request, contract 1.12.0), not what was generated. The host passes it on to the brain so that\nthe brain's own interruption marker follows the text (the marker and its language are the brain's, not the\ncore's). Absent otherwise, never `false`.",
+          "type": "boolean"
         },
         "messageId": {
           "type": "string"
@@ -6885,6 +6931,13 @@
               "description": "Participant id the history is for.",
               "type": "string"
             },
+            "heard": {
+              "additionalProperties": {
+                "$ref": "#/$defs/HeardOfMessage"
+              },
+              "description": "What the user HEARD of the replies that were cut short, by message id (a fact the host measured). A listed\nmessage of a non-human author shows only that text, as an `interrupted` turn; blank = nothing heard, the\nturn is left out. Absent = every message whole, as before 1.12.0. Since contract 1.12.0.",
+              "type": "object"
+            },
             "labelHumans": {
               "description": "Prefix the lines of humans too (a conversation of several people); absent = false.",
               "type": "boolean"
@@ -7340,10 +7393,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.10.0",
+  "$id": "urn:vx-conversation-core:contract:1.12.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.10.0"
+  "x-schemaVersion": "1.12.0"
 }

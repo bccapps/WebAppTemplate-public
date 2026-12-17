@@ -17,6 +17,7 @@ import type { DeliveryChannel } from "./DeliveryChannel";
 import type { DeliveryPrefs } from "./DeliveryPrefs";
 import type { DeliveryQuota } from "./DeliveryQuota";
 import type { FailureClass } from "./FailureClass";
+import type { HeardOfMessage } from "./HeardOfMessage";
 import type { HistoryBudget } from "./HistoryBudget";
 import type { HistoryExclusions } from "./HistoryExclusions";
 import type { IntentCentroid } from "./IntentCentroid";
@@ -282,6 +283,14 @@ export type UtilRequest = {
      * `labelHumans` is true (that one prefixes every human). Since contract 1.6.0.
      */
     labelNamedHumans?: boolean;
+    /**
+     * What the user HEARD of the replies that were cut short, by message id (a fact the host measured). A listed
+     * message of a non-human author shows only that text, as an `interrupted` turn; blank = nothing heard, the
+     * turn is left out. Absent = every message whole, as before 1.12.0. Since contract 1.12.0.
+     */
+    heard?: {
+        [key in string]?: HeardOfMessage;
+    };
     /**
      * Templates of the translation keys the messages' parts use (a card's summary).
      */
