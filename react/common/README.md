@@ -109,6 +109,14 @@ HTTP. L'entrée est retirée du registre (`Map` privée `inFlightRequests`) à l
   s'exécute **à l'intérieur** de la promesse partagée avant qu'elle ne se résolve — une entrée
   dédupliquée ne reste jamais bloquée sur la tentative 401 initiale, tous les appelants reçoivent le
   résultat de la tentative rejouée.
+- **Changement de session (2026-12-18)** : la clé de déduplication est préfixée par une **époque de session** que
+  `HttpService` incrémente à chaque événement `appSession` de la clé `'user'` (`SESSION_USER_EVENT_KEY`, égale à
+  `SESSION_AUTH_KEY` de `auth/sessionAuth` — importée ici impossible : cycle via `adminTokenAuth` ; un test garde les
+  deux égales) : connexion, déconnexion, changement d'utilisateur ou de clé admin. Un appel émis après ce
+  changement ne rejoint donc jamais une requête encore en vol de la session précédente (il aurait reçu la réponse
+  de l'ancien utilisateur) ; l'ancienne requête va à son terme pour ses appelants d'origine et retire elle-même son
+  entrée. Aucun changement d'API ni de signature ; un événement `'user'` pendant un appel partagé coûte au pire une
+  requête en double.
 - Utilisation actuelle : `blockchainIndicator/services/BlockchainIndicatorService.ts`
   (`getSerieByDay`, `getSerieByDayBatch`) — deux composants demandant la même série au même instant ne
   tirent qu'une requête. Voir `core/http/HttpService.spec.ts` pour les cas testés (dedupe par défaut

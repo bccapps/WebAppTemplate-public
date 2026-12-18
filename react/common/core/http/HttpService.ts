@@ -10,6 +10,7 @@
 import axios from 'axios';
 import type { AxiosError, AxiosRequestConfig, AxiosResponse } from 'axios';
 import { HttpResult } from './HttpResult';
+import { appSession } from '../session/AppSession';
 import { cryptService } from '../../services/CryptService';
 import { TRANSPORT_SESSION_HEADER } from '../../constants/crypt.constants';
 // Interface session of a local-trust app: its axios interceptor covers every axios request; streams below add it themselves.
@@ -70,6 +71,13 @@ type StreamRequestInit = {
   signal?: AbortSignal;
 };
 
+/**
+ * appSession key whose events announce a session user change (login, logout, switch, token swap).
+ * Equals `SESSION_AUTH_KEY` of `auth/sessionAuth`, which cannot be imported here (it reaches this file
+ * through `adminTokenAuth`: a cycle); `HttpService.spec.ts` asserts that the two stay equal.
+ */
+export const SESSION_USER_EVENT_KEY = 'user';
+
 class HttpService {
   private readonly tokenRefreshListeners = new Set<() => void>();
   private apiTokens: { prefix: string; token: string }[] = [];
@@ -95,6 +103,16 @@ class HttpService {
    *  Keyed by method+url+serialized body; cleared on settlement (success or failure). See
    *  `HttpRequestOptions.dedupe` for the contract. */
   private readonly inFlightRequests = new Map<string, Promise<AxiosResponse<any>>>();
+  /** Bumped on every session user event and part of the dedup key: a call made after a login/logout/switch
+   *  never joins a request still in flight from the previous session (it would receive that user's answer).
+   *  Entries of an older epoch stay unreachable and delete themselves when they settle. */
+  private sessionEpoch = 0;
+
+  constructor() {
+    appSession.addEventListener(SESSION_USER_EVENT_KEY, () => {
+      this.sessionEpoch += 1;
+    });
+  }
 
   /**
    * Register a global handler called whenever a 401 response is received on an
@@ -566,7 +584,7 @@ class HttpService {
     return response.body;
   }
 
-  /** Builds the in-flight dedup key: method + URL + serialized body. Falls back to
+  /** Builds the in-flight dedup key: session epoch + method + URL + serialized body. Falls back to
    *  `String(data)` if the body isn't JSON-serializable (should not happen for the
    *  plain-object bodies this service is called with). */
   private buildDedupeKey(config: AxiosRequestConfig): string {
@@ -579,7 +597,7 @@ class HttpService {
         bodyPart = String(config.data);
       }
     }
-    return `${method} ${config.url ?? ''}::${bodyPart}`;
+    return `${this.sessionEpoch}|${method} ${config.url ?? ''}::${bodyPart}`;
   }
 
   /**

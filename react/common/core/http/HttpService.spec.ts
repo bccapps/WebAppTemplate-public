@@ -26,7 +26,9 @@ vi.mock('../../services/CryptService', () => ({
 vi.mock('axios', () => ({ default: vi.fn() }));
 
 import axios from 'axios';
-import { httpService, toUploadProgress } from './HttpService';
+import { httpService, toUploadProgress, SESSION_USER_EVENT_KEY } from './HttpService';
+import { appSession } from '../session/AppSession';
+import { SESSION_AUTH_KEY } from '../../auth/sessionAuth';
 
 const mockedAxios = axios as unknown as ReturnType<typeof vi.fn>;
 
@@ -167,6 +169,75 @@ describe('HttpService — opt-in in-flight request dedup (PERFORMANCE_PLAN.md §
     expect(refresher).toHaveBeenCalledTimes(1);
     expect(r1).toEqual({ v: 'retried' });
     expect(r2).toEqual({ v: 'retried' });
+  });
+});
+
+describe('HttpService — in-flight dedup across a session user change', () => {
+  beforeEach(() => {
+    mockedAxios.mockReset();
+  });
+
+  /** A request whose answer the test releases by hand. */
+  function deferredAnswer() {
+    let release: (value: unknown) => void = () => {};
+    const promise = new Promise((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  it('listens on the same appSession key as sessionAuth', () => {
+    expect(SESSION_USER_EVENT_KEY).toBe(SESSION_AUTH_KEY);
+  });
+
+  it('does not let a call made after a session user event join a request in flight from the previous user', async () => {
+    const previousUser = deferredAnswer();
+    mockedAxios
+      .mockImplementationOnce(() => previousUser.promise)
+      .mockImplementation(() => Promise.resolve(fakeSuccess({ owner: 'new-user' })));
+
+    const old = toPromise<{ owner: string }>(httpService.get('/me/portfolio', { dedupe: true }));
+    appSession.dispatchEvent(SESSION_USER_EVENT_KEY, { key: SESSION_USER_EVENT_KEY, value: { id: 2 } });
+    const fresh = toPromise<{ owner: string }>(httpService.get('/me/portfolio', { dedupe: true }));
+
+    expect(mockedAxios).toHaveBeenCalledTimes(2);
+    await expect(fresh).resolves.toEqual({ owner: 'new-user' });
+
+    previousUser.release(fakeSuccess({ owner: 'old-user' }));
+    await expect(old).resolves.toEqual({ owner: 'old-user' });
+  });
+
+  it('still dedupes concurrent calls made within the same session', async () => {
+    const answer = deferredAnswer();
+    mockedAxios.mockImplementation(() => answer.promise);
+
+    appSession.dispatchEvent(SESSION_USER_EVENT_KEY, { key: SESSION_USER_EVENT_KEY, value: { id: 3 } });
+    const p1 = toPromise(httpService.get('/me/portfolio', { dedupe: true }));
+    const p2 = toPromise(httpService.get('/me/portfolio', { dedupe: true }));
+    answer.release(fakeSuccess({ ok: true }));
+    await Promise.all([p1, p2]);
+
+    expect(mockedAxios).toHaveBeenCalledTimes(1);
+  });
+
+  it('a request of the previous session settling later does not evict the new session entry', async () => {
+    const previousUser = deferredAnswer();
+    const newUser = deferredAnswer();
+    mockedAxios
+      .mockImplementationOnce(() => previousUser.promise)
+      .mockImplementationOnce(() => newUser.promise)
+      .mockImplementation(() => Promise.resolve(fakeSuccess({ extra: true })));
+
+    const old = toPromise(httpService.get('/me/portfolio', { dedupe: true }));
+    appSession.dispatchEvent(SESSION_USER_EVENT_KEY, { key: SESSION_USER_EVENT_KEY, value: null });
+    const first = toPromise(httpService.get('/me/portfolio', { dedupe: true }));
+    previousUser.release(fakeSuccess({ owner: 'old' }));
+    await old;
+    const second = toPromise(httpService.get('/me/portfolio', { dedupe: true }));
+
+    expect(mockedAxios).toHaveBeenCalledTimes(2);
+    newUser.release(fakeSuccess({ owner: 'new' }));
+    await Promise.all([first, second]);
   });
 });
 
