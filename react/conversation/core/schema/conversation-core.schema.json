@@ -2713,6 +2713,10 @@
             "$ref": "#/$defs/RecallItem"
           },
           "type": "array"
+        },
+        "owner": {
+          "description": "The owner whose turn is being answered (contract 1.16.0): a participant id, a human other than\n`forParticipant`. The HOST sets it only when the turn the participant answers is the owner's own (typed, or\nspoken and identified as the owner): the core cannot know who is speaking and trusts this field, so it is the\nonly gate of `ownerFact` memories. Required by an `ownerFact` item (refused otherwise), shown as the owner's\nstatement under the owner's label, and dropped whole when `exclusions.authors` holds the owner. Absent = no\n`ownerFact` accepted, every byte as before 1.16.0.",
+          "type": "string"
         }
       },
       "required": [
@@ -4819,7 +4823,7 @@
     },
     "RecallItem": {
       "additionalProperties": false,
-      "description": "One recalled memory (contract 1.15.0). Never without sources: a memory with no provenance cannot be attributed.",
+      "description": "One recalled memory (contract 1.15.0). Never without sources, but for an `ownerFact` (contract 1.16.0), whose only\nauthor is `HistoryRecall.owner`: a memory with no provenance cannot otherwise be attributed.",
       "properties": {
         "at": {
           "description": "The date of the memory, host ms (shown as a UTC day).",
@@ -4835,14 +4839,14 @@
           "$ref": "#/$defs/RecallKind"
         },
         "sources": {
-          "description": "The messages it comes from, at least one.",
+          "description": "The messages it comes from, at least one; EMPTY for an `ownerFact` (it has none: refused otherwise).",
           "items": {
             "$ref": "#/$defs/RecallSource"
           },
           "type": "array"
         },
         "text": {
-          "description": "`summary` and `fact` only: the text the host produced. Absent for an `exchange`.",
+          "description": "`summary`, `fact` and `ownerFact`: the text the host produced (the owner's own words for an `ownerFact`).\nAbsent for an `exchange`.",
           "type": "string"
         }
       },
@@ -4870,6 +4874,11 @@
         {
           "const": "fact",
           "description": "A fact the host derived from its sources (`RecallItem.text`).",
+          "type": "string"
+        },
+        {
+          "const": "ownerFact",
+          "description": "A fact the owner wrote or pinned by hand (contract 1.16.0): the owner's own statement, with NO message source\n(`sources` is empty), shown only when the request says the turn answered is the owner's (`HistoryRecall.owner`).",
           "type": "string"
         }
       ]
@@ -7805,10 +7814,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.15.0",
+  "$id": "urn:vx-conversation-core:contract:1.16.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.15.0"
+  "x-schemaVersion": "1.16.0"
 }

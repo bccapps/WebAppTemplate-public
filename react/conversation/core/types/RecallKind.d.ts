@@ -9,4 +9,4 @@
 /**
  * The kind of a recalled memory (contract 1.15.0).
  */
-export type RecallKind = "exchange" | "summary" | "fact";
+export type RecallKind = "exchange" | "summary" | "fact" | "ownerFact";

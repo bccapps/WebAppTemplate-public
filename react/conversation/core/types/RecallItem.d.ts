@@ -9,7 +9,8 @@
 import type { RecallKind } from "./RecallKind";
 import type { RecallSource } from "./RecallSource";
 /**
- * One recalled memory (contract 1.15.0). Never without sources: a memory with no provenance cannot be attributed.
+ * One recalled memory (contract 1.15.0). Never without sources, but for an `ownerFact` (contract 1.16.0), whose only
+ * author is `HistoryRecall.owner`: a memory with no provenance cannot otherwise be attributed.
  */
 export type RecallItem = {
     /**
@@ -22,11 +23,12 @@ export type RecallItem = {
      */
     at: number;
     /**
-     * The messages it comes from, at least one.
+     * The messages it comes from, at least one; EMPTY for an `ownerFact` (it has none: refused otherwise).
      */
     sources: Array<RecallSource>;
     /**
-     * `summary` and `fact` only: the text the host produced. Absent for an `exchange`.
+     * `summary`, `fact` and `ownerFact`: the text the host produced (the owner's own words for an `ownerFact`).
+     * Absent for an `exchange`.
      */
     text?: string;
 };
