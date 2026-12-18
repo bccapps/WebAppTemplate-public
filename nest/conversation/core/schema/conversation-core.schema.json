@@ -3664,6 +3664,26 @@
         }
       ]
     },
+    "MentionForm": {
+      "description": "How a suggested mention designates its participant (`util suggestMentions`, contract 1.13.0).",
+      "oneOf": [
+        {
+          "const": "name",
+          "description": "One of its names or aliases, written compact (`@WilliamRiker`, `@Intendant`).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "One of its short names that no other participant holds (`@William`).",
+          "type": "string"
+        },
+        {
+          "const": "keyed",
+          "description": "A keyed form of one of its roles whose prefix the policy lists (`@post:concierge`).",
+          "type": "string"
+        }
+      ]
+    },
     "MentionPrefix": {
       "additionalProperties": false,
       "description": "A keyed mention the app uses: its prefix (`^[a-z][a-z0-9_-]{0,15}$`, compared without case) and the grammar of\nthe key after the colon.",
@@ -3678,6 +3698,39 @@
       "required": [
         "prefix",
         "key"
+      ],
+      "type": "object"
+    },
+    "MentionSpan": {
+      "additionalProperties": false,
+      "description": "Where a mention that designates someone stands in a text (`util mentionSpans`, contract 1.13.0): from its `@` to\nthe end of its name or key, in **UTF-16 code units** (the indexes of a JavaScript string; `end` exclusive).",
+      "properties": {
+        "ambiguous": {
+          "description": "`true` when it designates nobody because several participants share the short name (`participantIds` are\nthen the candidates); absent otherwise, never `false`.",
+          "type": "boolean"
+        },
+        "end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "participantIds": {
+          "description": "The participants it designates; for an ambiguous one, its candidates.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "participantIds"
       ],
       "type": "object"
     },
@@ -4209,6 +4262,13 @@
         },
         "roles": {
           "description": "App-defined roles (`owner`, `role:dev`…): strings of the app, no rule of an app in the core.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "shortNames": {
+          "description": "Short names (a first name, a family name) it answers to **only when no other participant of the conversation\nanswers to the same name** (in its names, aliases or short names, compared like mentions: without case, accents,\nspaces, dots, dashes, apostrophes or underscores). A short name two participants share designates neither: a\nmention of it lists them as `candidates`. Mentions, vocatives and `util suggestMentions` read the same rule.\nAbsent = none (contract 1.13.0).",
           "items": {
             "type": "string"
           },
@@ -5644,6 +5704,13 @@
       "additionalProperties": false,
       "description": "A mention and the participants it names (empty: it names nobody of the conversation; the host may resolve it\nagainst its own directory).",
       "properties": {
+        "candidates": {
+          "description": "Present only when the mention names nobody because the name is a short name several participants hold\n(`Participant.shortNames`): the ids of those it could be (never the sender), in participant order, so that an\ninterface can ask which one (contract 1.13.0).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "mention": {
           "$ref": "#/$defs/Mention"
         },
@@ -5924,6 +5991,37 @@
           "type": "object"
         }
       ]
+    },
+    "SuggestedMention": {
+      "additionalProperties": false,
+      "description": "A mention offered for what was typed after an `@` (`util suggestMentions`, contract 1.13.0). `insert`, written\nin a line, resolves to `participantId` (and to any other participant that answers to the same name).",
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/MentionForm"
+        },
+        "insert": {
+          "description": "What replaces the typed `@query`, the `@` included (`@WilliamRiker`, `@William`, `@post:concierge`).",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key of a keyed form (`concierge`); absent for the other forms.",
+          "type": "string"
+        },
+        "label": {
+          "description": "The name as the participant holds it (`William Riker`), or the role of a keyed form (`post:concierge`).",
+          "type": "string"
+        },
+        "participantId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "participantId",
+        "insert",
+        "label",
+        "form"
+      ],
+      "type": "object"
     },
     "SurfaceProfile": {
       "additionalProperties": false,
@@ -6732,6 +6830,75 @@
         },
         {
           "additionalProperties": false,
+          "description": "The mentions to offer for what was typed after an `@` (contract 1.13.0, docs/addressing.md §3.4): per\nparticipant but the sender, its names and aliases written compact, its unique short names, its keyed roles;\nmatched without case or accents, a word of the name starting with the query first, then the query inside the\nname, then inside a key; at most 20. An empty query offers every participant, bounded alike.",
+          "properties": {
+            "fn": {
+              "const": "suggestMentions",
+              "type": "string"
+            },
+            "participants": {
+              "items": {
+                "$ref": "#/$defs/Participant"
+              },
+              "type": "array"
+            },
+            "policy": {
+              "$ref": "#/$defs/AddressingPolicy"
+            },
+            "query": {
+              "description": "What follows the `@` (user content), at most 128 bytes.",
+              "type": "string"
+            },
+            "sender": {
+              "description": "Participant id of who types.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fn",
+            "query",
+            "sender",
+            "participants",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Where the mentions of a text that designate someone stand, for an interface that draws them apart (contract\n1.13.0, docs/addressing.md §3.5): every occurrence, in the order written, offsets in UTF-16 code units, at most\n256 spans.",
+          "properties": {
+            "fn": {
+              "const": "mentionSpans",
+              "type": "string"
+            },
+            "participants": {
+              "items": {
+                "$ref": "#/$defs/Participant"
+              },
+              "type": "array"
+            },
+            "policy": {
+              "$ref": "#/$defs/AddressingPolicy"
+            },
+            "sender": {
+              "description": "Participant id of its author: a name of the author designates nobody. Absent = nobody is left out.",
+              "type": "string"
+            },
+            "text": {
+              "description": "The text (user content), at most 65 536 bytes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fn",
+            "text",
+            "participants",
+            "policy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The intent chip a typed line IS (AgentHub `intentOfTypedLine`, §3.10, lot A3).",
           "properties": {
             "fn": {
@@ -7189,6 +7356,48 @@
         },
         {
           "additionalProperties": false,
+          "description": "Best first.",
+          "properties": {
+            "fn": {
+              "const": "suggestMentions",
+              "type": "string"
+            },
+            "suggestions": {
+              "items": {
+                "$ref": "#/$defs/SuggestedMention"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "fn",
+            "suggestions"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "In the order of the text.",
+          "properties": {
+            "fn": {
+              "const": "mentionSpans",
+              "type": "string"
+            },
+            "spans": {
+              "items": {
+                "$ref": "#/$defs/MentionSpan"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "fn",
+            "spans"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Absent = the line is no chip.",
           "properties": {
             "fn": {
@@ -7393,10 +7602,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.12.0",
+  "$id": "urn:vx-conversation-core:contract:1.13.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.12.0"
+  "x-schemaVersion": "1.13.0"
 }

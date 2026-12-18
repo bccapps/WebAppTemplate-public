@@ -14,4 +14,10 @@ import type { Mention } from "./Mention";
 export type ResolvedMention = {
     mention: Mention;
     participants: Array<string>;
+    /**
+     * Present only when the mention names nobody because the name is a short name several participants hold
+     * (`Participant.shortNames`): the ids of those it could be (never the sender), in participant order, so that an
+     * interface can ask which one (contract 1.13.0).
+     */
+    candidates?: Array<string>;
 };

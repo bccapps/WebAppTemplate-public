@@ -30,6 +30,7 @@ export { ThreadContext, findName, participantName, useKit, useThread } from './c
 export { useEmit } from './hooks.js';
 export { toneOf } from './tone.js';
 export { decorateRun } from './decorate.js';
+export { mentionDecoratorOf, mentionsPortOf, suggestionOf } from './mentionsCore.js';
 export { createMemoryDrafts } from './drafts.js';
 export { useRenderPlan } from './useRenderPlan.js';
 export { createSceneSkin, resolveSkin, sceneSkin, webSkin } from './skins.js';

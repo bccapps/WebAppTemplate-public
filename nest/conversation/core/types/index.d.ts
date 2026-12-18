@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.12.0";
+export declare const SCHEMA_VERSION = "1.13.0";
 export type * from './ActionButton';
 export type * from './ActionStyle';
 export type * from './AddressContext';
@@ -94,7 +94,9 @@ export type * from './MacVerifyRequest';
 export type * from './MacVerifyResponse';
 export type * from './MarkupKind';
 export type * from './Mention';
+export type * from './MentionForm';
 export type * from './MentionPrefix';
+export type * from './MentionSpan';
 export type * from './Message';
 export type * from './MessagePart';
 export type * from './MessagePriority';
@@ -145,6 +147,7 @@ export type * from './StoreLoadResponse';
 export type * from './StoreSaveRequest';
 export type * from './StoreSaveResponse';
 export type * from './StreamingSupport';
+export type * from './SuggestedMention';
 export type * from './SurfaceProfile';
 export type * from './Text';
 export type * from './TextFormat';

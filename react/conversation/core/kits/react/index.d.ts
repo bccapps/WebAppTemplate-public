@@ -50,6 +50,8 @@ export { useEmit } from './hooks.js';
 export { toneOf } from './tone.js';
 export type { BubbleTone } from './tone.js';
 export { decorateRun } from './decorate.js';
+export { mentionDecoratorOf, mentionsPortOf, suggestionOf } from './mentionsCore.js';
+export type { MentionDecoratorOptions, MentionSpansOf, MentionsPortOptions, SuggestMentions } from './mentionsCore.js';
 export type { DecoratedRun, DecorationElement, TextDecoration, TextDecorator, TextRunContext } from './decorate.js';
 export { createMemoryDrafts } from './drafts.js';
 export { useRenderPlan } from './useRenderPlan.js';

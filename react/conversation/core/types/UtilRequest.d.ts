@@ -188,6 +188,30 @@ export type UtilRequest = {
      */
     lang?: string;
 } | {
+    "fn": "suggestMentions";
+    /**
+     * What follows the `@` (user content), at most 128 bytes.
+     */
+    query: string;
+    /**
+     * Participant id of who types.
+     */
+    sender: string;
+    participants: Array<Participant>;
+    policy: AddressingPolicy;
+} | {
+    "fn": "mentionSpans";
+    /**
+     * The text (user content), at most 65 536 bytes.
+     */
+    text: string;
+    /**
+     * Participant id of its author: a name of the author designates nobody. Absent = nobody is left out.
+     */
+    sender?: string;
+    participants: Array<Participant>;
+    policy: AddressingPolicy;
+} | {
     "fn": "intentOfLine";
     line: string;
     intents: Array<IntentEntry>;

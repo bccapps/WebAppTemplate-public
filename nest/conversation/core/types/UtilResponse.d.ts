@@ -15,11 +15,13 @@ import type { HistoryTurn } from "./HistoryTurn";
 import type { IntentChip } from "./IntentChip";
 import type { IntentHit } from "./IntentHit";
 import type { LinkOutcome } from "./LinkOutcome";
+import type { MentionSpan } from "./MentionSpan";
 import type { Notice } from "./Notice";
 import type { PendingLink } from "./PendingLink";
 import type { Question } from "./Question";
 import type { RenderPlan } from "./RenderPlan";
 import type { RetryDecision } from "./RetryDecision";
+import type { SuggestedMention } from "./SuggestedMention";
 /**
  * The response of the `util` entry (a failure is `{ "fn": "error", "error": … }`, not a variant).
  */
@@ -55,6 +57,12 @@ export type UtilResponse = {
 } | {
     "fn": "address";
     addressing: Addressing;
+} | {
+    "fn": "suggestMentions";
+    suggestions: Array<SuggestedMention>;
+} | {
+    "fn": "mentionSpans";
+    spans: Array<MentionSpan>;
 } | {
     "fn": "intentOfLine";
     intent?: string;
