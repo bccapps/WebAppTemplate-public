@@ -181,6 +181,13 @@
           },
           "type": "array"
         },
+        "ambiguous": {
+          "description": "Present only when a name called in the line is a short name several participants hold (contract 1.14.0), one\nentry per name, in the order spoken. A written mention of such a name is reported by\n`mentions[].candidates` instead. When a participant is named by a stronger cue the line is for it; otherwise\n`to` is empty and the implicit cues (sticky, focus, invited, direct) did not decide: see docs/addressing.md §3.6.",
+          "items": {
+            "$ref": "#/$defs/AmbiguousCall"
+          },
+          "type": "array"
+        },
         "mentions": {
           "description": "In the order written, each once, at most 50.",
           "items": {
@@ -258,6 +265,23 @@
         "stickyIdleMs",
         "invitedMs",
         "mentionPrefixes"
+      ],
+      "type": "object"
+    },
+    "AmbiguousCall": {
+      "additionalProperties": false,
+      "description": "A name called (a vocative: « Crusher, tu valides ? », not spoken about) that is a short name several participants\nhold (`Participant.shortNames`), so it designates none of them (contract 1.14.0). It is the spoken counterpart of\n`ResolvedMention.candidates`: the line is for one of the `candidates`, an interface can ask which.",
+      "properties": {
+        "candidates": {
+          "description": "Participant ids that hold the name (never the sender), in participant order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "candidates"
       ],
       "type": "object"
     },
@@ -7602,10 +7626,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.13.0",
+  "$id": "urn:vx-conversation-core:contract:1.14.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.13.0"
+  "x-schemaVersion": "1.14.0"
 }

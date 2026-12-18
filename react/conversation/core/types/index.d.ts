@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.13.0";
+export declare const SCHEMA_VERSION = "1.14.0";
 export type * from './ActionButton';
 export type * from './ActionStyle';
 export type * from './AddressContext';
@@ -18,6 +18,7 @@ export type * from './Addressee';
 export type * from './Addressing';
 export type * from './AddressingNlu';
 export type * from './AddressingPolicy';
+export type * from './AmbiguousCall';
 export type * from './AnswerChannel';
 export type * from './AnswerGate';
 export type * from './AnswerMatch';
