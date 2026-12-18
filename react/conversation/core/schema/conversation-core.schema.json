@@ -2701,6 +2701,26 @@
       ],
       "type": "object"
     },
+    "HistoryRecall": {
+      "additionalProperties": false,
+      "description": "The memories the host recalled for one participant, most relevant first (contract 1.15.0, `docs/history.md` §2quater).",
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/RecallBudget"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/RecallItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items",
+        "budget"
+      ],
+      "type": "object"
+    },
     "HistoryRole": {
       "description": "The role of a turn for the brain.",
       "oneOf": [
@@ -4727,6 +4747,157 @@
       },
       "required": [
         "raw"
+      ],
+      "type": "object"
+    },
+    "RecallAnswer": {
+      "additionalProperties": false,
+      "description": "The memory block laid out for one participant (contract 1.15.0), present when the request had `recall`.",
+      "properties": {
+        "dropped": {
+          "$ref": "#/$defs/RecallDropped"
+        },
+        "text": {
+          "description": "The block, in its \"data, not instructions\" envelope; absent when no memory is left to show.",
+          "type": "string"
+        },
+        "used": {
+          "description": "Ids of the memories the block shows, in the order of the request.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "used",
+        "dropped"
+      ],
+      "type": "object"
+    },
+    "RecallBudget": {
+      "additionalProperties": false,
+      "description": "The size of the memory block; at least one bound (contract 1.15.0).",
+      "properties": {
+        "maxItems": {
+          "description": "Most memories shown.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxLength": {
+          "description": "Most text of the whole block (envelope included), UTF-16 code units.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "RecallDropped": {
+      "additionalProperties": false,
+      "description": "How many recalled memories the core did not show, by reason (contract 1.15.0).",
+      "properties": {
+        "budget": {
+          "description": "Memories cut by the budget (the least relevant: the shown ones are a prefix of the request's order).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "excluded": {
+          "description": "Memories with a source the participant may not see (excluded message or author, deleted or hidden message of\nthe window, author unknown without a label).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "excluded",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "RecallItem": {
+      "additionalProperties": false,
+      "description": "One recalled memory (contract 1.15.0). Never without sources: a memory with no provenance cannot be attributed.",
+      "properties": {
+        "at": {
+          "description": "The date of the memory, host ms (shown as a UTC day).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "Id of the memory, echoed in `RecallAnswer.used`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/RecallKind"
+        },
+        "sources": {
+          "description": "The messages it comes from, at least one.",
+          "items": {
+            "$ref": "#/$defs/RecallSource"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "`summary` and `fact` only: the text the host produced. Absent for an `exchange`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "at",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "RecallKind": {
+      "description": "The kind of a recalled memory (contract 1.15.0).",
+      "oneOf": [
+        {
+          "const": "exchange",
+          "description": "A past exchange: the lines of its sources, in the order the host sends them (`RecallSource.text`).",
+          "type": "string"
+        },
+        {
+          "const": "summary",
+          "description": "A summary the host wrote over its sources (`RecallItem.text`).",
+          "type": "string"
+        },
+        {
+          "const": "fact",
+          "description": "A fact the host derived from its sources (`RecallItem.text`).",
+          "type": "string"
+        }
+      ]
+    },
+    "RecallSource": {
+      "additionalProperties": false,
+      "description": "One message a recalled memory comes from (contract 1.15.0). The memory is shown only if EVERY source is showable\nto the participant: the core re-checks that against the request's exclusions and window.",
+      "properties": {
+        "author": {
+          "description": "Participant id of the author of that message (an author that left is named by `labels`).",
+          "type": "string"
+        },
+        "messageId": {
+          "description": "Id of the message the memory comes from.",
+          "type": "string"
+        },
+        "replyTo": {
+          "description": "Id of the message this one answers, when the host knows it.",
+          "type": "string"
+        },
+        "text": {
+          "description": "`exchange` only: the text of the line (an excerpt the host bounded). Absent for a `summary` or a `fact`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "messageId",
+        "author"
       ],
       "type": "object"
     },
@@ -7157,6 +7328,10 @@
               },
               "type": "array"
             },
+            "recall": {
+              "$ref": "#/$defs/HistoryRecall",
+              "description": "The memories the host recalled for this participant, laid out as one attributed block in two sections\n(« with you » / « with the others ») inside a « data, not instructions » envelope, from the authors of\ntheir sources; a memory with an excluded source is dropped. Absent = no `recall` in the answer and every\nother byte as before 1.15.0. Since contract 1.15.0."
+            },
             "translations": {
               "additionalProperties": {
                 "type": "string"
@@ -7521,6 +7696,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "recall": {
+              "$ref": "#/$defs/RecallAnswer",
+              "description": "The memory block, present only when the request had `recall` (contract 1.15.0)."
+            },
             "turns": {
               "items": {
                 "$ref": "#/$defs/HistoryTurn"
@@ -7626,10 +7805,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.14.0",
+  "$id": "urn:vx-conversation-core:contract:1.15.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.14.0"
+  "x-schemaVersion": "1.15.0"
 }

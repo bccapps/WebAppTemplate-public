@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.14.0";
+export declare const SCHEMA_VERSION = "1.15.0";
 export type * from './ActionButton';
 export type * from './ActionStyle';
 export type * from './AddressContext';
@@ -68,6 +68,7 @@ export type * from './GateVerdict';
 export type * from './HeardOfMessage';
 export type * from './HistoryBudget';
 export type * from './HistoryExclusions';
+export type * from './HistoryRecall';
 export type * from './HistoryRole';
 export type * from './HistoryTurn';
 export type * from './InboundEvent';
@@ -126,6 +127,12 @@ export type * from './QuestionCategory';
 export type * from './QuestionSummary';
 export type * from './QuietHours';
 export type * from './RawText';
+export type * from './RecallAnswer';
+export type * from './RecallBudget';
+export type * from './RecallDropped';
+export type * from './RecallItem';
+export type * from './RecallKind';
+export type * from './RecallSource';
 export type * from './RejectReason';
 export type * from './RenderAttachment';
 export type * from './RenderBlock';

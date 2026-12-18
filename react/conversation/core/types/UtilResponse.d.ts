@@ -19,6 +19,7 @@ import type { MentionSpan } from "./MentionSpan";
 import type { Notice } from "./Notice";
 import type { PendingLink } from "./PendingLink";
 import type { Question } from "./Question";
+import type { RecallAnswer } from "./RecallAnswer";
 import type { RenderPlan } from "./RenderPlan";
 import type { RetryDecision } from "./RetryDecision";
 import type { SuggestedMention } from "./SuggestedMention";
@@ -85,4 +86,8 @@ export type UtilResponse = {
      * Messages that passed the exclusions but were cut by the budget (the oldest).
      */
     omitted: number;
+    /**
+     * The memory block, present only when the request had `recall` (contract 1.15.0).
+     */
+    recall?: RecallAnswer;
 };

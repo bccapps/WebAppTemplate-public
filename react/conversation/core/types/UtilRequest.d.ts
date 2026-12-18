@@ -20,6 +20,7 @@ import type { FailureClass } from "./FailureClass";
 import type { HeardOfMessage } from "./HeardOfMessage";
 import type { HistoryBudget } from "./HistoryBudget";
 import type { HistoryExclusions } from "./HistoryExclusions";
+import type { HistoryRecall } from "./HistoryRecall";
 import type { IntentCentroid } from "./IntentCentroid";
 import type { IntentEntry } from "./IntentEntry";
 import type { IntentScope } from "./IntentScope";
@@ -315,6 +316,13 @@ export type UtilRequest = {
     heard?: {
         [key in string]?: HeardOfMessage;
     };
+    /**
+     * The memories the host recalled for this participant, laid out as one attributed block in two sections
+     * (« with you » / « with the others ») inside a « data, not instructions » envelope, from the authors of
+     * their sources; a memory with an excluded source is dropped. Absent = no `recall` in the answer and every
+     * other byte as before 1.15.0. Since contract 1.15.0.
+     */
+    recall?: HistoryRecall;
     /**
      * Templates of the translation keys the messages' parts use (a card's summary).
      */
