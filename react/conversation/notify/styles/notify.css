@@ -13,6 +13,7 @@
 .cq-notify-heading { margin: 0; font-size: 1rem; }
 .cq-notify-fields { display: grid; gap: 0.6rem; border: 0; margin: 0; padding: 0; min-width: 0; }
 .cq-notify-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+.cq-notify-row--fields { align-items: flex-end; }
 .cq-notify-label { display: grid; gap: 0.2rem; }
 .cq-notify-input { padding: 0.35rem 0.5rem; border-radius: 0.4rem; border: 1px solid var(--conversation-notify-field-border); background: var(--conversation-notify-field-bg); color: var(--conversation-notify-field-fg); }
 .cq-notify-input[aria-invalid='true'] { border-color: var(--conversation-error-fg); }

@@ -85,8 +85,29 @@ describe('ConversationNotifyPrefsView', () => {
   it('a save error is shown with its label; Quest only changes the frame; a time zone list is offered when given', () => {
     expect(renderPrefs({ error: 'ADMIN_DISABLED' })).toContain('[conversation.notify.error.ADMIN_DISABLED]');
     expect(renderPrefs({ surface: 'quest' })).toContain('cq-notify--quest');
-    expect(renderPrefs({ timeZones: ['Europe/Paris', 'UTC'] })).toContain('<option value="Europe/Paris"');
+    expect(renderPrefs()).not.toContain('<select class="cq-notify-input" name="timezone"');
     expect(renderPrefs()).not.toContain('<datalist');
+  });
+
+  it('the time zone is a full list (a select, not a filtered hint) with the person\'s zone selected and added when the browser\'s list lacks it, next to the quiet hours', () => {
+    const html = renderPrefs({ timeZones: ['Europe/Paris', 'Asia/Tokyo'], prefs: prefs({ timezone: 'Mars/Olympus' }) });
+    const select = html.match(/<select[^>]*name="timezone"[\s\S]*?<\/select>/)?.[0] ?? '';
+    expect(select).toContain('required');
+    expect(select).toContain('<option value="Europe/Paris">');
+    expect(select).toContain('<option value="Asia/Tokyo">');
+    expect(select).toContain('<option value="UTC">');
+    expect(select).toContain('<option value="Mars/Olympus" selected="">');
+    expect(html).not.toContain('<datalist');
+    // The same row as the quiet hours: start, end, zone, before the help text.
+    const row = html.slice(html.indexOf('name="start"'), html.indexOf('[conversation.notify.prefs.quiet.help]'));
+    expect(row).toContain('name="end"');
+    expect(row).toContain('name="timezone"');
+  });
+
+  it('an app that shows its own channels leaves out the list of switches', () => {
+    expect(renderPrefs({ hideChannels: true })).not.toContain('[conversation.notify.prefs.channels]');
+    expect(renderPrefs({ hideChannels: true })).not.toContain('role="switch"');
+    expect(renderPrefs()).toContain('[conversation.notify.prefs.channels]');
   });
 });
 

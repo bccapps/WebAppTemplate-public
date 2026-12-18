@@ -17,6 +17,8 @@ export interface ConversationNotifyPrefsProps {
   surface?: string;
   /** CX0: offer the in-app display choice (toast or browser notification): only where the app mounts `ConversationHost`, which applies it. */
   displayChoice?: boolean;
+  /** Leave out the list of channel switches (an app that shows its own, richer one). */
+  hideChannels?: boolean;
 }
 
 /** The IANA zones the browser knows (a hint for the field; the server checks the name). */
@@ -26,10 +28,10 @@ function browserTimeZones(): readonly string[] | undefined {
 }
 
 /** The person's delivery preferences and channel switches on the `prefs` route of the module (see `ConversationNotifyPrefsView`). */
-export function ConversationNotifyPrefs({ surface, displayChoice }: ConversationNotifyPrefsProps) {
+export function ConversationNotifyPrefs({ surface, displayChoice, hideChannels }: ConversationNotifyPrefsProps) {
   const { prefs, loading, busy, error, save } = useConversationNotifyPrefs();
   const timeZones = useMemo(browserTimeZones, []);
   const onSave = useCallback((patch: NotifyPrefsPatch) => void save(patch), [save]);
   const onToggle = useCallback((channel: NotifyChannelName, enabled: boolean) => void save({ channels: { [channel]: enabled } }), [save]);
-  return <ConversationNotifyPrefsView prefs={prefs} loading={loading} busy={busy} error={error} surface={surface} timeZones={timeZones} displayChoice={displayChoice} onSave={onSave} onToggleChannel={onToggle} />;
+  return <ConversationNotifyPrefsView prefs={prefs} loading={loading} busy={busy} error={error} surface={surface} timeZones={timeZones} hideChannels={hideChannels} displayChoice={displayChoice} onSave={onSave} onToggleChannel={onToggle} />;
 }
