@@ -35,7 +35,10 @@ export interface ThrottleRule {
   limit: ThrottleValue;
   /** Window, in milliseconds. */
   ttlMs: ThrottleValue;
-  /** The rule only applies to requests whose path starts with one of these prefixes; all routes when omitted. */
+  /**
+   * The rule only applies to requests whose path starts with one of these prefixes (compared case-insensitively, like Express
+   * routing: `/API/V1/Series` reaches the same handler as `/api/v1/series` and must not skip the budget); all routes when omitted.
+   */
   paths?: string[];
   /** The rule is skipped when this returns true (evaluated after `paths`). */
   skipIf?: (context: ExecutionContext) => boolean;
@@ -61,14 +64,15 @@ function validateValue(rule: string, field: string, value: ThrottleValue): void 
 /** Converts a rule into a `@nestjs/throttler` throttler (`paths` and `skipIf` merged into one `skipIf`). */
 export function toThrottlerOptions(rule: ThrottleRule): ThrottlerOptions {
   const { paths, skipIf } = rule;
+  const lowerPaths = paths?.map((prefix) => prefix.toLowerCase());
   return {
     name: rule.name,
     limit: rule.limit,
     ttl: rule.ttlMs,
     skipIf: (context) => {
-      if (paths && paths.length > 0) {
-        const path = requestPath(context);
-        if (!paths.some((prefix) => path.startsWith(prefix))) return true;
+      if (lowerPaths && lowerPaths.length > 0) {
+        const path = requestPath(context).toLowerCase();
+        if (!lowerPaths.some((prefix) => path.startsWith(prefix))) return true;
       }
       return skipIf ? skipIf(context) : false;
     },

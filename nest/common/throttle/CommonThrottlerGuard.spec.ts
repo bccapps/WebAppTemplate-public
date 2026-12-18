@@ -252,6 +252,18 @@ describe('CommonThrottlerGuard', () => {
       for (let i = 0; i < 3; i += 1) expect(await guard.canActivate(at('/api/other').ctx)).toBe(true);
     });
 
+    it('matches the paths of a rule case-insensitively (Express routing ignores case)', async () => {
+      const registry = new ThrottleRegistry();
+      registry.register({ name: 'series', limit: 1, ttlMs: 60_000, paths: ['/Api/Series'] });
+      const guard = build2(registry);
+      await guard.onModuleInit();
+      expect(await guard.canActivate(at('/api/series/1').ctx)).toBe(true);
+      // Same budget whatever the case of the request path, and whatever the case the prefix was registered in.
+      await expect(guard.canActivate(at('/API/SERIES/1').ctx)).rejects.toThrow();
+      await expect(guard.canActivate(at('/aPi/sErIeS/2').ctx)).rejects.toThrow();
+      expect(await guard.canActivate(at('/api/elsewhere').ctx)).toBe(true);
+    });
+
     it('honours a skipIf predicate and a limit resolved on every request', async () => {
       const registry = new ThrottleRegistry();
       let limit = 1;

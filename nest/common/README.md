@@ -978,12 +978,15 @@ retiré ; une ligne restée en base n'a plus d'effet). Ses budgets se règlent d
     name: 'indicatorSeries',                 // unique ; « default » est réservé
     limit: (ctx) => Number(config.get('blockchainIndicator_throttleLimit') ?? 60), // nombre, ou fonction lue à chaque requête
     ttlMs: 60_000,                           // fenêtre en ms (nombre ou fonction)
-    paths: ['/api/v1/indicatorvalues'],      // optionnel : ne s'applique qu'aux chemins commençant par l'un de ces préfixes
+    paths: ['/api/v1/indicatorvalues'],      // optionnel : ne s'applique qu'aux chemins commençant par l'un de ces préfixes (casse ignorée)
     skipIf: (ctx) => false,                  // optionnel : prédicat, évalué après `paths`
   });
   ```
 
-  Sans `paths` ni `skipIf`, la règle s'applique à toutes les routes.
+  Sans `paths` ni `skipIf`, la règle s'applique à toutes les routes. Les préfixes de `paths` se comparent **sans tenir compte de la casse**
+  (chemin de la requête et préfixe passés en minuscules, comme le routage d'Express : `/API/V1/IndicatorValues/…` atteint le même
+  gestionnaire que `/api/v1/indicatorvalues/…`, il ne doit donc pas échapper au budget de la règle). Le `skipIf` d'une règle reçoit
+  le contexte brut : c'est à lui de comparer sans casse s'il teste un chemin.
 
   **Identité d'une requête sans utilisateur** (`registry.registerIdentity(resolver)`, 2026-10-30) : un module qui a VÉRIFIÉ un
   identifiant présenté par la requête (clé d'API, runner) la fait compter sous cet identifiant au lieu de son adresse, pour `default`
