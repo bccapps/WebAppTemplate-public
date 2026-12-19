@@ -8,10 +8,10 @@
  */
 
 import { describe, expect, it, jest } from '@jest/globals';
-import { PayloadTooLargeException } from '@nestjs/common';
+import { BadRequestException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import type { Request } from 'express';
 import { Readable } from 'node:stream';
-import { MAX_STT_BODY_BYTES, readCappedBody, VoiceSttController } from './VoiceSttController';
+import { isAudioContentType, MAX_STT_BODY_BYTES, readCappedBody, VoiceSttController } from './VoiceSttController';
 import type { VoiceSttService } from '../services/VoiceSttService';
 
 /** A request-like readable: the chunks it streams and the headers it announces. */
@@ -38,6 +38,35 @@ describe('readCappedBody', () => {
     const req = fakeRequest([Buffer.alloc(1)], { 'content-length': String(11) });
     await expect(readCappedBody(req, 10)).rejects.toBeInstanceOf(PayloadTooLargeException);
     expect(req.listenerCount('data')).toBe(0);
+  });
+
+  it.each(['application/json', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/plain'])('refuses %s with 415 (the app\'s body parsers consume JSON and urlencoded bodies: the stream would never end for us)', async (type) => {
+    const req = fakeRequest([Buffer.from('{}')], { 'content-type': type });
+    await expect(readCappedBody(req, 10)).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+    expect(req.listenerCount('data')).toBe(0);
+  });
+
+  it('refuses a request whose stream has already ended (consumed by a body parser) instead of waiting for an end that never comes', async () => {
+    const req = fakeRequest([Buffer.from('ab')], { 'content-type': 'audio/wav' });
+    req.resume();
+    await new Promise((resolve) => req.once('end', resolve));
+    await expect(readCappedBody(req, 10)).rejects.toBeInstanceOf(UnsupportedMediaTypeException);
+  });
+
+  it('rejects with 400 when the client disconnects before the end of its body (close without end)', async () => {
+    const req = new Readable({ read() { /* fed by hand */ } }) as unknown as Request;
+    (req as unknown as { headers: Record<string, string> }).headers = { 'content-type': 'audio/wav' };
+    const pending = readCappedBody(req, 10);
+    (req as unknown as Readable).push(Buffer.from('ab'));
+    (req as unknown as Readable).destroy();
+    await expect(pending).rejects.toBeInstanceOf(BadRequestException);
+    expect(req.listenerCount('data')).toBe(0);
+    expect(req.listenerCount('close')).toBe(0);
+  });
+
+  it('accepts audio types, octet-stream and a missing type', () => {
+    for (const type of ['audio/wav', 'audio/webm;codecs=opus', 'AUDIO/MPEG', 'application/octet-stream', undefined]) expect(isAudioContentType(type)).toBe(true);
+    expect(isAudioContentType('application/json')).toBe(false);
   });
 
   it('accepts a body of exactly the cap', async () => {

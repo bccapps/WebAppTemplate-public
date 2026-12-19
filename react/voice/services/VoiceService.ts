@@ -90,9 +90,9 @@ class VoiceServiceImpl {
     if (options?.language) params.set('language', options.language);
     if (options?.model) params.set('model', options.model);
 
-    const formData = new FormData();
-    formData.append('file', audioFile);
-    return httpService.post(`${getBaseUrl()}/voice/stt?${params}`, formData);
+    // The route reads the audio as the RAW request body (`audio/*` or `application/octet-stream`), not as multipart: the file goes as it is and the
+    // browser labels it with the file's own type.
+    return httpService.post(`${getBaseUrl()}/voice/stt?${params}`, audioFile);
   }
 }
 
