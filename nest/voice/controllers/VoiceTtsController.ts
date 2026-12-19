@@ -17,11 +17,17 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { RequireAuthInterceptor } from '../../common/auth';
+import { AdminOnlyInterceptor } from '../../common/interceptors/AdminOnlyInterceptor';
+import { RejectApiTokenInterceptor } from '../../common/interceptors/RejectApiTokenInterceptor';
 import { TtsRequestDto } from '../dto/TtsRequestDto';
 import { VoiceTtsService } from '../services/VoiceTtsService';
 
+/**
+ * Administrators only (and never a static API token): the route spends the organisation's paid provider keys, picked by
+ * `accessId` among the administrators' accesses. The JSON body is bounded by the app's body parser (`jsonLimit`).
+ */
 @Controller('/api/v1/voice/tts')
-@UseInterceptors(RequireAuthInterceptor)
+@UseInterceptors(RequireAuthInterceptor, AdminOnlyInterceptor, RejectApiTokenInterceptor)
 export class VoiceTtsController {
   constructor(private readonly ttsService: VoiceTtsService) {}
 

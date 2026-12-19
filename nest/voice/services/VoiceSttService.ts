@@ -8,7 +8,7 @@
  */
 
 import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
-import { VoiceAccessService } from './VoiceAccessService';
+import { VOICE_ACCESS_NOT_FOUND, VoiceAccessService } from './VoiceAccessService';
 import { GoogleCloudSttClient } from './clients/GoogleCloudSttClient';
 import { DeepgramSttClient } from './clients/DeepgramSttClient';
 import { AssemblyAiSttClient } from './clients/AssemblyAiSttClient';
@@ -27,13 +27,12 @@ export class VoiceSttService {
   ) {}
 
   async transcribe(accessId: number, request: SttRequest): Promise<SttResponse> {
-    const access = await this.accessService.getAccessWithSecrets(accessId);
-    if (!access) throw new NotFoundException('Voice access not found');
-
-    const provider = access.provider;
-    if (!provider) throw new BadRequestException('No provider linked to this access');
-    if (!provider.capabilities.includes('stt')) {
-      throw new BadRequestException(`Provider "${provider.name}" does not support STT`);
+    const access = Number.isSafeInteger(accessId) ? await this.accessService.getAccessWithSecrets(accessId) : null;
+    // One answer for every refusal (unknown id, no provider linked, provider without STT): the route says nothing about
+    // which accesses exist nor what provider backs them.
+    const provider = access?.provider;
+    if (!access || !provider || !provider.capabilities.includes('stt')) {
+      throw new NotFoundException(VOICE_ACCESS_NOT_FOUND);
     }
 
     const params: VoiceCallParams = {

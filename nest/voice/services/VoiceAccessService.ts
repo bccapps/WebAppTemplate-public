@@ -22,6 +22,9 @@ import { UpsertVoiceAccessDto } from '../dto/UpsertVoiceAccessDto';
 /** Table of this service's credentials in the encryption namespace (`voice_accesses:<field>`). */
 const TABLE = 'voice_accesses' as const;
 
+/** The single message of the STT / TTS routes' refusals (unknown id, no provider linked, provider lacking the capability). */
+export const VOICE_ACCESS_NOT_FOUND = 'Voice access not found';
+
 @Injectable()
 export class VoiceAccessService {
   constructor(

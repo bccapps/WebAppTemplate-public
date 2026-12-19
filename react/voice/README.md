@@ -37,8 +37,8 @@ voice/
 | `createUserAccess(payload)` | `POST /user/voice-accesses` | Create user access |
 | `updateUserAccess(id, payload)` | `PUT /user/voice-accesses/:id` | Update user access |
 | `removeUserAccess(id)` | `DELETE /user/voice-accesses/:id` | Delete user access |
-| `synthesize(accessId, text, options?)` | `POST /voice/tts` | Text-to-speech |
-| `transcribe(accessId, audioFile, options?)` | `POST /voice/stt` | Speech-to-text |
+| `synthesize(accessId, text, options?)` | `POST /voice/tts` | Text-to-speech (administrators' accesses, admin only) |
+| `transcribe(accessId, audioFile, options?)` | `POST /voice/stt` | Speech-to-text (administrators' accesses, admin only) |
 
 ## Components
 
