@@ -71,6 +71,12 @@ test('postbuild: the base package runs the copy script, which exists', () => {
   assert.ok(readFileSync(path.join(HERE, 'copy-vendored-cores.mjs'), 'utf8').length > 0);
 });
 
+test('dev start: nest-cli.json copies the vendored releases before launching node (nest start never runs postbuild and wipes dist)', () => {
+  const { exec, compilerOptions } = json('nest-cli.json');
+  assert.equal(exec, 'node .libs/apptemplate/scripts/copy-vendored-cores.mjs && node');
+  assert.equal(compilerOptions.deleteOutDir, true);
+});
+
 /** A project tree: files by relative path. */
 function project(files) {
   const root = mkdtempSync(path.join(tmpdir(), 'theme-vendored-'));
