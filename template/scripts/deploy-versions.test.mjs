@@ -1107,3 +1107,28 @@ test('front: the template nginx.conf merged with an app location that drops the 
   assert.equal(good.status, 0, good.out);
   assert.equal(good.built, true, 'front built');
 });
+
+// App extra headers (template README « App extra headers »): scripts-local/nginx-extra-headers.conf, read on the host by prepare_front_build.
+test('front: scripts-local/nginx-extra-headers.conf is validated at build — an invalid line stops the deploy, a valid file (or none) builds', () => {
+  const template = path.dirname(SCRIPTS_DIR);
+  const run = (extra) => {
+    const p = makeProject();
+    p.seedImage(`${FRONT_PROJECT}-front:latest`, 'f1');
+    write(path.join(p.root, 'front/nginx.conf'), readFileSync(path.join(template, 'front', 'nginx.conf'), 'utf8'));
+    if (extra !== null) write(path.join(p.root, 'scripts-local/nginx-extra-headers.conf'), extra);
+    try {
+      const r = p.run(['prod', '--no-update-common', '--target=front']);
+      return { status: r.status, out: strip(r.out), built: indexOfLine(p.logLines(), /^docker .*build/) >= 0 };
+    } finally { p.cleanup(); }
+  };
+  const bad = run('proxy_pass http://evil;\n');
+  assert.notEqual(bad.status, 0, bad.out);
+  assert.match(bad.out, /nginx-extra-headers\.conf could not be merged/);
+  assert.equal(bad.built, false, 'nothing built');
+  const good = run('add_header Document-Isolation-Policy "isolate-and-credentialless" always;\n');
+  assert.equal(good.status, 0, good.out);
+  assert.equal(good.built, true, 'front built');
+  const none = run(null);
+  assert.equal(none.status, 0, none.out);
+  assert.equal(none.built, true, 'front built without the file, as before');
+});
