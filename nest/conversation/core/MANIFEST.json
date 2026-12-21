@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+db9e096",
+  "stamp": "0.1.0+09be809",
   "coreApi": 1,
   "schemaVersion": "1.16.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "600e1da210e6b50638f4427b046582a84409c4342b7233679e79afb2ff363bd6",
+      "sha256": "de7c1bbce2e1574943586271c41af8c50fcdafea72e2441a5faf07ddc6eaa171",
       "path": "VERSION"
     },
     {
@@ -3032,7 +3032,7 @@
       "path": "node/vx_conversation_core.js"
     },
     {
-      "sha256": "3b83088588a4fba80bd80555a8b4062b58cd1f882c7172f50c6858f894d0543e",
+      "sha256": "e752449c21481f6602bf4cd4cfa4822aca7f4c9b96c121cebcf13e08068c44c4",
       "path": "node/vx_conversation_core_bg.wasm"
     },
     {
@@ -3744,7 +3744,7 @@
       "path": "web/vx_conversation_core.js"
     },
     {
-      "sha256": "6a99b76861242315b6a8a9869e47ade007dc9ac2c927b3af0ce48827cb24022d",
+      "sha256": "21624356ea0a1829bc2b146691327ed49bcaf106f330dd961881075522ca23f6",
       "path": "web/vx_conversation_core_bg.wasm"
     },
     {
