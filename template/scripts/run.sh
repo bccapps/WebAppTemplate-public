@@ -22,6 +22,8 @@ set -euo pipefail
 #   ./scripts/run.sh --trace-deprecation   Same as `dev`, with the back started under `node --trace-deprecation`
 #                                     (full stack of every deprecation warning); also accepted after any
 #                                     command, e.g. `dev --trace-deprecation` (only `dev` starts a local back)
+#   ./scripts/run.sh dev --pull-only  Same as `dev`, but the shared-library sync only pulls (update_common.sh --pull-only:
+#                                     no commit, no push, no parent ref bump); combinable with --infra-only
 #   ./scripts/run.sh dev --infra-only Start only infra containers
 #                                     (dev also starts scripts-local/dev-services.sh when
 #                                     present and executable — DEV_SERVICES_HOOK, opt-in)
@@ -200,13 +202,21 @@ ensure_local_docker() {
 # DEV MODE
 # ============================================================
 cmd_dev() {
-  local infra_only=0
-  if [[ "${1:-}" == "--infra-only" ]]; then
-    infra_only=1
-  fi
+  local infra_only=0 pull_only=0 arg
+  for arg in "$@"; do
+    case "${arg}" in
+      --infra-only) infra_only=1 ;;
+      --pull-only) pull_only=1 ;;
+    esac
+  done
 
-  info "Syncing shared libraries..."
-  "${SCRIPT_DIR}/update_common.sh" || warn "Common library sync had issues — continuing anyway"
+  if [[ ${pull_only} -eq 1 ]]; then
+    info "Syncing shared libraries (pull only: nothing is committed or pushed)..."
+    "${SCRIPT_DIR}/update_common.sh" --pull-only || warn "Common library sync had issues — continuing anyway"
+  else
+    info "Syncing shared libraries..."
+    "${SCRIPT_DIR}/update_common.sh" || warn "Common library sync had issues — continuing anyway"
+  fi
 
   # A variable a linked module cannot start without (module.json `requiredEnv`) is checked right after the library sync (which
   # brings the module manifests) and before the repo map, the containers and the processes. The back reads back/.env.dev
@@ -820,7 +830,8 @@ usage() {
   echo "Usage: ./scripts/run.sh <command> [options]"
   echo ""
   echo "Commands:"
-  echo "  dev [--infra-only]       Start dev environment"
+  echo "  dev [--infra-only] [--pull-only]"
+  echo "                           Start dev environment; --pull-only: the library sync only pulls (no commit, no push)"
   echo "  --trace-deprecation      Global flag: back under node --trace-deprecation (alone = dev)"
   echo "  preprod [--target=...] [--migrate] [--no-update-common] [--no-auto-rollback]"
   echo "                           Deploy to preprod via deploy-full.sh (back/.env.preprod + front/.env.preprod)"

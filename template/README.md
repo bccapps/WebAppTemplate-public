@@ -10,6 +10,7 @@ The `user` module accepts the public wallet project ID under `VITE_REOWN_PROJECT
 ```bash
 ./scripts/run.sh dev              # Infra (postgres + optional redis) + backend (watch) + frontend (vite)
 ./scripts/run.sh dev --infra-only # Only infrastructure containers
+./scripts/run.sh dev --pull-only  # Library sync only pulls (update_common.sh --pull-only): no commit, no push, no ref bump
 ```
 With `DB_ENGINE=sqlite` no container is started: the database is a file read by the back
 process; Docker is used only when `REDIS_URL` is set, and `--infra-only` then has nothing to start (it says so).
