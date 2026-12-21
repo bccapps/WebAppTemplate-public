@@ -73,6 +73,8 @@ set -euo pipefail
 #
 # DEPLOY_FROM_MAIN=true (back/.env, optional): deploy origin/main from a clean temporary clone (its own deploy-full.sh,
 # the submodule commits it records), never the working copy, left untouched (lib/deploy-from-main.sh).
+# DEPLOY_GIT_REF=<name> DEPLOY_GIT_REF_KIND=branch|tag (set by `run.sh preprod|prod --branch <b>` / `--git-tag <t>`, whatever
+# DEPLOY_FROM_MAIN says): same clean-clone deploy, of origin/<branch> or of that tag instead of origin/main.
 #
 # Front hosts (Docker mode):
 #   FRONT_HOSTS (or REMOTE_HOST)
@@ -223,7 +225,7 @@ fi
 # rollback builds nothing and runs here, as before. Off by default: unset, every deploy ships whatever is checked out,
 # byte-for-byte as before.
 if [[ "${ROLLBACK_MODE}" != "1" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]] \
-  && [[ "$(printf '%s' "${DEPLOY_FROM_MAIN:-0}" | tr '[:upper:]' '[:lower:]')" =~ ^(1|true|on|yes)$ ]]; then
+  && { [[ "$(printf '%s' "${DEPLOY_FROM_MAIN:-0}" | tr '[:upper:]' '[:lower:]')" =~ ^(1|true|on|yes)$ ]] || [[ -n "${DEPLOY_GIT_REF:-}" ]]; }; then
   # A hardened request (--harden, DEPLOY_HARDEN) is checked HERE and handed to the tree as COMPOSE_FILE_NAME too: the
   # deploy-full.sh main records may be older than this one (no lib/compose-file.sh, `--harden` ignored) and would
   # silently deploy the default compose file. Refuses (exit 1) before any clone on a missing file or a conflict.

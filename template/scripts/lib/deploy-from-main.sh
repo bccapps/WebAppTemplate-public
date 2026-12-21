@@ -37,13 +37,18 @@
 #   know the variable, otherwise the deploy stops before anything is built (dfm_check_compose_override): never a deploy
 #   of main silently WITHOUT the override. COMPOSE_OVERRIDE_FILE= (empty) deploys without it.
 #
+#   DEPLOY_GIT_REF=<name> + DEPLOY_GIT_REF_KIND=branch|tag (run.sh --branch <name> / --git-tag <name>): same clean-clone
+#   deploy, but of origin/<branch> or of the tag instead of origin/main, whatever DEPLOY_FROM_MAIN says (step 1 fetches that
+#   ref only; every message names it). Same guarantees: the working copy is never touched.
+#
 #   DEPLOY_FROM_MAIN_COPY="a b/c"  extra paths (relative to the project, files or folders) that git does not hold and
 #                                  the build needs, copied over main's version into the tree.
 # =============================================================================
 
 DFM_TREE=""        # temporary clone of the repository (removed at exit)
 DFM_ROOT=""        # the project inside DFM_TREE (= DFM_TREE unless the project is a sub-folder of its repository)
-DFM_SHA=""         # commit of origin/main being deployed
+DFM_SHA=""         # commit being deployed (origin/main, or the ref asked by DEPLOY_GIT_REF)
+DFM_LABEL="origin/main"  # human name of what is deployed: origin/main | origin/<branch> | tag <tag>
 DFM_BACK_ENV=""    # BACK_ENV_FILE / FRONT_ENV_FILE handed to the deploy run in the tree
 DFM_FRONT_ENV=""
 DFM_COPIED=()      # paths copied from the working copy into the tree (only their names are logged)
@@ -67,17 +72,31 @@ dfm_inner_path() {
   [[ -n "${p}" && "${p}" != /* && "${p}" != "~"* && "/${p}/" != *"/../"* ]]
 }
 
-# 1. Fetches origin/main (DFM_SHA); only refs/remotes/origin/main moves (no FETCH_HEAD: another session may be using
-# its own). Warns when the local main holds commits origin/main lacks: they are not deployed.
+# 1. Fetches the ref to deploy (DFM_SHA, DFM_LABEL): origin/main, or DEPLOY_GIT_REF (DEPLOY_GIT_REF_KIND branch|tag). Only
+# that remote-tracking ref (or the tag) moves, no FETCH_HEAD: another session may be using its own. Warns when the local
+# branch holds commits the remote one lacks: they are not deployed.
 dfm_fetch_main() {
-  local top="$1" ahead
-  git -C "${top}" fetch --quiet --no-write-fetch-head origin main \
-    || { err "DEPLOY_FROM_MAIN=true: could not fetch origin/main — nothing was deployed."; return 1; }
-  DFM_SHA="$(git -C "${top}" rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}')" \
-    || { err "DEPLOY_FROM_MAIN=true: no origin/main after the fetch — nothing was deployed."; return 1; }
-  ahead="$(git -C "${top}" rev-list --count "${DFM_SHA}..refs/heads/main" 2>/dev/null || echo 0)"
-  if [[ "${ahead}" != "0" ]]; then
-    warn "Local branch main has ${ahead} commit(s) that origin/main does not have: NOT deployed (push main to ship them)."
+  local top="$1" ahead ref name kind
+  name="${DEPLOY_GIT_REF:-main}"
+  kind="${DEPLOY_GIT_REF_KIND:-branch}"
+  if [[ "${kind}" == "tag" ]]; then
+    DFM_LABEL="tag ${name}"
+    ref="refs/tags/${name}"
+    git -C "${top}" fetch --quiet --no-write-fetch-head origin "+${ref}:${ref}" \
+      || { err "Deploying ${DFM_LABEL}: could not fetch ${DFM_LABEL} — nothing was deployed (no such tag on origin, or no access)."; return 1; }
+  else
+    DFM_LABEL="origin/${name}"
+    ref="refs/remotes/origin/${name}"
+    git -C "${top}" fetch --quiet --no-write-fetch-head origin "+refs/heads/${name}:${ref}" \
+      || { err "Deploying ${DFM_LABEL}: could not fetch ${DFM_LABEL} — nothing was deployed (no such branch on origin, or no access)."; return 1; }
+  fi
+  DFM_SHA="$(git -C "${top}" rev-parse --verify --quiet "${ref}^{commit}")" \
+    || { err "No ${DFM_LABEL} after the fetch — nothing was deployed."; return 1; }
+  if [[ "${kind}" != "tag" ]]; then
+    ahead="$(git -C "${top}" rev-list --count "${DFM_SHA}..refs/heads/${name}" 2>/dev/null || echo 0)"
+    if [[ "${ahead}" != "0" ]]; then
+      warn "Local branch ${name} has ${ahead} commit(s) that ${DFM_LABEL} does not have: NOT deployed (push ${name} to ship them)."
+    fi
   fi
 }
 
@@ -129,7 +148,7 @@ dfm_assert_exact_tree() {
   subs="$(git -C "${DFM_TREE}" submodule status --recursive 2>&1 | grep -v '^ ' || true)"
   dirty="$(git -C "${DFM_TREE}" status --porcelain --ignore-submodules=none 2>&1 || echo 'git status failed')"
   if [[ -n "${subs}" || -n "${dirty}" ]]; then
-    err "The clean tree is not exactly origin/main ${DFM_SHA}:"
+    err "The clean tree is not exactly ${DFM_LABEL} ${DFM_SHA}:"
     printf '%s\n%s\n' "${subs}" "${dirty}" | sed -e '/^$/d' -e 's/^/    /' >&2
     return 1
   fi
@@ -241,7 +260,7 @@ dfm_check_compose_override() {
     return 1
   fi
   if [[ ! -f "${DFM_ROOT}/${COMPOSE_OVERRIDE_PATH}" ]]; then
-    err "The compose override ${COMPOSE_OVERRIDE_PATH} is not in origin/main (the deploy ships main only, never an uncommitted or untracked file): commit and push it first (or set COMPOSE_OVERRIDE_FILE= to deploy without it) — nothing was deployed."
+    err "The compose override ${COMPOSE_OVERRIDE_PATH} is not in ${DFM_LABEL} (the deploy ships that commit only, never an uncommitted or untracked file): commit and push it first (or set COMPOSE_OVERRIDE_FILE= to deploy without it) — nothing was deployed."
     return 1
   fi
   info "[main] Compose override ${COMPOSE_OVERRIDE_PATH}: main's version is used"
@@ -321,7 +340,7 @@ dfm_link_backups() {
   ln -s "$(cd "${PROJECT_ROOT}/${rel}" && pwd -P)" "${DFM_ROOT}/${rel}"
 }
 
-# Deploys origin/main from a clean temporary clone (steps above); exits with the deploy's exit code.
+# Deploys origin/main (or DEPLOY_GIT_REF) from a clean temporary clone (steps above); exits with the deploy's exit code.
 dfm_run() {
   local top prefix branch short subject t0 timings rc=0 tree_script stack
   top="$(git -C "${PROJECT_ROOT}" rev-parse --show-toplevel 2>/dev/null)" \
@@ -332,20 +351,24 @@ dfm_run() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   trap 'exit 129' HUP
-  info "DEPLOY_FROM_MAIN=true: deploying origin/main from a clean temporary clone — the working copy (${top}, ${branch:-detached HEAD}) is not touched"
+  if [[ -n "${DEPLOY_GIT_REF:-}" ]]; then
+    info "Deploying ${DEPLOY_GIT_REF_KIND:-branch} ${DEPLOY_GIT_REF} from a clean temporary clone — the working copy (${top}, ${branch:-detached HEAD}) is not touched"
+  else
+    info "DEPLOY_FROM_MAIN=true: deploying origin/main from a clean temporary clone — the working copy (${top}, ${branch:-detached HEAD}) is not touched"
+  fi
 
   t0="$(dt_now)"
   dfm_fetch_main "${top}" || exit 1
-  timings="main: fetch origin/main=$(( $(dt_now) - t0 ))"
+  timings="main: fetch ${DFM_LABEL}=$(( $(dt_now) - t0 ))"
   short="$(git -C "${top}" rev-parse --short "${DFM_SHA}")"
   subject="$(git -C "${top}" log -1 --format=%s "${DFM_SHA}")"
-  info "[main] Deploying origin/main ${short} — ${subject}"
+  info "[main] Deploying ${DFM_LABEL} ${short} — ${subject}"
 
   t0="$(dt_now)"
   dfm_clone_tree "${top}" "${prefix}" || exit 1
   dfm_assert_exact_tree || exit 1
   timings="${timings};main: clean clone + submodules=$(( $(dt_now) - t0 ))"
-  info "[main] Clean tree ${DFM_TREE} = origin/main ${short}, submodules at the commits main records:"
+  info "[main] Clean tree ${DFM_TREE} = ${DFM_LABEL} ${short}, submodules at the commits it records:"
   git -C "${DFM_TREE}" submodule status --recursive | sed 's/^/    /'
   tree_script="${DFM_ROOT}/scripts/deploy-full.sh"
   [[ -f "${tree_script}" ]] || { err "main has no scripts/deploy-full.sh — nothing was deployed."; exit 1; }
@@ -370,15 +393,15 @@ dfm_run() {
 
   (
     cd "${DFM_ROOT}" || exit 1
-    DEPLOY_FROM_MAIN=0 DEPLOY_FROM_MAIN_TREE="${DFM_TREE}" DEPLOY_LIBS_SYNCED=1 \
+    DEPLOY_FROM_MAIN=0 DEPLOY_GIT_REF="" DEPLOY_GIT_REF_KIND="" DEPLOY_FROM_MAIN_TREE="${DFM_TREE}" DEPLOY_LIBS_SYNCED=1 \
     DEPLOY_REVISION="${DEPLOY_REVISION:-${short}}" BACK_ENV_FILE="${DFM_BACK_ENV}" FRONT_ENV_FILE="${DFM_FRONT_ENV}" \
     DEPLOY_STARTED_AT="${DT_STARTED_AT}" DEPLOY_TIMINGS="${DEPLOY_TIMINGS:+${DEPLOY_TIMINGS};}${timings}" \
       exec "${tree_script}" "$@"
   ) || rc=$?
   if [[ "${rc}" -eq 0 ]]; then
-    success "DEPLOY_FROM_MAIN=true: origin/main ${short} deployed — the working copy (${branch:-detached HEAD}) was not touched"
+    success "${DFM_LABEL} ${short} deployed — the working copy (${branch:-detached HEAD}) was not touched"
   else
-    warn "DEPLOY_FROM_MAIN=true: the deploy of origin/main ${short} ended with exit ${rc} — the working copy (${branch:-detached HEAD}) was not touched"
+    warn "The deploy of ${DFM_LABEL} ${short} ended with exit ${rc} — the working copy (${branch:-detached HEAD}) was not touched"
   fi
   exit "${rc}"
 }

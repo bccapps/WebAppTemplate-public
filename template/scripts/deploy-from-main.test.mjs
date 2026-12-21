@@ -797,3 +797,72 @@ dfmTest('DEPLOY_FROM_MAIN + an override while main records deploy scripts that p
     assert.deepEqual(tmpEntries(s), []);
   } finally { rmSync(s.base, { recursive: true, force: true }); }
 });
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// DEPLOY_GIT_REF (run.sh --branch <name> / --git-tag <name>): the same clean-clone deploy, of another branch or of a tag.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** Pushes a branch `release` (content "release") and an annotated tag `v1.0` (content "tagged", not on any branch) to origin. */
+function publishRefs(s) {
+  const other = path.join(s.base, 'other-refs');
+  git(s.base, ['clone', '-q', path.join(s.R, 'app.git'), other], s.env);
+  git(other, ['checkout', '-q', '-b', 'release'], s.env);
+  write(path.join(other, 'back/src/main.ts'), 'export const where = "release";\n');
+  git(other, ['commit', '-qam', 'release work'], s.env); git(other, ['push', '-q', 'origin', 'release'], s.env);
+  const release = git(other, ['rev-parse', 'HEAD'], s.env);
+  git(other, ['checkout', '-q', '--detach', 'origin/main'], s.env);
+  write(path.join(other, 'back/src/main.ts'), 'export const where = "tagged";\n');
+  git(other, ['commit', '-qam', 'tagged work'], s.env);
+  git(other, ['tag', '-a', 'v1.0', '-m', 'v1.0'], s.env); git(other, ['push', '-q', 'origin', 'v1.0'], s.env);
+  return { release, tagged: git(other, ['rev-parse', 'HEAD'], s.env) };
+}
+
+for (const [kind, name, content, label] of [['branch', 'release', 'release', 'origin/release'], ['tag', 'v1.0', 'tagged', 'tag v1.0']]) {
+  dfmTest(`DEPLOY_GIT_REF ${kind}: deploys that ${kind} (not main), working copy untouched, tree removed, ref not inherited by the child`, () => {
+    const s = makeScenario();
+    const refs = publishRefs(s);
+    const sha = kind === 'branch' ? refs.release : refs.tagged;
+    const before = snapshot(s.wc, s.env, { skip: ['backups'] }).filter((l) => !l.startsWith('REFS '));
+    const r = runDeploy(s, ['--target=back'], { DEPLOY_GIT_REF: name, DEPLOY_GIT_REF_KIND: kind });
+    try {
+      assert.equal(r.status, 0, r.out);
+      const rec = kv(s.record);
+      assert.equal(rec.DEPLOY_REVISION, sha.slice(0, 7));
+      assert.equal(rec.ARGS, '--target=back');
+      assert.equal(rec.DEPLOY_FROM_MAIN, '0');
+      assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/src/main.ts'), 'utf8'), `export const where = "${content}";\n`);
+      assert.deepEqual(tmpEntries(s), []);
+      assert.match(r.out, new RegExp(`Deploying ${kind} ${name} from a clean temporary clone`));
+      assert.match(r.out, new RegExp(`Deploying ${label} ${sha.slice(0, 7)} — `));
+      assert.match(r.out, new RegExp(`${label} ${sha.slice(0, 7)} deployed — the working copy \\(dev\\) was not touched`));
+      const after = snapshot(s.wc, s.env, { skip: ['backups'] }).filter((l) => !l.startsWith('REFS '));
+      assert.deepEqual(diff(before, after), { gone: [], added: [] }, 'working copy unchanged');
+      assert.equal(git(s.wc, ['symbolic-ref', '--short', 'HEAD'], s.env), 'dev');
+    } finally { rmSync(s.base, { recursive: true, force: true }); }
+  });
+}
+
+dfmTest('DEPLOY_GIT_REF triggers the clean clone even when DEPLOY_FROM_MAIN is not set', () => {
+  const s = makeScenario();
+  publishRefs(s);
+  const envFile = path.join(s.wc, 'back/.env');
+  writeFileSync(envFile, readFileSync(envFile, 'utf8').replace('DEPLOY_FROM_MAIN=true\n', ''));
+  const r = runDeploy(s, ['--target=back'], { DEPLOY_GIT_REF: 'release', DEPLOY_GIT_REF_KIND: 'branch' });
+  try {
+    assert.equal(r.status, 0, r.out);
+    assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/src/main.ts'), 'utf8'), 'export const where = "release";\n');
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+for (const [kind, name] of [['branch', 'nope'], ['tag', 'v9.9']]) {
+  dfmTest(`DEPLOY_GIT_REF unknown ${kind}: exit 1, nothing deployed, no tree`, () => {
+    const s = makeScenario();
+    const r = runDeploy(s, ['--target=back'], { DEPLOY_GIT_REF: name, DEPLOY_GIT_REF_KIND: kind });
+    try {
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, new RegExp(`could not fetch ${kind === 'tag' ? 'tag' : 'origin/'}\\s?${name} — nothing was deployed`));
+      assert.ok(!existsSync(s.record), 'the deploy never ran');
+      assert.deepEqual(tmpEntries(s), []);
+    } finally { rmSync(s.base, { recursive: true, force: true }); }
+  });
+}

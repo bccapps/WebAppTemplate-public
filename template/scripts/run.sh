@@ -40,6 +40,13 @@ set -euo pipefail
 #                                     builder (--push: and push them), or ship an already pushed tag to the hosts without
 #                                     building. --build/--push touch no host and run no migration; --deploy alone skips the
 #                                     library sync (what was built is what is shipped). No phase flag = build + push + deploy.
+#   ./scripts/run.sh preprod|prod --branch <name> | --git-tag <name>
+#                                     Deploy that git branch (origin/<name>) or tag instead of the working copy: the same
+#                                     clean temporary clone as DEPLOY_FROM_MAIN=true (deploy-full.sh, lib/deploy-from-main.sh),
+#                                     the working copy is never switched or touched. `--branch=<name>` also works. One of the
+#                                     two only. The shared-library sync is skipped (the libraries stay at the commits that ref
+#                                     records) and --migrate is refused (the migrations would come from the working copy,
+#                                     not from that ref). Not `--tag`: `--tag=<tag>` is the IMAGE tag of registry mode.
 #   ./scripts/run.sh preprod|prod|rollback --harden
 #                                     Hardened compose profile (scripts/docker-compose-hardened.yml), in any position
 #                                     among the options (`prod --harden --migrate`, `--harden prod`). Exactly the same as
@@ -556,15 +563,30 @@ split_deploy_args() {
   DEPLOY_ARGS=()
   SKIP_UPDATE_COMMON="${SKIP_UPDATE_COMMON:-0}"
   RUN_SKIP_MIGRATIONS=0
-  local a has_build=0 has_deploy=0
+  local a has_build=0 has_deploy=0 has_migrate=0 git_branch="" git_tag="" want=""
   for a in "$@"; do
+    if [[ -n "${want}" ]]; then   # value of a `--branch <name>` / `--git-tag <name>` given as two words
+      if [[ "${want}" == "branch" ]]; then git_branch="${a}"; else git_tag="${a}"; fi
+      want=""
+      continue
+    fi
     case "${a}" in
       --no-update-common) SKIP_UPDATE_COMMON=1; continue ;;
+      --branch) want="branch"; continue ;;
+      --branch=*) git_branch="${a#*=}"; continue ;;
+      --git-tag) want="tag"; continue ;;
+      --git-tag=*) git_tag="${a#*=}"; continue ;;
       --build|--push) has_build=1 ;;
       --deploy) has_deploy=1 ;;
+      --migrate) has_migrate=1 ;;
     esac
     DEPLOY_ARGS+=("${a}")
   done
+  if [[ -n "${want}" ]]; then
+    err "--$([[ "${want}" == "tag" ]] && echo git-tag || echo branch) needs a name (e.g. --$([[ "${want}" == "tag" ]] && echo git-tag || echo branch) <name>); nothing was deployed."
+    exit 1
+  fi
+  resolve_git_ref "${git_branch}" "${git_tag}" "${has_migrate}"
   # Registry-mode phases (deploy-full.sh): a run that only ships an already built tag has no use for the library sync; a run that
   # only builds/pushes touches no host, so no migration either.
   if [[ "${has_deploy}" -eq 1 && "${has_build}" -eq 0 ]]; then
@@ -573,6 +595,32 @@ split_deploy_args() {
   if [[ "${has_build}" -eq 1 && "${has_deploy}" -eq 0 ]]; then
     RUN_SKIP_MIGRATIONS=1
   fi
+}
+
+# `--branch <name>` / `--git-tag <name>` (args: branch, tag, whether --migrate was passed; either name may be empty): validates the
+# name and hands it to deploy-full.sh as DEPLOY_GIT_REF + DEPLOY_GIT_REF_KIND, which deploys that ref from a clean temporary clone.
+# Exits 1 (nothing deployed) when both are given, the name is not a valid git ref name, or --migrate is asked (the migrations run
+# from the working copy, which is not what the ref ships). The library sync is skipped: the ref records its own library commits.
+resolve_git_ref() {
+  local branch="$1" tag="$2" has_migrate="$3" name kind
+  unset DEPLOY_GIT_REF DEPLOY_GIT_REF_KIND
+  [[ -n "${branch}" || -n "${tag}" ]] || return 0
+  if [[ -n "${branch}" && -n "${tag}" ]]; then
+    err "--branch and --git-tag are exclusive (got --branch ${branch} and --git-tag ${tag}); nothing was deployed."
+    exit 1
+  fi
+  if [[ -n "${branch}" ]]; then name="${branch}"; kind="branch"; else name="${tag}"; kind="tag"; fi
+  if [[ "${name}" == -* ]] || ! git check-ref-format "refs/$([[ "${kind}" == "tag" ]] && echo tags || echo heads)/${name}"; then
+    err "'${name}' is not a valid git ${kind} name; nothing was deployed."
+    exit 1
+  fi
+  if [[ "${has_migrate}" -eq 1 ]]; then
+    err "--migrate cannot be combined with --${kind/tag/git-tag}: the migrations would run from the working copy, not from ${kind} ${name}. Deploy it without --migrate; nothing was deployed."
+    exit 1
+  fi
+  export DEPLOY_GIT_REF="${name}" DEPLOY_GIT_REF_KIND="${kind}"
+  SKIP_UPDATE_COMMON=1
+  info "Deploying git ${kind} ${name} from a clean clone (the working copy is not touched, the library sync is skipped)"
 }
 
 # Phases measured here are handed to deploy-full.sh, which prints them in its timing summary (lib/deploy-timing.sh).
@@ -839,6 +887,10 @@ usage() {
   echo "                           Deploy to prod via deploy-full.sh (back/.env + front/.env)"
   echo "                           --no-update-common (or SKIP_UPDATE_COMMON=1) skips the shared library sync"
   echo "                           Registry mode (DEPLOY_REGISTRY): --build [--push] | --deploy --tag=<tag> (see deploy-full.sh --help)"
+  echo "  --branch <name> | --git-tag <name>"
+  echo "                           preprod|prod option: deploy that git branch (origin/<name>) or tag from a clean temporary clone"
+  echo "                           instead of the working copy (never switched); no library sync, --migrate refused; exclusive."
+  echo "                           (--tag=<tag> stays the image tag of registry mode)"
   echo "  --harden                 preprod|prod|rollback option (any position, e.g. \`prod --harden --migrate\`, \`--harden prod\`):"
   echo "                           use the hardened compose profile scripts/docker-compose-hardened.yml; same as"
   echo "                           COMPOSE_FILE_NAME=scripts/docker-compose-hardened.yml (still works). Refused when that file is"
