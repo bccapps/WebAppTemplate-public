@@ -178,9 +178,12 @@ BACK_BUILD_HOOK="${BACK_BUILD_HOOK:-./scripts-local/stage-runner-dist.sh}"
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; NC='\033[0m'
 info()    { printf "${CYAN}==> %s${NC}\n" "$*"; }
 warn()    { printf "${YELLOW}==> %s${NC}\n" "$*"; }
-err()     { printf "${RED}==> %s${NC}\n" "$*" >&2; }
+err()     { dr_note_error "$*"; printf "${RED}==> %s${NC}\n" "$*" >&2; }
 success() { printf "${GREEN}==> %s${NC}\n" "$*"; }
 
+# Recap printed last when the deploy fails: step, cause, what is already live (lib/deploy-report.sh).
+source "${SCRIPT_DIR}/lib/deploy-report.sh"
+trap 'dr_report "$?"' EXIT   # extended below once there is something to clean up
 # Versioning, database backup and rollback (tag previous, state files, automatic/manual rollback).
 source "${SCRIPT_DIR}/lib/deploy-versions.sh"
 source "${SCRIPT_DIR}/lib/validation-guard.sh"
@@ -246,7 +249,8 @@ if [[ "${ROLLBACK_MODE}" != "1" && -n "${PRE_DEPLOY_HOOK}" ]]; then
     PRE_DEPLOY_ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/${COMPOSE_PROJECT_NAME}-pre-deploy-env.XXXXXX")"
     export PRE_DEPLOY_ENV_FILE
     info "[LOCAL] Pre-deploy hook ${PRE_DEPLOY_HOOK}"
-    if ! DEPLOY_TARGET="${DEPLOY_TARGET}" BACK_ENV_FILE="${BACK_ENV_FILE}" "${PRE_DEPLOY_HOOK}"; then
+    dr_step "pre-deploy hook ${PRE_DEPLOY_HOOK}"
+    if ! dr_run env DEPLOY_TARGET="${DEPLOY_TARGET}" BACK_ENV_FILE="${BACK_ENV_FILE}" "${PRE_DEPLOY_HOOK}"; then
       rm -f "${PRE_DEPLOY_ENV_FILE}"
       err "Pre-deploy hook ${PRE_DEPLOY_HOOK} failed — deploy stopped before anything was built, pushed or started."
       exit 1
@@ -1063,7 +1067,7 @@ fi
 
 # Every ssh / scp / docker call below rides on one SSH connection per host (lib/ssh-mux.sh).
 ssh_mux_enable
-trap 'ssh_mux_close; dt_summary' EXIT   # extended with the build-dir cleanup once those exist (BUILD CONTEXT PREP)
+trap 'DR_RC=$?; ssh_mux_close; dt_summary; dr_report "${DR_RC}"' EXIT   # extended with the build-dir cleanup once those exist (BUILD CONTEXT PREP)
 
 # ======================
 # SHARED DOCKER FILES (homogeneity)
@@ -1177,7 +1181,7 @@ cleanup_back_build() {
     rm -rf "${BACK_BUILD_DIR}"
   fi
 }
-trap 'cleanup_context; cleanup_front_build; cleanup_back_build; ssh_mux_close; dt_summary' EXIT
+trap 'DR_RC=$?; cleanup_context; cleanup_front_build; cleanup_back_build; ssh_mux_close; dt_summary; dr_report "${DR_RC}"' EXIT
 
 # .cache / logs are runtime artefacts: already excluded by back/.dockerignore, so they never
 # reach an image — but staging them still cost two full local copies per deploy (measured
@@ -1385,7 +1389,8 @@ build_front_locally() {
   dt_record "front: npm install (local, skipped when unchanged)" "${t0}"
 
   t0="$(dt_now)"
-  if ! (cd front && npm run build); then
+  dr_step "front build (local)"
+  if ! dr_run dr_in front npm run build; then
     warn "[LOCAL] Front build failed — building on remote"
     return 1
   fi
@@ -1438,7 +1443,8 @@ build_back_locally() {
   dt_record "back: npm install (local, skipped when unchanged)" "${t0}"
 
   t0="$(dt_now)"
-  if ! (cd back && npm run build); then
+  dr_step "back build (local)"
+  if ! dr_run dr_in back npm run build; then
     warn "[LOCAL] Back build failed — building on remote"
     return 1
   fi
@@ -2480,6 +2486,7 @@ fi
 
 # Registry mode: build (and push) the image(s) ONCE, before any host is touched; a failure here leaves every host as it was.
 if [[ "${DI_ACTIVE}" -eq 1 && "${DI_BUILD}" -eq 1 ]]; then
+  dr_step "image build and push"
   di_build_all
 fi
 if [[ "${DI_ACTIVE}" -eq 1 && "${DI_DEPLOY}" -eq 0 ]]; then
@@ -2506,7 +2513,9 @@ download_db_backups() {
 if [[ "${DEPLOY_TARGET}" != "front" ]]; then
   echo "==> Deploying back services on ${#BACK_HOSTS[@]} host(s)"
   for host in "${BACK_HOSTS[@]}"; do
+    dr_step "back deploy on ${host}"
     deploy_back_host "${host}"
+    dr_live "back on ${host}"
   done
 fi
 
@@ -2527,7 +2536,8 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
   # check of node_modules would build with a stale install.
   echo "==> [CLOUD] Installing front dependencies"
   __t0="$(dt_now)"
-  npm_install_if_changed front || { echo "Error: front npm install failed"; exit 1; }
+  dr_step "front dependencies install"
+  npm_install_if_changed front || { err "front npm install failed"; exit 1; }
   dt_record "front: npm install (local, skipped when unchanged)" "${__t0}"
 
   check_build_memory 1024
@@ -2543,8 +2553,9 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
 
   echo "==> [CLOUD] Building front${FRONT_VITE_MODE:+ (vite mode: ${FRONT_VITE_MODE})}"
   __t0="$(dt_now)"
-  (cd front && NODE_OPTIONS="--max-old-space-size=4096" ./node_modules/.bin/vite build ${FRONT_VITE_MODE:+--mode "${FRONT_VITE_MODE}"}) || {
-    echo "Error: front build failed"
+  dr_step "front build (vite, for Cloudflare Pages)"
+  dr_run dr_in front env NODE_OPTIONS="--max-old-space-size=4096" ./node_modules/.bin/vite build ${FRONT_VITE_MODE:+--mode "${FRONT_VITE_MODE}"} || {
+    err "front build failed"
     exit 1
   }
 
@@ -2572,14 +2583,18 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
 
   echo "==> [CLOUD] Deploying to Cloudflare Pages (project: ${CLOUDFLARE_PAGES_PROJECT}, branch: ${CLOUDFLARE_PAGES_BRANCH_VALUE})"
   __t0="$(dt_now)"
-  npx --yes wrangler pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
+  dr_step "front upload to Cloudflare Pages"
+  dr_run npx --yes wrangler pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
   dt_record "front: Cloudflare Pages upload" "${__t0}"
+  dr_live "front on Cloudflare Pages"
 
   echo "==> [CLOUD] Front deployed to Cloudflare Pages"
 else
   echo "==> Deploying front services on ${#FRONT_HOSTS[@]} host(s)"
   for host in "${FRONT_HOSTS[@]}"; do
+    dr_step "front deploy on ${host}"
     deploy_front_host "${host}"
+    dr_live "front on ${host}"
   done
 fi
 
