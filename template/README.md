@@ -542,8 +542,10 @@ Memory (2026-10-23: a full back run with Jest's default 13 workers on a 14-core,
 and the machine froze until a watchdog panic): `back/jest.config.js` and `createVitestConfig()` cap the workers at half the cores
 (`maxWorkers: '50%'`) and Jest restarts a worker whose heap passed 1 GB between two files (`workerIdleMemoryLimit`; with
 `--experimental-vm-modules` Node keeps every test file's context alive in its worker). A project overrides them only downwards
-(`--maxWorkers=2` for an agent's targeted run). Before a full suite or a build, look at the memory and at the heavy processes already
-running (`memory_pressure -Q`, `sysctl vm.swapusage`, `ps -axo pid,rss,etime,command -m | head`), and run one heavy job at a time.
+(`--maxWorkers=2` for an agent's targeted run). Run a full suite or a build through `scripts/guarded_run.sh` (rules, limits and exit
+codes: its header): several heavy commands may run together as long as free memory covers what each one reserved with
+`--max-rss-mb`. A full back suite can need more than the default: give it its measured peak plus a margin. A Docker build runs in the
+Docker VM: the guard sees its effect on free memory, not its own size. Tests: `node --test scripts/guarded-run.test.mjs`.
 
 A slow suite is a signal: look for real timers or vendored directories scanned by the analyzer before accepting it. The embedded
 Node of the desktop app is pinned in `scripts/desktop/lib.mjs` (latest 24.x published at least two weeks ago).

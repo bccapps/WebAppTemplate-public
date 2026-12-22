@@ -1,0 +1,378 @@
+"""Exercise the guard using fake counters and small, model-free children."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+
+
+GUARD = Path(__file__).with_name("guarded_run.sh")
+# One gigabyte in `ps` units (KB).
+GB = 1024 * 1024
+
+
+SYSCTL = """case "$*" in
+  *hw.memsize*) echo 38654705664 ;;
+  *) echo 'total = 0.00M used = 0.00M free = 0.00M' ;;
+esac"""
+
+
+# Every fake command is a link to this one file, which runs the body written for its
+# name. macOS checks each new executable on its first run (0.5 to 1.5 s measured):
+# one file per command and per test made the suite take minutes and time out.
+STAND_IN = '#!/bin/bash\n. "${0%/*}/../bodies/${0##*/}"\n'
+# A child that holds until its ".stop" file appears, or its folder is gone.
+HOLD = 'printf x > "$1"; while [ -d "${1%/*}" ] && [ ! -e "$1.stop" ]; do /bin/sleep 0.05; done'
+# Only bounds a hang; generous because the machine may be busy with other work.
+TIMEOUT = 30
+
+
+class GuardedRunTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        shared = tempfile.TemporaryDirectory(prefix="guard-stand-in-")
+        cls.addClassCleanup(shared.cleanup)
+        cls.stand_in = Path(shared.name) / "stand-in"
+        cls.stand_in.write_text(STAND_IN)
+        cls.stand_in.chmod(0o700)
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory(prefix="guard-counters-")
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.root / "bodies").mkdir()
+        self.marker = self.root / "started"
+        self.command("uname", "echo Darwin")
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 80%'")
+        self.registry = self.root / "registry"
+        # A 36 GB machine: 80 % free is 29491 MB, and 30 % (11059 MB) must remain.
+        self.command("sysctl", SYSCTL)
+        self.command("ps", "echo '1 0 1000 launchd'")
+        self.command("lsof", "exit 1")
+        self.command("sleep", "/bin/sleep 0.02")
+
+    def command(self, name: str, body: str) -> None:
+        """Write one deterministic replacement for an operating-system probe."""
+        (self.root / "bodies" / name).write_text(body + "\n")
+        if not (self.bin / name).exists():
+            (self.bin / name).symlink_to(self.stand_in)
+
+    def runGuard(self, long: bool = False) -> subprocess.CompletedProcess[str]:
+        """Launch only a marker write, optionally followed by a sleeping child."""
+        script = 'printf started > "$1"'
+        if long:
+            script += '; exec /bin/sleep 10'
+        return subprocess.run(
+            ["/bin/bash", str(GUARD), "--", "/bin/bash", "-c", script, "child", str(self.marker)],
+            env=self.environment(), text=True, capture_output=True, timeout=TIMEOUT, check=False,
+        )
+
+    def environment(self) -> dict[str, str]:
+        """Fake probes first in PATH, and a registry private to this test."""
+        return {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "GUARD_REGISTRY": str(self.registry)}
+
+    def start(self, *command: str, options: tuple[str, ...] = (), cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        """Run the guard around `command`, whose tool is a stand-in that only exits 0."""
+        tool = self.bin / Path(command[0]).name
+        if not tool.exists():
+            self.command(tool.name, "exit 0")
+        return subprocess.run(
+            ["/bin/bash", str(GUARD), *options, "--", *command],
+            env=self.environment(), cwd=cwd or self.root, text=True, capture_output=True, timeout=TIMEOUT, check=False,
+        )
+
+    def processes(self, *rows: str) -> None:
+        """Fake `ps` table; each row is "pid ppid rss command line"."""
+        listing = self.root / "ps.txt"
+        listing.write_text("\n".join(("1 0 1000 launchd", *rows)) + "\n")
+        self.command("ps", f'cat "{listing}"')
+
+    def reserve(self, pid: int, cap: int = 6144, exclusive: int = 0, builds: int = 0, folder: str = "/elsewhere") -> str:
+        """Register a guard as another session would; returns its `ps` row."""
+        self.registry.mkdir(mode=0o700, exist_ok=True)
+        (self.registry / str(pid)).write_text(f"{cap} {exclusive} {builds} {folder}\nother command\n")
+        return f"{pid} 1 2000 bash tools/guarded_run.sh -- other command"
+
+    def assertStarted(self, result: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def assertRefused(self, result: subprocess.CompletedProcess[str], reason: str) -> None:
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn(reason, result.stderr)
+
+    def failAfterStartup(self, name: str, success: str) -> None:
+        """Make a probe available at startup and inaccessible during monitoring."""
+        state = self.root / (name + "-called")
+        self.command(name, f'if [[ -f "{state}" ]]; then exit 1; fi\ntouch "{state}"\n{success}')
+
+    def testHealthyCountersRunChild(self) -> None:
+        result = self.runGuard()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.marker.exists())
+
+    def testUnreadableProcessTableRefusesBeforeStarting(self) -> None:
+        self.command("ps", "exit 1")
+        result = self.runGuard()
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertFalse(self.marker.exists())
+
+    def testUnreadableSwapRefusesBeforeStarting(self) -> None:
+        self.command("sysctl", "exit 1")
+        result = self.runGuard()
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertFalse(self.marker.exists())
+
+    def testMalformedFreeMemoryRefusesBeforeStarting(self) -> None:
+        self.command("memory_pressure", "echo unavailable")
+        result = self.runGuard()
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertFalse(self.marker.exists())
+
+    def testLostProcessMonitoringStopsChild(self) -> None:
+        self.failAfterStartup("tree_ps", "echo '1 0 1000'")
+        # Startup reads `ps` with the command lines too; only the later, bare reads fail.
+        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 launchd" ;; *) exec tree_ps ;; esac')
+        result = self.runGuard(long=True)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(result.returncode, 93, result.stderr)
+        self.assertIn("GUARD KILLED", result.stderr)
+
+    def testLostSwapMonitoringStopsChild(self) -> None:
+        self.failAfterStartup("swap_sysctl", SYSCTL)
+        self.command("sysctl", 'case "$*" in *hw.memsize*) echo 38654705664 ;; *) exec swap_sysctl "$@" ;; esac')
+        result = self.runGuard(long=True)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(result.returncode, 93, result.stderr)
+
+    # --- several commands at once: the memory budget ---
+
+    def testSecondCommandStartsWhenTheBudgetAllowsIt(self) -> None:
+        # 29491 free - 6144 reserved - 6144 = 17203 MB left.
+        self.processes(self.reserve(100))
+        self.assertStarted(self.start("cargo", "test"))
+
+    def testBudgetCountsWhatRunningCommandsMayStillClaim(self) -> None:
+        # Free memory still looks fine, but three reservations are not used yet.
+        self.processes(self.reserve(100), self.reserve(101), self.reserve(102))
+        self.assertRefused(self.start("cargo", "test"), "memory budget")
+
+    def testMemoryAlreadyTakenIsNotCountedTwice(self) -> None:
+        # Same three commands, each already using 5 GB: free memory reflects it.
+        rows = [self.reserve(pid) for pid in (100, 101, 102)]
+        self.processes(*rows, *(f"{pid + 100} {pid} {5 * GB} worker" for pid in (100, 101, 102)))
+        self.assertStarted(self.start("cargo", "test"))
+
+    def testLowerCapFitsWhereTheDefaultDoesNot(self) -> None:
+        self.processes(self.reserve(100), self.reserve(101))
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 70%'")
+        self.assertRefused(self.start("cargo", "test"), "memory budget")
+        self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "2000")))
+
+    def testAloneOnlyTheStartThresholdApplies(self) -> None:
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 41%'")
+        self.assertStarted(self.start("cargo", "test"))
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 39%'")
+        self.assertRefused(self.start("cargo", "test"), "free memory 39%")
+
+    def testReservationOfADeadGuardIsIgnored(self) -> None:
+        self.reserve(100, exclusive=1)
+        self.processes("100 1 2000 /usr/bin/something-else")
+        self.assertStarted(self.start("cargo", "test"))
+
+    def testUnreadableReservationRefuses(self) -> None:
+        self.processes(self.reserve(100))
+        (self.registry / "100").write_text("")
+        self.assertRefused(self.start("cargo", "test"), "unreadable")
+
+    def testUnusableRegistryRefuses(self) -> None:
+        self.registry.write_text("not a folder")
+        self.assertRefused(self.start("cargo", "test"), "registry")
+
+    # --- commands that must stay alone ---
+
+    def testExclusiveCommandsRefuseCompany(self) -> None:
+        self.processes(self.reserve(100, cap=100))
+        self.assertRefused(self.start("cargo", "test", options=("--exclusive",)), "must run alone")
+        for command in (
+            ("python3", "tools/export.py"),
+            ("cargo", "run", "--release"),
+            ("cargo", "bench"),
+            ("/usr/bin/time", "-l", "runtime/recognition/bin/homr-run", "--input", "a.png"),
+            ("audiveris", "-batch"),
+            ("llama-cli", "-m", "x.gguf"),
+            ("env", "A=1", "flutter", "test", "--tags", "manual_verify_kokoro", "test/a_test.dart"),
+            ("flutter", "test", "--no-pub", "-j", "2"),
+            ("flutter", "test", "test/services/voice/conversation_scenarios_test.dart"),
+            ("flutter", "test", "test/services/voice/conversation_scenarios_fake_test.dart"),
+        ):
+            with self.subTest(command=command):
+                self.assertRefused(self.start(*command), "must run alone")
+
+    def testOrdinaryCommandsAcceptCompany(self) -> None:
+        self.processes(self.reserve(100, cap=100, builds=1))
+        for command in (
+            ("flutter", "test", "--no-pub", "test/a_test.dart"),
+            ("flutter", "test", "--exclude-tags", "parity", "test/conversation_scenarios_fake_test.dart"),
+            ("python3", "-m", "unittest", "tools.test_guarded_run"),
+            ("npx", "jest", "src/workbench.test.ts"),
+            ("npm", "test"),
+            ("npm", "run", "lint"),
+            ("npm", "run", "typecheck:specs"),
+            ("npm", "--prefix", "back", "run", "test:music", "--", "homr.spec.ts"),
+            ("dart", "test"),
+        ):
+            with self.subTest(command=command):
+                self.assertStarted(self.start(*command))
+
+    def testFlutterTestOnAFolderIsExclusive(self) -> None:
+        (self.root / "test" / "voice").mkdir(parents=True)
+        self.processes(self.reserve(100, cap=100))
+        self.assertRefused(self.start("flutter", "test", "test/a_test.dart", "test/voice"), "must run alone")
+
+    def testNothingStartsNextToAnExclusiveCommand(self) -> None:
+        self.processes(self.reserve(100, cap=100, exclusive=1))
+        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+
+    # --- the shared build folder ---
+
+    def testTwoBuildsOfOneProjectAreRefused(self) -> None:
+        project = self.root.resolve() / "app"
+        (project / "macos").mkdir(parents=True)
+        self.processes(self.reserve(100, cap=100, builds=1, folder=str(project)))
+        test = ("flutter", "test", "test/a_test.dart")
+        self.assertRefused(self.start(*test, cwd=project), "same project folder")
+        self.assertRefused(self.start("xcodebuild", cwd=project / "macos"), "same project folder")
+        self.assertRefused(self.start("./run.sh", "macos", cwd=self.root), "same project folder")
+        self.assertRefused(self.start("npm", "run", "build", cwd=project), "same project folder")
+        self.assertStarted(self.start("cargo", "test", cwd=project))
+
+    def testBuildsOfTwoProjectsRunTogether(self) -> None:
+        (self.root / "app2").mkdir()
+        self.processes(self.reserve(100, cap=100, builds=1, folder=str(self.root.resolve() / "app")))
+        self.assertStarted(self.start("flutter", "test", "test/a_test.dart", cwd=self.root / "app2"))
+
+    def testBackAndFrontOfOneAppBuildTogether(self) -> None:
+        app = self.root.resolve()
+        for part in ("back", "front"):
+            (app / part).mkdir()
+        self.processes(self.reserve(100, cap=100, builds=1, folder=str(app / "back")))
+        self.assertStarted(self.start("npm", "--prefix", "front", "run", "build"))
+        self.assertRefused(self.start("npm", "--prefix", "back", "run", "build"), "same project folder")
+        self.assertRefused(self.start("npm", "--prefix", "missing", "run", "build"), "same project folder")
+
+    def testHelpPrintsTheRulesOnly(self) -> None:
+        result = subprocess.run(["/bin/bash", str(GUARD), "--help"], text=True, capture_output=True, timeout=TIMEOUT, check=True)
+        self.assertTrue(result.stdout.startswith("# guarded_run.sh"))
+        self.assertIn("EXIT CODES", result.stdout)
+        self.assertNotIn("set -uo", result.stdout)
+
+    # --- heavy commands started without this guard ---
+    # Their pids are above any real one: on Linux the guard looks them up in /proc.
+
+    def testShellMentioningAHeavyCommandIsNotOne(self) -> None:
+        # The deadlock of 2026-12-17: a waiting loop whose command line names the tool.
+        self.processes("8000300 1 1000 /bin/zsh -c until guarded_run.sh -- cargo test; do sleep 60; done",
+                       "8000301 1 1000 grep rustc xcodebuild whisper")
+        self.assertStarted(self.start("cargo", "test", options=("--exclusive",)))
+
+    def testForeignHeavyCommandCountsOnce(self) -> None:
+        # cargo and its rustc children are one command: 6144 MB assumed, not 3 times that.
+        self.processes("8000300 1 1000 /opt/bin/cargo build", "8000301 8000300 1000 rustc a", "8000302 8000300 1000 rustc b")
+        result = self.start("cargo", "test")
+        self.assertStarted(result)
+        self.assertIn("next to 1 other(s)", result.stderr)
+
+    def testForeignFlutterTestBlocksTheSameProjectOnly(self) -> None:
+        self.processes("8000300 1 1000 /sdk/bin/dartvm --packages=x /sdk/flutter_tools.snapshot test --no-pub a_test.dart")
+        self.command("lsof", f"echo p8000300; echo n{self.root.resolve()}")
+        self.assertRefused(self.start("flutter", "test", "test/a_test.dart"),
+                           "same project folder: flutter test --no-pub a_test.dart (pid 8000300")
+        self.command("lsof", "echo p8000300; echo n/elsewhere")
+        self.assertStarted(self.start("flutter", "test", "test/a_test.dart"))
+        self.command("lsof", "exit 1")
+        self.assertRefused(self.start("flutter", "test", "test/a_test.dart"), "same project folder")
+
+    def testForeignModelProcessBlocksEverything(self) -> None:
+        self.processes("8000300 1 1000 /opt/homebrew/bin/llama-server -m x.gguf")
+        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+
+    # --- real guards, real processes ---
+
+    def realProcesses(self) -> None:
+        """Real `ps`, without whatever heavy command the developer's machine runs."""
+        self.command("ps", '/bin/ps "$@" | grep -vE "flutter|dart|cargo|rustc|xcodebuild|ninja|java|llama|whisper"')
+
+    def background(self, script: str, *options: str) -> subprocess.Popen[str]:
+        """Start a real guard and wait until its child has begun."""
+        process = subprocess.Popen(
+            ["/bin/bash", str(GUARD), *options, "--", "/bin/bash", "-c", script, "child", str(self.marker)],
+            env=self.environment(), cwd=self.bin, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        # Whatever the test's outcome, neither the guard nor its child may outlive it.
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.terminate)
+        self.addCleanup(Path(f"{self.marker}.stop").touch)
+        deadline = time.monotonic() + TIMEOUT
+        while not self.marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(self.marker.exists())
+        return process
+
+    def testTwoRealGuardsShareTheMachineThenRelease(self) -> None:
+        self.realProcesses()
+        first = self.background(HOLD)
+        other = self.root / "other"
+        other.mkdir()
+        beside = self.start("env", "true", cwd=other)
+        self.assertStarted(beside)
+        self.assertIn("next to 1 other(s)", beside.stderr)
+        self.assertRefused(self.start("env", "true", options=("--exclusive",), cwd=other), "must run alone")
+        (self.root / "started.stop").touch()
+        self.assertEqual(first.wait(timeout=TIMEOUT), 0)
+        self.assertStarted(self.start("env", "true", options=("--exclusive",), cwd=other))
+
+    def testSimultaneousStartsNeverBothWin(self) -> None:
+        self.realProcesses()
+        for attempt in range(3):
+            marks = [self.root / f"start-{attempt}-{side}" for side in "ab"]
+            guards = [subprocess.Popen(
+                ["/bin/bash", str(GUARD), "--exclusive", "--", "/bin/bash", "-c", HOLD, "child", str(mark)],
+                env=self.environment(), cwd=self.root, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            ) for mark in marks]
+            # A winner holds until told to stop: wait for one verdict each, start or refusal.
+            deadline = time.monotonic() + TIMEOUT
+            while time.monotonic() < deadline and not all(
+                    mark.exists() or guard.poll() is not None for mark, guard in zip(marks, guards)):
+                time.sleep(0.02)
+            started = sum(mark.exists() for mark in marks)
+            for mark in marks:
+                Path(f"{mark}.stop").touch()
+            codes = sorted(guard.wait(timeout=TIMEOUT) for guard in guards)
+            self.assertLessEqual(started, 1)
+            self.assertIn(codes, ([0, 3], [3, 3]))
+
+    def testNestedGuardIsCoveredByItsParent(self) -> None:
+        self.realProcesses()
+        nested = f'/bin/bash "{GUARD}" %s -- /bin/bash -c "exit 0"'
+        self.assertStarted(self.start("/bin/bash", "-c", nested % ""))
+        self.assertStarted(self.start("/bin/bash", "-c", nested % "--exclusive", options=("--exclusive",)))
+        self.assertRefused(self.start("/bin/bash", "-c", nested % "--exclusive"), "guard around it")
+
+    def testStoppingTheGuardStopsItsCommand(self) -> None:
+        self.realProcesses()
+        guard = self.background('printf $$ > "$1.pid"; mv "$1.pid" "$1"; exec /bin/sleep 30')
+        child = int(self.marker.read_text())
+        guard.send_signal(signal.SIGTERM)
+        self.assertEqual(guard.wait(timeout=TIMEOUT), 143)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(child, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
