@@ -16,9 +16,9 @@
 // copy is the default for hosts without WASM, and test/redaction.test.ts pins both implementations to the same outputs
 // (`util maskSecrets`) so they cannot drift. The copy is LINEAR on hostile input: the private-key pattern of the original
 // (`BEGIN … [\s\S]*? … END`) is quadratic on a text with many `BEGIN` markers and no `END` (each marker scans to the end),
-// so the key block is found by `maskPrivateKeys` below instead; the JWT pattern starts at the start of a run of its alphabet
-// (look-behind), not at a `\b`, which fires after every `-` of the alphabet and made `eyJ-eyJ-…` quadratic (the Rust copy, which
-// has no look-behind, captures the boundary character and masks group 1 only: the same spans); the Meta token is `EAA` + 80 or
+// so the key block is found by `maskPrivateKeys` below instead; a JWT is found by the hand-written scan of `maskJwts`, wherever it
+// stands (glued to `session-` or `token_` included) and before every other shape (one that eats its head would leave its claims readable),
+// where a `\b` start was quadratic on `eyJ-eyJ-…`: the Rust copy has the same scan; the Meta token is `EAA` + 80 or
 // more alphanumerics (real Graph tokens are about 150 to 250 characters) that is neither preceded nor followed by a base64
 // character (`+`, `/`, `=` included), so base64 data (an embedded audio file) is not taken for one. vx-public's
 // `maskKnownSecrets` has the same patterns and the same linearity (docs/connectors.md §5.5).
@@ -41,13 +41,12 @@ const TOKEN_PATTERNS = [
     /\bac_live_[A-Za-z0-9_-]{16,}/g, // AgentHub API keys
     /\bwhsec_[A-Za-z0-9_-]{16,}/g, // webhook signing keys
     /\b\d{6,12}:[A-Za-z0-9_-]{30,}/g, // Telegram bot token (`<bot id>:<secret>`)
-    /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, // JWT, from the start of a run (`\b` also fires after each `-`: quadratic on `eyJ-eyJ-…`)
     // Discord bot token (contract 1.5.0): `<base64url of the bot's user id>.<6 characters>.<27 or more>`; the first part is the base64url of a
     // decimal snowflake, so it starts with `M`, `N` or `O` and has 23 to 26 characters.
     /\b[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g,
     /(?<![A-Za-z0-9+/])EAA[A-Za-z0-9]{80,}(?![A-Za-z0-9+/=])/g, // Meta (Facebook, WhatsApp Cloud API) access token: never inside a base64 run
     // Synapse (Matrix) access token: `syt_<base64url of the localpart>_<20 letters>_<6 character checksum>`, at least 30 characters after the
-    // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (look-behind, as the JWT: no start after each `-`/`_`).
+    // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (look-behind: no start after each `-`/`_`).
     /(?<![A-Za-z0-9_-])syt_[A-Za-z0-9_-]{30,}/g,
 ];
 /** `Authorization: Bearer <token>`: the scheme stays readable. */
@@ -79,9 +78,62 @@ function maskPrivateKeys(text) {
     }
     return out + text.slice(position);
 }
+/** A run of the JWT alphabet, read from `lastIndex`. */
+const JWT_RUN = /[A-Za-z0-9_-]*/y;
+/** Characters a JWT part has at least after its `eyJ` (the base64url of `{"`), and its signature in all. */
+const JWT_PART_MIN = 8;
+const JWT_HEAD = 'eyJ';
+function runEnd(text, at) {
+    JWT_RUN.lastIndex = at;
+    return at + (JWT_RUN.exec(text)?.[0].length ?? 0);
+}
+/** The end of the part of at least `min` characters that follows a dot at `dot`, or `null`. */
+function partEnd(text, dot, min) {
+    if (text[dot] !== '.')
+        return null;
+    const end = runEnd(text, dot + 1);
+    return end - dot > min ? end : null;
+}
+/**
+ * The end of the claims and the signature of a JWT whose header ends at `at` (`.eyJ…` then `.…`), or `null`. A signature that holds an `eyJ`
+ * may be the header of a token glued to it: the dotted parts that follow go too, as long as the last one holds an `eyJ`. Any other part is
+ * left for its own pattern (a Telegram or Discord token after the dot).
+ */
+function jwtTailEnd(text, at) {
+    if (!text.startsWith(JWT_HEAD, at + 1))
+        return null;
+    let dot = partEnd(text, at, JWT_HEAD.length + JWT_PART_MIN);
+    let end = dot === null ? null : partEnd(text, dot, JWT_PART_MIN);
+    while (dot !== null && end !== null && text.slice(dot, end).includes(JWT_HEAD)) {
+        const further = partEnd(text, end, JWT_PART_MIN);
+        if (further === null)
+            break;
+        [dot, end] = [end, further];
+    }
+    return end;
+}
+/**
+ * Every JWT (`eyJ….eyJ….…`) replaced by `SECRET_MASK`, from the first `eyJ` of the run its header ends: what is glued before it stays.
+ * Each run is read a few times at most (as a header, claims, a signature): linear. The scan of the core's `mask_jwts`.
+ */
+function maskJwts(text) {
+    let out = '';
+    let copied = 0;
+    let start = text.indexOf(JWT_HEAD);
+    while (start !== -1) {
+        let next = runEnd(text, start);
+        const end = next - start >= JWT_HEAD.length + JWT_PART_MIN ? jwtTailEnd(text, next) : null;
+        if (end !== null) {
+            out += text.slice(copied, start) + exports.SECRET_MASK;
+            copied = next = end;
+        }
+        start = text.indexOf(JWT_HEAD, next);
+    }
+    return out + text.slice(copied);
+}
 /** `text` with every well-known key / token shape replaced by `SECRET_MASK` (the default `Redactor`). Linear. */
 function maskKnownSecrets(text) {
-    let out = maskPrivateKeys(text);
+    let out = maskJwts(maskPrivateKeys(text));
     for (const pattern of TOKEN_PATTERNS)
         out = out.replace(pattern, exports.SECRET_MASK);
     return out.replace(AUTH_HEADER, (_match, scheme, space) => `${scheme}${space}${exports.SECRET_MASK}`);

@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 export declare const CORE_API = 1;
-export declare const SCHEMA_VERSION = "1.16.0";
+export declare const SCHEMA_VERSION = "1.17.0";
 export type * from './ActionButton';
 export type * from './ActionStyle';
 export type * from './AddressContext';
@@ -105,6 +105,7 @@ export type * from './MessagePriority';
 export type * from './MessageRef';
 export type * from './MessageTarget';
 export type * from './ModelThresholds';
+export type * from './NameSpan';
 export type * from './NluThresholds';
 export type * from './NotAddressedReason';
 export type * from './Notice';

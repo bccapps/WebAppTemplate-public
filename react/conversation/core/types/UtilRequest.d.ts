@@ -213,6 +213,21 @@ export type UtilRequest = {
     participants: Array<Participant>;
     policy: AddressingPolicy;
 } | {
+    "fn": "nameSpans";
+    /**
+     * The line (user content), at most 65 536 bytes.
+     */
+    text: string;
+    /**
+     * Participant id of who speaks: never named by its own names. Absent = nobody is left out.
+     */
+    sender?: string;
+    participants: Array<Participant>;
+    /**
+     * Language of the line when the host knows it (`fr`, `en`); absent = detected, as for `address`.
+     */
+    lang?: string;
+} | {
     "fn": "intentOfLine";
     line: string;
     intents: Array<IntentEntry>;

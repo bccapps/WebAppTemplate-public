@@ -16,6 +16,7 @@ import type { IntentChip } from "./IntentChip";
 import type { IntentHit } from "./IntentHit";
 import type { LinkOutcome } from "./LinkOutcome";
 import type { MentionSpan } from "./MentionSpan";
+import type { NameSpan } from "./NameSpan";
 import type { Notice } from "./Notice";
 import type { PendingLink } from "./PendingLink";
 import type { Question } from "./Question";
@@ -64,6 +65,9 @@ export type UtilResponse = {
 } | {
     "fn": "mentionSpans";
     spans: Array<MentionSpan>;
+} | {
+    "fn": "nameSpans";
+    spans: Array<NameSpan>;
 } | {
     "fn": "intentOfLine";
     intent?: string;

@@ -4145,6 +4145,49 @@
       ],
       "type": "object"
     },
+    "NameSpan": {
+      "additionalProperties": false,
+      "description": "Where a name stands in a line, without any `@` (`util nameSpans`, contract 1.17.0): the name alone, neither the\npunctuation around it nor a greeting, in **UTF-16 code units** (`end` exclusive).",
+      "properties": {
+        "ambiguous": {
+          "description": "`true` when several participants could be meant: a short name they share, a name they both hold, or a misheard\none equally near theirs; absent otherwise, never `false`.",
+          "type": "boolean"
+        },
+        "called": {
+          "description": "`true` when the name is called (« Léa, … », « tell Léa … »), `false` when it is only spoken about (« Léa m'a\ndit … »): the rules of the vocative of `util address`.",
+          "type": "boolean"
+        },
+        "end": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "leading": {
+          "description": "`true` when it opens the line: only greetings, conjunctions and other names come before it. A called name that\ndoes not is a relay (« dis à Léa … »), a call further on or at the end.",
+          "type": "boolean"
+        },
+        "participantIds": {
+          "description": "The participant named; several when the name does not tell them apart (`ambiguous`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "start": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "participantIds",
+        "called",
+        "leading"
+      ],
+      "type": "object"
+    },
     "NluThresholds": {
       "additionalProperties": false,
       "description": "Thresholds of the host's NLU addressing pair, in basis points of a cosine (vx-voice-engine\n`AddressingThresholds`): a line is judged not addressed when the `notAddressed` score is at least `score` and\nleads `addressed` by at least the margin (`invitedMargin` inside the invited window). Each is converted to `f32`\nby `bp as f32 / 10000.0` and compared exactly with the `f32` scores.",
@@ -7103,6 +7146,40 @@
         },
         {
           "additionalProperties": false,
+          "description": "Where the names a line calls or speaks about stand, without any `@` (contract 1.17.0, docs/addressing.md §3.7):\nheard as the vocative of `address` hears them, each participant once (its first time), in the order spoken,\noffsets in UTF-16 code units.",
+          "properties": {
+            "fn": {
+              "const": "nameSpans",
+              "type": "string"
+            },
+            "lang": {
+              "description": "Language of the line when the host knows it (`fr`, `en`); absent = detected, as for `address`.",
+              "type": "string"
+            },
+            "participants": {
+              "items": {
+                "$ref": "#/$defs/Participant"
+              },
+              "type": "array"
+            },
+            "sender": {
+              "description": "Participant id of who speaks: never named by its own names. Absent = nobody is left out.",
+              "type": "string"
+            },
+            "text": {
+              "description": "The line (user content), at most 65 536 bytes.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "fn",
+            "text",
+            "participants"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "The intent chip a typed line IS (AgentHub `intentOfTypedLine`, §3.10, lot A3).",
           "properties": {
             "fn": {
@@ -7606,6 +7683,27 @@
         },
         {
           "additionalProperties": false,
+          "description": "In the order of the line.",
+          "properties": {
+            "fn": {
+              "const": "nameSpans",
+              "type": "string"
+            },
+            "spans": {
+              "items": {
+                "$ref": "#/$defs/NameSpan"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "fn",
+            "spans"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Absent = the line is no chip.",
           "properties": {
             "fn": {
@@ -7814,10 +7912,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.16.0",
+  "$id": "urn:vx-conversation-core:contract:1.17.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.16.0"
+  "x-schemaVersion": "1.17.0"
 }
