@@ -36,11 +36,17 @@ const TOKEN_PATTERNS = [
     /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
     /\bglpat-[A-Za-z0-9_-]{20,}/g, // GitLab
     /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, // Slack
-    /\bAKIA[0-9A-Z]{16}\b/g, // AWS access key id
+    /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, // AWS access key id (long-term, temporary)
     /\bAIza[0-9A-Za-z_-]{35}/g, // Google API key
-    /\bac_live_[A-Za-z0-9_-]{16,}/g, // AgentHub API keys
-    /\bwhsec_[A-Za-z0-9_-]{16,}/g, // webhook signing keys
-    /\b\d{6,12}:[A-Za-z0-9_-]{30,}/g, // Telegram bot token (`<bot id>:<secret>`)
+    /\bac_(?:live|test)_[A-Za-z0-9_-]{16,}/g, // AgentHub API keys
+    /\bah[refk]_[A-Za-z0-9_-]{20,}/g, // AgentHub runner (`ahr_`), enrolment (`ahe_`), federation (`ahf_`) tokens
+    /\bhf_[A-Za-z0-9]{30,}/g, // Hugging Face
+    /\bgsk_[A-Za-z0-9]{30,}/g, // Groq
+    /\bnpm_[A-Za-z0-9]{30,}/g, // npm
+    /\bxai-[A-Za-z0-9]{30,}/g, // xAI
+    /\bpplx-[A-Za-z0-9]{30,}/g, // Perplexity
+    /\br8_[A-Za-z0-9]{20,}/g, // Replicate
+    /\b(?:bot)?\d{6,12}:[A-Za-z0-9_-]{30,}/g, // Telegram bot token (`<bot id>:<secret>`, `/bot<id>:<secret>/` in an API URL)
     // Discord bot token (contract 1.5.0): `<base64url of the bot's user id>.<6 characters>.<27 or more>`; the first part is the base64url of a
     // decimal snowflake, so it starts with `M`, `N` or `O` and has 23 to 26 characters.
     /\b[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g,
@@ -48,9 +54,11 @@ const TOKEN_PATTERNS = [
     // Synapse (Matrix) access token: `syt_<base64url of the localpart>_<20 letters>_<6 character checksum>`, at least 30 characters after the
     // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (look-behind: no start after each `-`/`_`).
     /(?<![A-Za-z0-9_-])syt_[A-Za-z0-9_-]{30,}/g,
+    // Webhook signing keys (Stripe, Svix: standard base64). Last: it runs through `/` and `=`, so it would eat the head of a token after them.
+    /\bwhsec_[A-Za-z0-9+/=_-]{16,}/g,
 ];
-/** `Authorization: Bearer <token>`: the scheme stays readable. */
-const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]{20,})/gi;
+/** `Authorization: Bearer <token>`: the scheme stays readable. A token a pattern has already masked in part (`hf_…_…`) is masked to its end. */
+const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]*(?:\[secret hidden\][A-Za-z0-9._~+/=-]*)+|[A-Za-z0-9._~+/=-]{20,})/gi;
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g;
 /**
