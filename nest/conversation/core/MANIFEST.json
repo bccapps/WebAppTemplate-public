@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+d0a4786",
+  "stamp": "0.1.0+c6acccb",
   "coreApi": 1,
   "schemaVersion": "1.17.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "0b2993e065d535e69d85cdbef588e900f66112c9b1d0f0a3d6403c92dc78a676",
+      "sha256": "a90dc3cdb85832b1633030e697957e9e72bacafc614e2a4e98accfad083eac93",
       "path": "VERSION"
     },
     {
