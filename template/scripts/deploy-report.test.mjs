@@ -1,3 +1,12 @@
+/**
+ * VXFramework
+ *
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
+ *
+ * Licensed under the MIT License. See LICENSE in the project root.
+ */
+
 // lib/deploy-report.sh: the recap a failed deploy ends with. Run: node --test deploy-report.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
