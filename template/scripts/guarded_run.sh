@@ -21,7 +21,6 @@
 #   guarded_run.sh [options] -- <command> [args...]
 #
 # OPTIONS (defaults in brackets)
-#   --min-free PCT        refuse to START below this free memory          [40]
 #   --kill-free PCT       kill the command if free memory falls below     [25]
 #   --max-swap-growth MB  kill if swap used grows by more than this       [2048]
 #   --max-rss-mb MB       kill if the command's process TREE exceeds this [6144];
@@ -29,21 +28,32 @@
 #   --exclusive           run alone: refuse if anything heavy runs, and make every
 #                         other guarded command refuse until this one ends
 #   --interval S          sampling period in seconds                      [2]
+#   --check               only decide: exit 0 if the command could start now, 3 if
+#                         not. Runs and reserves nothing. For a hook that vets commands
+#                         started without the guard, so that it has no rule of its own
+#   --min-free PCT        accepted for older callers, no effect: see STARTING
+#
+# STARTING
+#   Refused when the kernel reports critical memory pressure, or a warning with less
+#   than KEEP_MB [6144] available. The warning alone is common with browsers and IDEs open.
+#   Also refused below --kill-free, where the command would be killed at once.
 #
 # RUNNING SEVERAL COMMANDS AT ONCE
 #   A busy CPU only slows things down; memory is what freezes the machine. So the
 #   guard budgets memory and ignores CPU load. Each guarded command reserves its
 #   --max-rss-mb in a per-user registry. When something heavy already runs, a new
 #   command starts only if
-#     free memory - what the others may still claim - its own --max-rss-mb
-#   leaves RESERVE_FREE % of the machine free. A lower, realistic --max-rss-mb
-#   therefore lets more commands run together (and is enforced: over it, killed).
-#   A heavy command started without this guard counts for FOREIGN_CAP_MB.
+#     available memory - what the others may still claim - its own --max-rss-mb
+#   leaves KEEP_MB. A lower, realistic --max-rss-mb therefore lets more commands run
+#   together (and is enforced: over it, killed).
+#   A heavy command started without this guard counts for FOREIGN_CAP_MB: survey()
+#   recognises Flutter, cargo, Xcode, Gradle, jest, vitest, tsc and web builds.
 #   Three cases are refused whatever the memory:
 #   - an exclusive command next to anything heavy. Besides --exclusive, classify()
 #     recognises model tools, benches, replays, python scripts, `cargo run` and
 #     the real-time conversation tests (a busy CPU falsifies their timings);
-#   - anything next to an exclusive command, or next to a llama-*/whisper* process;
+#   - anything next to an exclusive command, or next to a running local model
+#     (llama-*, whisper*, ollama, mlx_lm, vllm);
 #   - two builds in the same project folder: `flutter test`, `flutter build`,
 #     xcodebuild and build scripts rewrite the same build/ files. cargo (which locks
 #     its own target), dart test, jest, vitest, tsc, eslint, go, pytest and the npm
@@ -51,30 +61,40 @@
 #     back/: it does not meet a build of front/.
 #   A guard started by a guarded command is covered by the reservation above it.
 #
-# Free memory is macOS `memory_pressure`'s "free percentage" (Linux: MemAvailable /
-# MemTotal). It lags under swap, which is why swap growth and the tree's own RSS
-# are watched too. Free memory and swap are machine-wide: under real pressure every
-# guarded command is killed, not only the one that caused it.
+# WHAT IS MEASURED
+#   Available memory, for every decision to start: free, inactive, speculative and
+#   purgeable pages (Linux: MemAvailable).
+#   Pressure: the kernel's own level, 1 normal, 2 warning, 4 critical (Linux: derived
+#   from /proc/pressure/memory and MemAvailable).
+#   Free memory, only to kill: macOS `memory_pressure`'s "free percentage". It counts
+#   the memory applications use as free (63 % shown with 14 GB of 36 available), so it
+#   says nothing about the room left; it falls when the kernel and the compressor grow.
+#   All three are machine-wide: under real pressure every guarded command is killed, not
+#   only the one that caused it. They lag under swap, which is why swap growth and the
+#   tree's own RSS are watched too.
 #
 # EXIT CODES: the command's own code when it ends by itself; 3 = refused to start
-# (memory, budget, or a command it cannot run next to); 90 = killed, free memory;
-# 91 = killed, swap growth; 92 = killed, process-tree RSS; 93 = killed, monitoring
-# unavailable; 143 = the guard itself was stopped, and its command with it.
+# (memory, budget, or a command it cannot run next to); 90 = killed, free memory or
+# critical pressure; 91 = killed, swap growth; 92 = killed, process-tree RSS;
+# 93 = killed, monitoring unavailable; 143 = the guard itself was stopped, and its
+# command with it.
 # Every kill prints one "GUARD KILLED:" line. Unreadable monitoring refuses startup.
 set -uo pipefail
 
-MIN_FREE=40 KILL_FREE=25 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=6144 INTERVAL=2
-EXCLUSIVE=0
-RESERVE_FREE=30       # % of the machine left free once every reservation is used up
+KILL_FREE=25 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=6144 INTERVAL=2
+EXCLUSIVE=0 CHECK=0
+KEEP_MB=6144          # available memory to keep: under a pressure warning, and once every reservation is used up
 FOREIGN_CAP_MB=6144   # reservation assumed for a heavy command run without the guard
-REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # the variable is for the tests
+REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # both variables are for the tests
+PROC=${GUARD_PROC:-/proc}
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --min-free) MIN_FREE=$2; shift 2 ;;
+    --min-free) echo "[guard] --min-free has no effect any more: memory pressure decides" >&2; shift 2 ;;
     --kill-free) KILL_FREE=$2; shift 2 ;;
     --max-swap-growth) MAX_SWAP_GROWTH=$2; shift 2 ;;
     --max-rss-mb) MAX_RSS_MB=$2; shift 2 ;;
     --exclusive) EXCLUSIVE=1; shift ;;
+    --check) CHECK=1; shift ;;
     --interval) INTERVAL=$2; shift 2 ;;
     --) shift; break ;;
     -h|--help) awk '/^# guarded_run.sh/ { on=1 } on { if (!/^#/) exit; print }' "$0"; exit 0 ;;
@@ -91,21 +111,37 @@ free_pct() {
   if command -v memory_pressure >/dev/null 2>&1; then
     memory_pressure 2>/dev/null | awk '/free percentage/{gsub("%","",$5); print $5}'
   else
-    awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{if(t) printf "%d", a*100/t}' /proc/meminfo
+    awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{if(t) printf "%d", a*100/t}' "$PROC/meminfo"
   fi
 }
-total_mb() {
+available_mb() {
   if [[ "$(uname -s)" == "Darwin" ]]; then
-    sysctl -n hw.memsize | awk '{printf "%d", $1/1048576}'
+    vm_stat | awk '/page size of/ {page=$8}
+      /^Pages (free|inactive|speculative|purgeable):/ {gsub("[.]", "", $NF); pages+=$NF; n++}
+      END {if (!page || n != 4) exit 1; printf "%d", pages*page/1048576}'
   else
-    awk '/MemTotal/{printf "%d", $2/1024}' /proc/meminfo
+    awk '/^MemAvailable:/ {printf "%d", $2/1024; ok=1} END {exit !ok}' "$PROC/meminfo"
+  fi
+}
+# Linux has no level: 10 % of the last 10 s stalled on memory, for every task (full) or
+# for some, is critical or a warning; so is less than 5 % or 10 % of memory available.
+pressure_level() {
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    sysctl -n kern.memorystatus_vm_pressure_level
+  else
+    { cat "$PROC/meminfo"; cat "$PROC/pressure/memory" 2>/dev/null || true; } | awk '
+      /^MemTotal:/ {total=$2} /^MemAvailable:/ {free=$2; ok=1}
+      /^(some|full) / {split($2, avg10, "="); stalled[$1]=avg10[2]+0}
+      END { if (!total || !ok) exit 1
+        share=free*100/total
+        print (stalled["full"] >= 10 || share < 5) ? 4 : (stalled["some"] >= 10 || share < 10) ? 2 : 1 }'
   fi
 }
 swap_used_mb() {
   if [[ "$(uname -s)" == "Darwin" ]]; then
     sysctl -n vm.swapusage | awk '$6 ~ /^[0-9.]+M$/ {gsub("M","",$6); printf "%d", $6; ok=1} END{if(!ok) exit 1}'
   else
-    awk '/SwapTotal/{t=$2; total=1} /SwapFree/{f=$2; free=1} END{if(total && free) printf "%d", (t-f)/1024; else exit 1}' /proc/meminfo
+    awk '/SwapTotal/{t=$2; total=1} /SwapFree/{f=$2; free=1} END{if(total && free) printf "%d", (t-f)/1024; else exit 1}' "$PROC/meminfo"
   fi
 }
 # Sum of RSS (MB) of $1 and all its descendants, from one `ps` snapshot.
@@ -145,7 +181,7 @@ classify() {
     cargo) BUILDS=0; [[ "$line" == *" run "* ]] && EXCLUSIVE=1 ;;
     jest|vitest|tsc|eslint|test|test:*|lint|lint:*|typecheck|typecheck:*|go|pytest) BUILDS=0 ;;
     dart) [[ "${2:-}" == test || "${2:-}" == analyze ]] && BUILDS=0 ;;
-    llama-*|whisper*) EXCLUSIVE=1 ;;
+    llama-*|whisper*|ollama|mlx_lm*|vllm|lms) EXCLUSIVE=1 ;;
     # A python script here is an export, a bench or a sidecar: its GPU memory may
     # not even show in the RSS the budget relies on.
     [Pp]ython*) if [[ "$line" =~ $PY_TESTS ]]; then BUILDS=0; else EXCLUSIVE=1; fi ;;
@@ -175,12 +211,15 @@ survey() {
   ps -axo pid=,ppid=,rss=,args= | awk -v guards="$1" -v self="$$" '
     function heavy(exe, line) {
       sub(/^.*\//, "", exe)
-      if (exe ~ /^(llama-|whisper)/ || (exe ~ /^[Pp]ython/ && line ~ /llama-|whisper/)) return "model"
+      if (exe ~ /^(llama-|whisper|mlx_lm|vllm)/ || (exe ~ /^[Pp]ython/ && line ~ /llama-|whisper|mlx_lm|vllm/)) return "model"
+      if (exe == "ollama" && line ~ / runner( |$)/) return "model"
       if (exe ~ /^(flutter_tester|xcodebuild|ninja)$/) return "build"
       if (exe ~ /^dart/ && line ~ /flutter_tools\.snapshot( -[^ ]+)* (test|build)( |$)/) return "build"
       if (exe == "java" && line ~ /GradleWrapperMain/) return "build"
-      if (exe ~ /^(rustc|clippy-driver)$/) return "cargo"
-      if (exe == "cargo" && line ~ / (build|test|run|bench|check|clippy|nextest)( |$)/) return "cargo"
+      if (exe == "node" && line ~ /\/(nest|vite|next|webpack|turbo)(\.[cm]?js)? build( |$)/) return "build"
+      if (exe == "node" && line ~ /\/(jest|vitest|tsc|tsgo)(\.[cm]?js)?( |$)|\(vitest/) return "other"
+      if (exe ~ /^(rustc|clippy-driver)$/) return "other"
+      if (exe == "cargo" && line ~ / (build|test|run|bench|check|clippy|nextest)( |$)/) return "other"
       return ""
     }
     { line=$0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ */, "", line)
@@ -260,7 +299,7 @@ register() {
 
 # Decides whether the command may start next to what already runs.
 admit() {
-  local table tag p rss kind rest above alone free left floor
+  local table tag p rss kind rest above alone left
   table=$(survey "$(registered_pids)") || refuse "process monitoring is unavailable"
   above=$(awk '$1 == "P" {print $2; exit}' <<<"$table")
   if [[ -n "$above" ]]; then
@@ -269,7 +308,7 @@ admit() {
       refuse "this command must run alone: give --exclusive to the guard around it (pid $above)"
     return 0
   fi
-  register "$@"
+  [[ $CHECK -eq 1 ]] || register "$@"
   table=$(survey "$(registered_pids)") || refuse "process monitoring is unavailable"
   while read -r tag p rss rest; do
     case "$tag" in
@@ -279,20 +318,24 @@ admit() {
   done <<<"$table"
   [[ $others -gt 0 ]] || return 0
   # Read after the trees' RSS: memory taken in between is counted twice, never missed.
-  free=$(free_pct) && valid_counter "$free" || refuse "memory monitoring is unavailable"
-  left=$((total * free / 100 - promised - MAX_RSS_MB)) floor=$((total * RESERVE_FREE / 100))
-  [[ $left -ge $floor ]] || refuse "memory budget: $((total * free / 100)) MB free - $promised MB reserved by $others running command(s) - $MAX_RSS_MB MB for this one leaves $left MB, under the $floor MB to keep. Wait, or lower --max-rss-mb if this command really needs less."
+  available=$(available_mb) && valid_counter "$available" || refuse "memory monitoring is unavailable"
+  left=$((available - promised - MAX_RSS_MB))
+  [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB reserved by $others running command(s) - $MAX_RSS_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. Wait, or lower --max-rss-mb if this command really needs less."
 }
 
 # A sandbox may hide ps or sysctl while other counters remain readable. Never
 # interpret an unavailable measurement as zero usage or abundant free memory.
 if ! f=$(free_pct) || ! valid_counter "$f" ||
    ! s0=$(swap_used_mb) || ! valid_counter "$s0" ||
-   ! total=$(total_mb) || ! valid_counter "$total" ||
+   ! available=$(available_mb) || ! valid_counter "$available" ||
+   ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
    ! ps -axo pid=,ppid=,rss= >/dev/null; then
   refuse "memory or process monitoring is unavailable — not starting"
 fi
-[[ "$f" -ge "$MIN_FREE" ]] || refuse "free memory ${f}% < ${MIN_FREE}% — not starting: $*"
+[[ "$pressure" -lt 4 ]] || refuse "critical memory pressure — not starting: $*"
+[[ "$pressure" -lt 2 || "$available" -ge "$KEEP_MB" ]] ||
+  refuse "memory pressure warning with $available MB available, under $KEEP_MB MB — not starting: $*"
+[[ "$f" -ge "$KILL_FREE" ]] || refuse "free memory ${f}% < ${KILL_FREE}%, the command would be killed at once — not starting: $*"
 
 pid=""
 kill_tree() {
@@ -307,8 +350,9 @@ stopped() {
 trap stopped INT TERM HUP
 classify "$@"
 admit "$@"
+[[ $CHECK -eq 0 ]] || exit 0
 mode="next to $others other(s)"; [[ $EXCLUSIVE -eq 1 ]] && mode="alone"
-echo "[guard] start (free ${f}%, swap ${s0} MB, $mode, caps: free<${KILL_FREE}% swap+${MAX_SWAP_GROWTH}MB rss>${MAX_RSS_MB}MB): $*" >&2
+echo "[guard] start (${available} MB available, free ${f}%, swap ${s0} MB, $mode, caps: critical pressure free<${KILL_FREE}% swap+${MAX_SWAP_GROWTH}MB rss>${MAX_RSS_MB}MB): $*" >&2
 
 set -m   # the command gets its own process group, killable as a whole
 "$@" &
@@ -318,6 +362,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep "$INTERVAL"
   kill -0 "$pid" 2>/dev/null || break
   if ! f=$(free_pct) || ! valid_counter "$f" ||
+     ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
      ! r=$(tree_rss_mb "$pid") || ! valid_counter "$r" ||
      ! current_swap=$(swap_used_mb) || ! valid_counter "$current_swap"; then
     reason="memory or process monitoring became unavailable"; code=93
@@ -327,6 +372,7 @@ while kill -0 "$pid" 2>/dev/null; do
     g=$(( current_swap - s0 ))
   fi
   if [[ -n "$reason" ]]; then :
+  elif [[ "$pressure" -ge 4 ]]; then reason="critical memory pressure"; code=90
   elif [[ "$f" -lt "$KILL_FREE" ]]; then reason="free memory ${f}% < ${KILL_FREE}%"; code=90
   elif [[ "$g" -gt "$MAX_SWAP_GROWTH" ]]; then reason="swap grew by ${g} MB > ${MAX_SWAP_GROWTH} MB"; code=91
   elif [[ "$r" -gt "$MAX_RSS_MB" ]];     then reason="process tree RSS ${r} MB > ${MAX_RSS_MB} MB"; code=92

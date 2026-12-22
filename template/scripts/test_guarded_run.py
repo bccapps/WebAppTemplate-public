@@ -16,7 +16,7 @@ GB = 1024 * 1024
 
 
 SYSCTL = """case "$*" in
-  *hw.memsize*) echo 38654705664 ;;
+  *pressure_level*) echo 1 ;;
   *) echo 'total = 0.00M used = 0.00M free = 0.00M' ;;
 esac"""
 
@@ -51,8 +51,8 @@ class GuardedRunTest(unittest.TestCase):
         self.command("uname", "echo Darwin")
         self.command("memory_pressure", "echo 'System-wide memory free percentage: 80%'")
         self.registry = self.root / "registry"
-        # A 36 GB machine: 80 % free is 29491 MB, and 30 % (11059 MB) must remain.
         self.command("sysctl", SYSCTL)
+        self.available(25000)
         self.command("ps", "echo '1 0 1000 launchd'")
         self.command("lsof", "exit 1")
         self.command("sleep", "/bin/sleep 0.02")
@@ -62,6 +62,17 @@ class GuardedRunTest(unittest.TestCase):
         (self.root / "bodies" / name).write_text(body + "\n")
         if not (self.bin / name).exists():
             (self.bin / name).symlink_to(self.stand_in)
+
+    def available(self, megabytes: int) -> None:
+        """Fake `vm_stat` (16 KB pages): four kinds of pages count, the active ones do not."""
+        page = 64  # pages per MB
+        rows = {"free": 1000, "active": 9000, "inactive": megabytes - 1300, "speculative": 200, "wired down": 5000, "purgeable": 100}
+        listing = "\n".join(f"Pages {kind}: {count * page}." for kind, count in rows.items())
+        self.command("vm_stat", f"echo 'Mach Virtual Memory Statistics: (page size of 16384 bytes)\n{listing}'")
+
+    def pressure(self, level: str) -> None:
+        """Fake kernel pressure level: 1 normal, 2 warning, 4 critical."""
+        self.command("sysctl", SYSCTL.replace("echo 1 ;;", f"echo {level} ;;"))
 
     def runGuard(self, long: bool = False) -> subprocess.CompletedProcess[str]:
         """Launch only a marker write, optionally followed by a sleeping child."""
@@ -75,7 +86,8 @@ class GuardedRunTest(unittest.TestCase):
 
     def environment(self) -> dict[str, str]:
         """Fake probes first in PATH, and a registry private to this test."""
-        return {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin", "GUARD_REGISTRY": str(self.registry)}
+        return {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin",
+                "GUARD_REGISTRY": str(self.registry), "GUARD_PROC": str(self.root / "proc")}
 
     def start(self, *command: str, options: tuple[str, ...] = (), cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Run the guard around `command`, whose tool is a stand-in that only exits 0."""
@@ -134,6 +146,21 @@ class GuardedRunTest(unittest.TestCase):
         self.assertEqual(result.returncode, 3, result.stderr)
         self.assertFalse(self.marker.exists())
 
+    def testUnreadablePressureOrAvailableMemoryRefusesBeforeStarting(self) -> None:
+        self.pressure("")
+        self.assertRefused(self.runGuard(), "monitoring is unavailable")
+        self.pressure("1")
+        self.command("vm_stat", "echo 'Pages free: 10.'")
+        self.assertRefused(self.runGuard(), "monitoring is unavailable")
+        self.assertFalse(self.marker.exists())
+
+    def testCriticalPressureStopsChild(self) -> None:
+        self.command("sysctl", SYSCTL.replace("echo 1 ;;", f'[[ -e "{self.marker}" ]] && echo 4 || echo 1 ;;'))
+        result = self.runGuard(long=True)
+        self.assertTrue(self.marker.exists())
+        self.assertEqual(result.returncode, 90, result.stderr)
+        self.assertIn("GUARD KILLED: critical memory pressure", result.stderr)
+
     def testLostProcessMonitoringStopsChild(self) -> None:
         self.failAfterStartup("tree_ps", "echo '1 0 1000'")
         # Startup reads `ps` with the command lines too; only the later, bare reads fail.
@@ -145,7 +172,7 @@ class GuardedRunTest(unittest.TestCase):
 
     def testLostSwapMonitoringStopsChild(self) -> None:
         self.failAfterStartup("swap_sysctl", SYSCTL)
-        self.command("sysctl", 'case "$*" in *hw.memsize*) echo 38654705664 ;; *) exec swap_sysctl "$@" ;; esac')
+        self.command("sysctl", 'case "$*" in *pressure_level*) echo 1 ;; *) exec swap_sysctl "$@" ;; esac')
         result = self.runGuard(long=True)
         self.assertTrue(self.marker.exists())
         self.assertEqual(result.returncode, 93, result.stderr)
@@ -153,32 +180,83 @@ class GuardedRunTest(unittest.TestCase):
     # --- several commands at once: the memory budget ---
 
     def testSecondCommandStartsWhenTheBudgetAllowsIt(self) -> None:
-        # 29491 free - 6144 reserved - 6144 = 17203 MB left.
+        # 25000 available - 6144 reserved - 6144 = 12712 MB left, 6144 to keep.
         self.processes(self.reserve(100))
         self.assertStarted(self.start("cargo", "test"))
 
     def testBudgetCountsWhatRunningCommandsMayStillClaim(self) -> None:
-        # Free memory still looks fine, but three reservations are not used yet.
+        # Available memory still looks fine, but three reservations are not used yet.
         self.processes(self.reserve(100), self.reserve(101), self.reserve(102))
         self.assertRefused(self.start("cargo", "test"), "memory budget")
 
     def testMemoryAlreadyTakenIsNotCountedTwice(self) -> None:
-        # Same three commands, each already using 5 GB: free memory reflects it.
+        # Same three commands, each already using 5 GB: available memory reflects it.
         rows = [self.reserve(pid) for pid in (100, 101, 102)]
         self.processes(*rows, *(f"{pid + 100} {pid} {5 * GB} worker" for pid in (100, 101, 102)))
         self.assertStarted(self.start("cargo", "test"))
 
     def testLowerCapFitsWhereTheDefaultDoesNot(self) -> None:
         self.processes(self.reserve(100), self.reserve(101))
-        self.command("memory_pressure", "echo 'System-wide memory free percentage: 70%'")
+        self.available(22000)
         self.assertRefused(self.start("cargo", "test"), "memory budget")
         self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "2000")))
 
-    def testAloneOnlyTheStartThresholdApplies(self) -> None:
-        self.command("memory_pressure", "echo 'System-wide memory free percentage: 41%'")
+    def testTheMemoryApplicationsUseIsNotRoom(self) -> None:
+        # The real case of 2026-12-22: "63 % free" on 36 GB, 14500 MB really available.
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 63%'")
+        self.available(14500)
+        self.processes(self.reserve(100))
+        self.assertRefused(self.start("cargo", "test"), "memory budget: 14500 MB available")
+        self.processes(self.reserve(100, cap=3000))
+        self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "3000")))
+
+    def testAloneOnlyThePressureDecides(self) -> None:
+        self.available(2000)
         self.assertStarted(self.start("cargo", "test"))
-        self.command("memory_pressure", "echo 'System-wide memory free percentage: 39%'")
-        self.assertRefused(self.start("cargo", "test"), "free memory 39%")
+        self.pressure("2")
+        self.assertRefused(self.start("cargo", "test"), "memory pressure warning with 2000 MB available")
+        self.available(6143)
+        self.assertRefused(self.start("cargo", "test"), "memory pressure warning")
+        self.available(6144)
+        self.assertStarted(self.start("cargo", "test"))
+        self.pressure("4")
+        self.available(25000)
+        self.assertRefused(self.start("cargo", "test"), "critical memory pressure")
+
+    def testNoStartWhereTheCommandWouldBeKilledAtOnce(self) -> None:
+        self.command("memory_pressure", "echo 'System-wide memory free percentage: 24%'")
+        self.assertRefused(self.start("cargo", "test"), "killed at once")
+
+    def testFormerStartOptionIsAcceptedWithoutEffect(self) -> None:
+        result = self.start("cargo", "test", options=("--min-free", "99"))
+        self.assertStarted(result)
+        self.assertIn("no effect", result.stderr)
+
+    def testLinuxCounters(self) -> None:
+        self.command("uname", "echo Linux")
+        (self.bin / "memory_pressure").unlink()
+        proc = self.root / "proc"
+        (proc / "pressure").mkdir(parents=True)
+        def machine(available: int, some: float = 0, full: float = 0) -> None:
+            (proc / "meminfo").write_text(f"MemTotal: {32 * GB} kB\nMemAvailable: {available * 1024} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+            (proc / "pressure" / "memory").write_text(f"some avg10={some} avg60=0.00 total=1\nfull avg10={full} avg60=0.00 total=1\n")
+        machine(20000)
+        self.assertStarted(self.start("cargo", "test"))
+        machine(20000, some=12.5)
+        self.assertStarted(self.start("cargo", "test"))
+        machine(20000, some=30, full=10.0)
+        self.assertRefused(self.start("cargo", "test"), "critical memory pressure")
+        machine(3000)
+        self.assertRefused(self.start("cargo", "test"), "memory pressure warning with 3000 MB available")
+        machine(1000)
+        self.assertRefused(self.start("cargo", "test"), "critical memory pressure")
+        machine(14500)
+        self.processes(self.reserve(100))
+        self.assertRefused(self.start("cargo", "test"), "memory budget: 14500 MB available")
+        # Kernels without pressure information: the available share alone decides.
+        (proc / "pressure" / "memory").unlink()
+        self.processes()
+        self.assertStarted(self.start("cargo", "test"))
 
     def testReservationOfADeadGuardIsIgnored(self) -> None:
         self.reserve(100, exclusive=1)
@@ -205,6 +283,7 @@ class GuardedRunTest(unittest.TestCase):
             ("cargo", "bench"),
             ("/usr/bin/time", "-l", "runtime/recognition/bin/homr-run", "--input", "a.png"),
             ("audiveris", "-batch"),
+            ("ollama", "run", "x"),
             ("llama-cli", "-m", "x.gguf"),
             ("env", "A=1", "flutter", "test", "--tags", "manual_verify_kokoro", "test/a_test.dart"),
             ("flutter", "test", "--no-pub", "-j", "2"),
@@ -299,14 +378,41 @@ class GuardedRunTest(unittest.TestCase):
         self.assertRefused(self.start("flutter", "test", "test/a_test.dart"), "same project folder")
 
     def testForeignModelProcessBlocksEverything(self) -> None:
-        self.processes("8000300 1 1000 /opt/homebrew/bin/llama-server -m x.gguf")
-        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+        for line in ("/opt/homebrew/bin/llama-server -m x.gguf", "/usr/local/bin/ollama runner --model x", "python3 -m mlx_lm.server"):
+            with self.subTest(line=line):
+                self.processes(f"8000300 1 1000 {line}")
+                self.assertRefused(self.start("cargo", "test"), "must stay alone")
+
+    def testForeignWebToolsCount(self) -> None:
+        # The idle Ollama service, a dev server and an editor's type server are not heavy commands.
+        self.processes("8000300 1 1000 ollama serve", "8000301 1 1000 node /a/node_modules/.bin/vite --port 1",
+                       "8000302 1 1000 node /a/node_modules/typescript/lib/tsserver.js")
+        self.assertIn("next to 0 other(s)", self.start("cargo", "test").stderr)
+        for line in ("node /a/node_modules/.bin/jest --runInBand", "node /a/node_modules/typescript/lib/tsc.js -b", "node (vitest 1)"):
+            with self.subTest(line=line):
+                self.processes(f"8000300 1 1000 {line}", "8000301 8000300 1000 node /a/jest-worker/processChild.js")
+                self.assertIn("next to 1 other(s)", self.start("cargo", "test").stderr)
+        self.processes("8000300 1 1000 node /a/node_modules/.bin/vite build")
+        self.command("lsof", f"echo p8000300; echo n{self.root.resolve()}")
+        self.assertRefused(self.start("npm", "run", "build"), "same project folder")
+
+    # --- the decision alone, for a hook ---
+
+    def testCheckDecidesWithoutRunningOrReserving(self) -> None:
+        script = ("/bin/bash", "-c", f'printf x > "{self.marker}"')
+        self.assertStarted(self.start(*script, options=("--check",)))
+        self.assertFalse(self.marker.exists())
+        self.assertFalse(self.registry.exists())
+        self.processes(self.reserve(100, cap=100, exclusive=1))
+        self.assertRefused(self.start(*script, options=("--check",)), "must stay alone")
+        self.pressure("4")
+        self.assertRefused(self.start("npx", "jest", options=("--check",)), "critical memory pressure")
 
     # --- real guards, real processes ---
 
     def realProcesses(self) -> None:
         """Real `ps`, without whatever heavy command the developer's machine runs."""
-        self.command("ps", '/bin/ps "$@" | grep -vE "flutter|dart|cargo|rustc|xcodebuild|ninja|java|llama|whisper"')
+        self.command("ps", '/bin/ps "$@" | grep -vE "flutter|dart|cargo|rustc|clippy|xcodebuild|ninja|java|node |ollama|llama|whisper|mlx_lm|vllm"')
 
     def background(self, script: str, *options: str) -> subprocess.Popen[str]:
         """Start a real guard and wait until its child has begun."""
