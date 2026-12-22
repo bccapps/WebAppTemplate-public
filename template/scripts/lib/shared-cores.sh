@@ -20,8 +20,9 @@
 #
 # For each module the app lists in shared-modules.json: fast-forward the core's checkout on origin/main, compare its stamp with the vendored
 # one, and when they differ build its archive, vendor it into the back mount of the library, commit it there, publish the library
-# (sync_repo) and bump its refs. A core is only ever taken from a clean checkout sitting exactly on origin/main: the library is shared by
-# every app, so a branch, an unpushed commit or a `-dirty` stamp is left alone with a warning (a repository without `origin`: its local main). A failure restores the vendored files.
+# (sync_repo) and bump its refs. Only what origin/main publishes is ever taken: the library is shared by every app. A checkout holding
+# local work (another branch, unpushed commits, uncommitted files) is left untouched and the core comes from a detached copy of origin/main
+# (vx_core_snapshot). A repository without `origin`: its local main. A failure restores the vendored files.
 # An app that also keeps a copy of a core of its own (outside the libraries) gives an executable `scripts-local/shared-core-copies.sh`:
 #   shared-core-copies.sh check  <module> <stamp> <checkout>              exit 0: nothing to do for that module (current, or no copy of it)
 #   shared-core-copies.sh vendor <module> <stamp> <checkout> <archives>   copies from the archives just built and commits in the app;
@@ -29,6 +30,7 @@
 #                                                                         It restores its own files when it fails.
 #   VX_GUARD          memory guard (guarded_run.sh) that wraps the cargo/WASM build; default: the one of an AICompanion checkout next to the core
 #   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 4000)
+#   VX_CORE_SNAPSHOTS where the copies of origin/main are kept (default ~/.cache/vx-cores)
 # Another core: one line in vx_core_describe, one vx_core_vendor_<module> function.
 
 VX_CORE_MODULES=(conversation llm-client voice-live lora)
@@ -81,18 +83,55 @@ vx_core_checkout() {
   return 1
 }
 
-# vx_core_at_main <checkout>: fast-forwards it on origin/main; fails (with the reason) unless it ends exactly there. Without an `origin`
-# (a repository that only lives on this machine), being on main is enough.
+# vx_core_at_main <checkout>: fetches, then sets CORE_SOURCE to the folder holding what origin/main publishes; fails (with the reason) when
+# nothing may be taken. Without an `origin` (a repository that only lives on this machine), the checkout itself, on main.
 vx_core_at_main() {
-  local engine="$1" branch why=""
-  branch="$(git -C "${engine}" branch --show-current 2>/dev/null || true)"
-  if [[ "${branch}" != "main" ]]; then why="on '${branch:-a detached HEAD}', not main"
-  elif ! git -C "${engine}" remote get-url origin >/dev/null 2>&1; then return 0
-  elif ! git -C "${engine}" fetch -q origin 2>/dev/null; then why="fetch failed (no network?)"
-  elif ! git -C "${engine}" merge -q --ff-only origin/main >/dev/null 2>&1; then why="cannot fast-forward on origin/main"
-  elif [[ "$(git -C "${engine}" rev-parse HEAD)" != "$(git -C "${engine}" rev-parse origin/main)" ]]; then why="has commits that are not pushed"
+  local checkout="$1" branch why=""
+  branch="$(git -C "${checkout}" branch --show-current 2>/dev/null || true)"
+  if ! git -C "${checkout}" remote get-url origin >/dev/null 2>&1; then
+    if [[ "${branch}" == "main" ]]; then CORE_SOURCE="${checkout}"; return 0; fi
+    why="on '${branch:-a detached HEAD}', not main"
+  elif ! git -C "${checkout}" fetch -q origin 2>/dev/null; then why="fetch failed (no network?)"
+  else
+    [[ "${branch}" != "main" ]] || git -C "${checkout}" merge -q --ff-only origin/main >/dev/null 2>&1 || true
+    vx_core_published "${checkout}"; return
   fi
-  [[ -z "${why}" ]] || { warn "${CORE_REPO}: ${engine} ${why} — keeping the vendored core"; return 1; }
+  warn "${CORE_REPO}: ${checkout} ${why} — keeping the vendored core"; return 1
+}
+
+# vx_core_published <checkout>: CORE_SOURCE for origin/main as last fetched: the checkout when it sits exactly there with nothing local, else its snapshot.
+vx_core_published() {
+  local checkout="$1" head published
+  head="$(git -C "${checkout}" rev-parse HEAD 2>/dev/null || true)"
+  published="$(git -C "${checkout}" rev-parse -q --verify origin/main 2>/dev/null || true)"
+  if [[ -z "${published}" ]]; then warn "${CORE_REPO}: ${checkout} has no origin/main — keeping the vendored core"; return 1; fi
+  if [[ "${head}" == "${published}" && "$(git -C "${checkout}" branch --show-current)" == "main" && -z "$(git -C "${checkout}" status --porcelain)" ]]; then
+    CORE_SOURCE="${checkout}"; return 0
+  fi
+  if ! vx_core_snapshot "${checkout}"; then warn "${CORE_REPO}: cannot prepare a copy of origin/main of ${checkout} — keeping the vendored core"; return 1; fi
+  warn "${CORE_REPO}: ${checkout} holds local work — taking the published origin/main (${published:0:7}); unpushed and uncommitted work stays out"
+}
+
+# vx_core_snapshot <checkout>: CORE_SOURCE = a detached worktree of the checkout at origin/main. Its build folders (`target`, `node_modules`, ignored by
+# git and too big to duplicate) are links to the checkout's.
+vx_core_snapshot() {
+  local checkout="$1" root="${VX_CORE_SNAPSHOTS:-${HOME}/.cache/vx-cores}" snapshot common built relative
+  snapshot="${root}/$(basename "${checkout}")"
+  common="$(git -C "${checkout}" rev-parse --path-format=absolute --git-common-dir)" || return 1
+  if [[ "$(git -C "${snapshot}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)" == "${common}" ]]; then
+    git -C "${snapshot}" checkout -q -f --detach origin/main || return 1
+  else
+    rm -rf "${snapshot}"; mkdir -p "${root}" && git -C "${checkout}" worktree prune && git -C "${checkout}" worktree add -q --detach "${snapshot}" origin/main || return 1
+  fi
+  mkdir -p "${common}/info"
+  while IFS= read -r built; do
+    relative="${built#"${checkout}"/}"
+    # a link is not matched by a `folder/` ignore rule: without this line the stamp of the snapshot would read `-dirty`
+    grep -qxF "/${relative}" "${common}/info/exclude" 2>/dev/null || echo "/${relative}" >> "${common}/info/exclude"
+    [[ -e "${snapshot}/${relative}" ]] || { mkdir -p "$(dirname "${snapshot}/${relative}")" && ln -s "${built}" "${snapshot}/${relative}"; } || return 1
+  done < <(find "${checkout}" -maxdepth 4 \( -name node_modules -o -name target \) -type d -prune -print)
+  git -C "${snapshot}" clean -fdq || return 1
+  CORE_SOURCE="${snapshot}"
 }
 
 # vx_core_current <stamp>: every vendored copy carries that stamp.
@@ -113,9 +152,10 @@ vx_core_kits_current() {
   done
 }
 
-# vx_core_build <checkout> <dist dir>: the archives an app vendors (no C library), under the memory guard when there is one. 3 = the guard refused to start.
+# vx_core_build <source> <dist dir> <checkout>: the archives an app vendors (no C library), under the memory guard when there is one (looked for next to
+# the checkout, not next to a snapshot). 3 = the guard refused to start.
 vx_core_build() {
-  local guard="${VX_GUARD:-$1/../AICompanion/tools/guarded_run.sh}" run=()
+  local guard="${VX_GUARD:-$3/../AICompanion/tools/guarded_run.sh}" run=()
   if [[ -x "${guard}" ]]; then run=("${guard}" --max-rss-mb "${VX_GUARD_RSS_MB:-4000}" --)
   elif [[ -n "${VX_GUARD:-}" ]]; then err "${CORE_REPO}: VX_GUARD=${VX_GUARD} is not executable"; return 1
   fi
@@ -207,29 +247,30 @@ vx_core_app_vendor() {       # <module> <stamp> <checkout> <archives>
   esac
 }
 
-# vx_core_usable <checkout>: brings it to main and sets CORE_STAMP; fails (said) when nothing may be taken from it.
+# vx_core_usable <checkout>: sets CORE_SOURCE and CORE_STAMP; fails (said) when nothing may be taken from it.
 vx_core_usable() {
   vx_core_at_main "$1" || return 1
-  CORE_STAMP="$("$1/core/release/package.sh" --stamp)" || { err "${CORE_REPO}: cannot read the stamp"; any_error=1; return 1; }
-  [[ "${CORE_STAMP}" != *-dirty ]] || { warn "${CORE_REPO}: $1 has uncommitted core changes — keeping the vendored core"; return 1; }
+  CORE_STAMP="$("${CORE_SOURCE}/core/release/package.sh" --stamp)" || { err "${CORE_REPO}: cannot read the stamp"; any_error=1; return 1; }
+  [[ "${CORE_STAMP}" != *-dirty ]] || { warn "${CORE_REPO}: ${CORE_SOURCE} has uncommitted core changes — keeping the vendored core"; return 1; }
 }
 
 # vx_sync_core <module>: the whole step for one core. Never stops the caller; an error sets any_error.
 vx_sync_core() {
-  local module="$1" engine work rc=0 library=0 app=0
+  local module="$1" checkout engine work rc=0 library=0 app=0
   vx_core_describe "${module}" && vx_core_linked "${module}" || return 0
   [[ -n "${CORE_MOUNT}" && -f "${CORE_MOUNT}/nest/${module}/scripts/vendor-core.mjs" ]] || return 0
-  if ! engine="$(vx_core_checkout)"; then
+  if ! checkout="$(vx_core_checkout)"; then
     info "${CORE_REPO}: no checkout found — keeping the vendored core"; return 0
   fi
-  vx_core_usable "${engine}" || return 0
+  vx_core_usable "${checkout}" || return 0
+  engine="${CORE_SOURCE}"
   vx_core_current "${CORE_STAMP}" || library=1
   vx_core_app check "${module}" "${CORE_STAMP}" "${engine}" || app=1
   if (( library == 0 && app == 0 )) && vx_core_kits_current "${engine}"; then ok "${CORE_REPO}: up to date (${CORE_STAMP})"; return 0; fi
   work="$(mktemp -d)"
   if (( library || app )); then
     info "${CORE_REPO}: building ${CORE_STAMP} (vendored: $(cat "${CORE_MOUNT}/${CORE_COPIES[0]}/VERSION" 2>/dev/null || echo none))"
-    vx_core_build "${engine}" "${work}/dist" || rc=$?
+    vx_core_build "${engine}" "${work}/dist" "${checkout}" || rc=$?
   fi
   case "${rc}" in
     0) if (( library )) || ! vx_core_kits_current "${engine}"; then vx_core_library "${module}" "${engine}" "${CORE_STAMP}" "${work}"; fi

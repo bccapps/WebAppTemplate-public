@@ -490,8 +490,9 @@ No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`),
   its archive is built, vendored, committed (`chore(<module>): vendor <core> <stamp>`) and the library is pushed, so every other app gets it
   with its next sync. Same stamp: nothing is built.
   A repository without a remote is taken from its local `main`.
-- No checkout, no network, a branch, an unpushed commit or uncommitted core changes: a warning, the vendored core is kept. A failed build or
-  vendoring restores the files and is an error (exit 1).
+- Only what `origin/main` publishes is vendored. A checkout holding local work (a branch, unpushed commits, uncommitted files) is not touched:
+  the core is built from a detached copy of `origin/main` kept in `~/.cache/vx-cores` (`VX_CORE_SNAPSHOTS`), with a warning.
+- No checkout or no network: a warning, the vendored core is kept. A failed build or vendoring restores the files and is an error (exit 1).
 - **Copies an app keeps itself** (outside the libraries): an executable `scripts-local/shared-core-copies.sh` refreshes and commits them from the same
   build (contract: header of `scripts/lib/shared-cores.sh`; example: AgentHub's runner).
 - The build runs under the memory guard `VX_GUARD` (default: `tools/guarded_run.sh` of an AICompanion checkout next to the core; ceiling

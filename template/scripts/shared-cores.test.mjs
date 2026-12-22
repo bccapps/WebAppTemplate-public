@@ -108,7 +108,7 @@ function setup(modules) {
   const sb = sandbox('shared-cores-');
   const fake = path.join(sb.base, 'fake-archive.mjs');
   writeFileSync(fake, FAKE_ARCHIVE);
-  Object.assign(sb.env, { BUILD_LOG: path.join(sb.base, 'builds'), VENDOR_LOG: path.join(sb.base, 'vendor'), FAKE_ARCHIVE: fake });
+  Object.assign(sb.env, { BUILD_LOG: path.join(sb.base, 'builds'), VENDOR_LOG: path.join(sb.base, 'vendor'), FAKE_ARCHIVE: fake, VX_CORE_SNAPSHOTS: path.join(sb.base, 'snapshots') });
   const cores = {
     conversation: core(sb, 'vx-conversation-core', 'vx-conversation-core-0.1.0-wasm.tgz'),
     llm: core(sb, 'vx-llm-core', 'vx-llm-core-0.1.0-wasm.tgz vx-llm-core-0.1.0-wasm-back.tgz', { 'kits/nest/a': '1', 'kits/react/a': '1', 'kits/CONTRACT.md': '1' }),
@@ -211,22 +211,62 @@ scenario('--pull-only and --push-only never build a core', ['conversation', 'llm
   assert.deepEqual(app.builds(), []);
 });
 
-const UNUSABLE = {
-  'on a branch': [/not main/, (app, dir) => git(dir, app.sb.env, 'checkout', '-q', '-b', 'feat/x')],
-  'with uncommitted core changes': [/uncommitted core changes/, (app, dir) => put(dir, 'core/src.txt', 'draft')],
-  'with an unpushed commit': [/not pushed/, (app, dir) => git(dir, app.sb.env, 'commit', '-q', '--allow-empty', '-m', 'local')],
-  'that cannot be fetched': [/fetch failed/, (app, dir) => git(dir, app.sb.env, 'remote', 'set-url', 'origin', '/nonexistent')],
+const LOCAL_WORK = {
+  'on a branch': (app, dir) => {
+    git(dir, app.sb.env, 'checkout', '-q', '-b', 'feat/x');
+    put(dir, 'core/src.txt', 'branch work');
+    git(dir, app.sb.env, 'commit', '-q', '-am', 'branch work');
+  },
+  'with uncommitted core changes': (app, dir) => put(dir, 'core/src.txt', 'draft'),
+  'with an unpushed commit': (app, dir) => {
+    put(dir, 'core/src.txt', 'local');
+    git(dir, app.sb.env, 'commit', '-q', '-am', 'local');
+  },
 };
-for (const [what, [message, spoil]] of Object.entries(UNUSABLE)) {
-  scenario(`a checkout ${what} is left alone: warning, vendored core kept, not an error`, ['conversation'], (app) => {
-    spoil(app, app.cores.conversation.work);
+for (const [what, spoil] of Object.entries(LOCAL_WORK)) {
+  scenario(`a checkout ${what} gives the published origin/main, and is not touched`, ['conversation'], (app) => {
+    const { work } = app.cores.conversation;
+    const published = app.stamp(app.cores.conversation);
+    put(work, '.git/info/exclude', 'node_modules/\n');
+    put(work, 'facades/node_modules/dep.js', '1');
+    spoil(app, work);
+    const before = [git(work, app.sb.env, 'rev-parse', 'HEAD'), readFileSync(path.join(work, 'core/src.txt'), 'utf8')];
     const r = app.run();
     passes(r);
-    assert.match(r.stdout, message);
-    assert.deepEqual(app.builds(), []);
-    assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), null);
+    assert.match(r.stdout, /holds local work/);
+    assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), published);
+    assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'one');
+    assert.deepEqual([git(work, app.sb.env, 'rev-parse', 'HEAD'), readFileSync(path.join(work, 'core/src.txt'), 'utf8')], before);
+    const snapshot = path.join(app.sb.base, 'snapshots/vx-conversation-core');
+    assert.equal(readFileSync(path.join(snapshot, 'facades/node_modules/dep.js'), 'utf8'), '1', 'build folders are shared');
+    assert.equal(git(snapshot, app.sb.env, 'status', '--porcelain'), '');
+    assert.match(app.run().stdout, /vx-conversation-core: up to date/);
   });
 }
+
+scenario('the snapshot follows origin/main, and its build stays under the guard found next to the checkout', ['conversation'], (app) => {
+  const { work } = app.cores.conversation;
+  put(app.sb.base, 'apps/AICompanion/tools/guarded_run.sh', '#!/usr/bin/env bash\necho "guard" >> "$BUILD_LOG"\nwhile [ "$1" != -- ]; do shift; done; shift; exec "$@"\n');
+  chmodSync(path.join(app.sb.base, 'apps/AICompanion/tools/guarded_run.sh'), 0o755);
+  put(work, 'core/draft.txt', 'draft');
+  passes(app.run());
+  git(work, app.sb.env, 'checkout', '-q', '-b', 'publisher');
+  put(work, 'core/src.txt', 'two');
+  git(work, app.sb.env, 'commit', '-q', '-m', 'two', 'core/src.txt');
+  git(work, app.sb.env, 'push', '-q', 'origin', 'publisher:main');
+  passes(app.run());
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'two');
+  assert.deepEqual(app.builds(), ['guard', 'vx-conversation-core', 'guard', 'vx-conversation-core']);
+});
+
+scenario('a checkout that cannot be fetched is left alone: warning, vendored core kept, not an error', ['conversation'], (app) => {
+  git(app.cores.conversation.work, app.sb.env, 'remote', 'set-url', 'origin', '/nonexistent');
+  const r = app.run();
+  passes(r);
+  assert.match(r.stdout, /fetch failed/);
+  assert.deepEqual(app.builds(), []);
+  assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), null);
+});
 
 scenario('an explicit checkout that does not exist is never replaced by a sibling', ['conversation'], (app) => {
   const r = app.run([], { VX_CONVERSATION_CORE_DIR: '/nonexistent' });
@@ -238,8 +278,8 @@ scenario('an explicit checkout that does not exist is never replaced by a siblin
 scenario('a failed build is an error, the vendored core and the library are unchanged', ['conversation'], (app) => {
   passes(app.run());
   const before = app.stamp(app.cores.conversation);
-  app.release(app.cores.conversation, 'core/src.txt', 'two');
   put(app.cores.conversation.work, 'fail-build', '');
+  app.release(app.cores.conversation, 'core/src.txt', 'two');
   const r = app.run();
   assert.equal(r.status, 1);
   assert.match(r.stderr, /the vendored core is unchanged/);
