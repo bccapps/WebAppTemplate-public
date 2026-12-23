@@ -7,6 +7,8 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import type { ComponentType } from 'react'
+
 /** Which shell component wraps the app layout. */
 export type ShellType = 'standard' | 'terminal' | 'amstrad'
 
@@ -25,6 +27,24 @@ export type ThemeCommand = {
   /** Short description shown in autocomplete / help. */
   description?: string
 }
+
+/**
+ * The regions of the app a theme may lay out its own way, with the props each one receives. Empty here: an app (or a module) declares its regions by
+ * declaration merging, then renders them through `ThemeSlot`:
+ *
+ * ```ts
+ * declare module '@/modules_shared/common/theme/types' {
+ *   interface ThemeSlotMap { 'myapp.frame': { children: ReactNode } }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- filled by declaration merging
+export interface ThemeSlotMap {}
+
+export type ThemeSlotName = keyof ThemeSlotMap
+
+/** A theme's own version of some regions; a region that is not listed keeps the app's standard one. Prefer `React.lazy` components: a theme that is not chosen then costs nothing. */
+export type ThemeSlots = { [K in ThemeSlotName]?: ComponentType<ThemeSlotMap[K]> }
 
 export type ThemeFontDefinition = {
   family: string
@@ -55,6 +75,8 @@ export type ThemeDefinition = {
   images?: Partial<Record<ThemeImageKey, string>>
   /** Command vocabulary (cli / basic themes only). */
   commands?: Record<string, ThemeCommand>
+  /** Regions this theme lays out its own way (`ThemeSlot`); every other region keeps the standard version. */
+  slots?: ThemeSlots
   /** Whether this theme can be deleted by users. Built-in themes are protected. */
   builtIn?: boolean
   /**

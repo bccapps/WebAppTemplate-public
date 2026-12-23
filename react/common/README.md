@@ -642,6 +642,7 @@ common/theme/                      # Infrastructure partagée
   VisualThemeService.ts           # Service singleton : applique data-theme, persiste en localStorage
   VisualThemeContext.tsx          # VisualThemeProvider
   useVisualThemeContext.ts        # React context + useVisualThemeContext()
+  ThemeSlot.tsx                   # Région qu'un thème peut disposer à sa façon (voir « Emplacements »)
   ThemeShell.tsx                  # Dispatcher shell (standard → StandardShell, terminal → TerminalShell)
   hooks/
     useVisualTheme.ts             # { activeTheme, availableThemes, setTheme, isEnabled }
@@ -742,6 +743,7 @@ const monTheme: ThemeDefinition = {
   appDefault: true,        // thème de l'app (un seul) ; omis pour un thème optionnel
   fonts: [{ family: 'Ma Police', url: 'https://…' }],
   images: { logoMain: '/images/logo-mon-app.svg' },  // optionnel
+  slots: { … },            // optionnel : régions disposées par le thème, voir « Emplacements »
   commands: {              // seulement pour cli/basic
     '/mapage': { route: '/ma-page', description: 'Aller à ma page' },
   },
@@ -752,6 +754,35 @@ export default monTheme
 ```
 
 **4. Ajouter les clés i18n** dans `<module>/locales/locales.{en,fr}.json` du module (voir « Locales d'un module » ci-dessous) — jamais dans les `common.*.json` partagés.
+
+### Emplacements : un thème qui dispose l'app autrement
+
+Des jetons et des feuilles changent l'aspect ; pour **réorganiser** (autre navigation, autre page d'accueil…), une app ouvre des *emplacements*. Un thème y met son propre composant ; tous les autres gardent la version standard, sans élément ajouté dans le DOM.
+
+**1. L'app déclare ses emplacements**, avec ce que chacun reçoit, par fusion de déclarations (aucune liste dans `common`) :
+```typescript
+declare module '@/modules_shared/common/theme/types' {
+  interface ThemeSlotMap {
+    'monapp.cadre': { isMobile: boolean; children: ReactNode }
+  }
+}
+```
+
+**2. L'app pose l'emplacement** là où la région s'affiche, avec sa version standard (le balisage existant, déplacé tel quel) :
+```tsx
+<ThemeSlot name="monapp.cadre" standard={CadreStandard} slotProps={{ isMobile, children }} />
+```
+
+**3. Le thème fournit la sienne**, chargée à la demande (`lazy`) :
+```typescript
+slots: { 'monapp.cadre': lazy(() => import('./slots/MonCadre')) }
+```
+
+Règles :
+- Les données, les droits et les actions restent **au-dessus** de l'emplacement et arrivent en props : les deux versions montrent les mêmes faits.
+- Un thème ne casse jamais l'app : si sa version plante, `ThemeSlot` affiche la version standard et écrit l'erreur en console. `onOutcome('theme' | 'failed')` permet à l'app d'en garder une trace.
+- `loading` est ce qui s'affiche pendant le chargement du composant (rien par défaut).
+- Sans `VisualThemeProvider` (tests, page hors de l'app) : version standard.
 
 ### Intégration dans l'app
 
