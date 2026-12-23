@@ -395,6 +395,16 @@ class GuardedRunTest(unittest.TestCase):
         (self.registry / "100").write_text("")
         self.assertRefused(self.start("cargo", "test"), "unreadable")
 
+    def testAGuardThatEndsDuringTheDecisionIsNotCounted(self) -> None:
+        # Its reservation is still there for the snapshot, and gone when it is read.
+        self.processes(self.reserve(100, exclusive=1))
+        listing, seen = self.root / "ps.txt", self.root / "seen"
+        self.command("ps", f'cat "{listing}"; case "$*" in *args=*) '
+                           f'[ ! -e "{seen}" ] || rm -f "{self.registry / "100"}"; : > "{seen}" ;; esac')
+        result = self.start("cargo", "test")
+        self.assertStarted(result)
+        self.assertIn("next to 0 other(s)", result.stderr)
+
     def testUnusableRegistryRefuses(self) -> None:
         self.registry.write_text("not a folder")
         self.assertRefused(self.start("cargo", "test"), "registry")

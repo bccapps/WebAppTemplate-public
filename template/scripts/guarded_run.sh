@@ -341,11 +341,12 @@ weigh() {
 }
 weigh_reservation() {   # guard pid, current RSS
   local cap alone builds folder label
-  if ! { read -r cap alone builds folder && IFS= read -r label; } 2>/dev/null <"$REGISTRY/$1"; then
-    [[ -e "$REGISTRY/$1" ]] || return 0   # that guard ended since the snapshot
+  # Without `!`: bash does not apply it when the file cannot be opened.
+  if { read -r cap alone builds folder && IFS= read -r label; } 2>/dev/null <"$REGISTRY/$1"; then
+    weigh "$cap" "$alone" "$builds" "$folder" "$2" "$label (guard pid $1)"
+  elif [[ -e "$REGISTRY/$1" ]]; then
     refuse "the reservation of guard $1 is unreadable"
-  fi
-  weigh "$cap" "$alone" "$builds" "$folder" "$2" "$label (guard pid $1)"
+  fi   # else that guard ended since the snapshot
 }
 weigh_foreign() {       # pid, current RSS, kind, command line
   local alone=0 builds=0 folder=""
