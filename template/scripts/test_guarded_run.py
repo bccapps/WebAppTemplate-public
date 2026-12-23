@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -54,7 +55,7 @@ class GuardedRunTest(unittest.TestCase):
         self.peaks = self.root / "cache" / "peaks"
         self.command("sysctl", SYSCTL)
         self.available(25000)
-        self.command("ps", "echo '1 0 1000 launchd'")
+        self.command("ps", "echo '1 0 1000 01:00 launchd'")
         self.command("lsof", "exit 1")
         self.command("sleep", "/bin/sleep 0.02")
 
@@ -102,9 +103,10 @@ class GuardedRunTest(unittest.TestCase):
         )
 
     def processes(self, *rows: str) -> None:
-        """Fake `ps` table; each row is "pid ppid rss command line"."""
+        """Fake `ps` table; each row is "pid ppid rss command line", of a process started a minute ago."""
         listing = self.root / "ps.txt"
-        listing.write_text("\n".join(("1 0 1000 launchd", *rows)) + "\n")
+        table = [row.split(" ", 3) for row in ("1 0 1000 launchd", *rows)]
+        listing.write_text("".join(f"{pid} {ppid} {rss} 01:00 {line}\n" for pid, ppid, rss, line in table))
         self.command("ps", f'cat "{listing}"')
 
     def reserve(self, pid: int, cap: int = 6144, exclusive: int = 0, builds: int = 0, folder: str = "/elsewhere") -> str:
@@ -112,6 +114,11 @@ class GuardedRunTest(unittest.TestCase):
         self.registry.mkdir(mode=0o700, exist_ok=True)
         (self.registry / str(pid)).write_text(f"{cap} {exclusive} {builds} {folder}\nother command\n")
         return f"{pid} 1 2000 bash tools/guarded_run.sh -- other command"
+
+    def age(self, pid: int, seconds: int) -> None:
+        """Date a reservation back, as if it had been written that long ago."""
+        written = time.time() - seconds
+        os.utime(self.registry / str(pid), (written, written))
 
     def assertStarted(self, result: subprocess.CompletedProcess[str]) -> None:
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -166,7 +173,7 @@ class GuardedRunTest(unittest.TestCase):
     def testLostProcessMonitoringStopsChild(self) -> None:
         self.failAfterStartup("tree_ps", "echo '1 0 1000'")
         # Startup reads `ps` with the command lines too; only the later, bare reads fail.
-        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 launchd" ;; *) exec tree_ps ;; esac')
+        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 01:00 launchd" ;; *) exec tree_ps ;; esac')
         result = self.runGuard(long=True)
         self.assertTrue(self.marker.exists())
         self.assertEqual(result.returncode, 93, result.stderr)
@@ -362,6 +369,26 @@ class GuardedRunTest(unittest.TestCase):
         self.reserve(100, exclusive=1)
         self.processes("100 1 2000 /usr/bin/something-else")
         self.assertStarted(self.start("cargo", "test"))
+
+    def testReservationOlderThanItsProcessIsIgnored(self) -> None:
+        # The guard was killed outright, and its pid now belongs to a shell that mentions one.
+        self.processes(self.reserve(100, exclusive=1))
+        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+        self.age(100, 63)
+        self.assertStarted(self.start("cargo", "test"))
+        # Up to the rounding of `ps` and of the file time, a doubt keeps the reservation.
+        self.reserve(100, exclusive=1)
+        self.age(100, 58)
+        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+
+    def testElapsedTimeIsReadInEveryForm(self) -> None:
+        self.reserve(100, exclusive=1)
+        for etime, seconds in (("00:09", 9), ("02:03", 123), ("01:02:03", 3723), ("2-01:02:03", 176523)):
+            self.command("ps", f"echo '100 1 2000 {etime} bash tools/guarded_run.sh -- other command'")
+            self.age(100, seconds - 5)
+            self.assertRefused(self.start("cargo", "test"), "must stay alone")
+            self.age(100, seconds + 5)
+            self.assertStarted(self.start("cargo", "test"))
 
     def testUnreadableReservationRefuses(self) -> None:
         self.processes(self.reserve(100))
@@ -569,6 +596,37 @@ class GuardedRunTest(unittest.TestCase):
         self.assertStarted(self.start("/bin/bash", "-c", nested % ""))
         self.assertStarted(self.start("/bin/bash", "-c", nested % "--exclusive", options=("--exclusive",)))
         self.assertRefused(self.start("/bin/bash", "-c", nested % "--exclusive"), "guard around it")
+
+    def testAStaleReservationNeverCoversACommand(self) -> None:
+        """A caller that mentions the guard may have the pid of a guard that ended: it covers nothing."""
+        self.realProcesses()
+        self.registry.mkdir(mode=0o700)
+        self.available(1000)
+        self.background(HOLD, "--max-rss-mb", "100")
+        caller = f'echo "$$"; /bin/bash "{GUARD}" --check --exclusive -- true; echo "rc=$?"; : guarded_run'
+        stale = ('import os,sys,time; f=sys.argv[1]+"/"+str(os.getpid()); open(f,"w").write("6144 1 0 /tmp\\nended\\n"); '
+                 'os.utime(f,(time.time()-3600,)*2); os.execv("/bin/bash",["/bin/bash","-c",sys.argv[2]])')
+        result = subprocess.run([sys.executable, "-c", stale, str(self.registry), caller], env=self.environment(),
+                                cwd=self.root, text=True, capture_output=True, timeout=TIMEOUT, check=False)
+        self.assertTrue((self.registry / result.stdout.split()[0]).exists())
+        self.assertIn("rc=3", result.stdout, result.stderr)
+        self.assertIn("must run alone", result.stderr)
+
+    def testAGuardRemovesItsReservationHoweverItEnds(self) -> None:
+        def left() -> list[str]:
+            return sorted(file.name for file in self.registry.iterdir())
+        self.assertStarted(self.start("true"))
+        self.assertEqual(self.start("false").returncode, 1)
+        self.processes(self.reserve(100, exclusive=1))
+        self.assertRefused(self.start("cargo", "test"), "must stay alone")
+        self.assertEqual(left(), ["100"])
+        self.realProcesses()
+        (self.registry / "100").unlink()
+        guard = self.background(HOLD)
+        self.assertEqual(left(), [str(guard.pid)])
+        guard.send_signal(signal.SIGTERM)
+        self.assertEqual(guard.wait(timeout=TIMEOUT), 143)
+        self.assertEqual(left(), [])
 
     def testStoppingTheGuardStopsItsCommand(self) -> None:
         self.realProcesses()

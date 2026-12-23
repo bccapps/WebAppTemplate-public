@@ -61,6 +61,9 @@
 #     scripts test, lint and typecheck are not concerned. `npm --prefix back` works in
 #     back/: it does not meet a build of front/.
 #   A guard started by a guarded command is covered by the reservation above it.
+#   A guard removes its reservation when it ends. One killed outright leaves it behind,
+#   and its pid is given to another process later: a reservation counts only while its pid
+#   belongs to a process at least as old as the file.
 #
 # KNOWN PEAKS
 #   The guard notes the peak of every command that succeeds, or that it kills for its RSS.
@@ -250,16 +253,23 @@ note_peak() {
   [[ $(wc -l <"$PEAKS") -le 4000 ]] || { tail -n 2000 "$PEAKS" >"$PEAKS.$$" && mv -f "$PEAKS.$$" "$PEAKS"; }
 }
 
-# Reads one `ps` snapshot against the registered guard pids ($1) and prints:
+# Reads one `ps` snapshot against the registered reservations ($1, "pid:time written") and prints:
 #   P pid                 a registered guard this one runs under
 #   R pid rss_mb          another registered guard, with the RSS of its tree
 #   F pid rss_mb kind ... a heavy command outside any registered guard
-# A registered pid that is no longer a running guard is ignored: a reservation ends
-# with its guard, however it ended, and the files left in the registry are inert.
+# A reservation ends with its guard, however it ended: a file whose pid is gone, or now
+# belongs to a process started after it was written, is inert. `now` is read before `ps`
+# and 2 s allow for the rounding: a doubt keeps the reservation.
 # Heavy commands are recognised by their EXECUTABLE: a shell that merely has
 # "cargo test" in its command line (a waiting loop, a grep) is not one.
 survey() {
-  ps -axo pid=,ppid=,rss=,args= | awk -v guards="$1" -v self="$$" '
+  local now
+  now=$(date +%s)
+  ps -axo pid=,ppid=,rss=,etime=,args= | awk -v guards="$1" -v self="$$" -v now="$now" '
+    function seconds(etime,   part, n) {   # [[dd-]hh:]mm:ss
+      n=split(etime, part, /[-:]/)
+      return part[n] + 60*part[n-1] + (n > 2 ? 3600*part[n-2] : 0) + (n > 3 ? 86400*part[n-3] : 0)
+    }
     function heavy(exe, line) {
       sub(/^.*\//, "", exe)
       if (exe ~ /^(llama-|whisper|mlx_lm|vllm)/ || (exe ~ /^[Pp]ython/ && line ~ /llama-|whisper|mlx_lm|vllm/)) return "model"
@@ -273,11 +283,14 @@ survey() {
       if (exe == "cargo" && line ~ / (build|test|run|bench|check|clippy|nextest)( |$)/) return "other"
       return ""
     }
-    { line=$0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ */, "", line)
-      parent[$1]=$2; rss[$1]=$3; args[$1]=line; kind[$1]=heavy($4, line) }
+    { line=$0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +[-0-9:]+ */, "", line)
+      parent[$1]=$2; rss[$1]=$3; started[$1]=now-seconds($4); args[$1]=line; kind[$1]=heavy($5, line) }
     END {
       n=split(guards, g, " ")
-      for (i=1; i<=n; i++) if ((g[i] in args) && args[g[i]] ~ /guarded_run/) live[g[i]]=1
+      for (i=1; i<=n; i++) {
+        split(g[i], file, ":")
+        if ((file[1] in args) && args[file[1]] ~ /guarded_run/ && started[file[1]] <= file[2]+2) live[file[1]]=1
+      }
       for (q=self; (q in parent) && d++ < 200; q=parent[q]) above[q]=1
       for (p in parent) {
         owner=""; top=""; d=0
@@ -295,10 +308,13 @@ survey() {
     }'
 }
 
-registered_pids() {
-  local file
-  for file in "$REGISTRY"/*; do
-    [[ -f "$file" ]] && valid_counter "${file##*/}" && printf '%s ' "${file##*/}"
+# Prints "pid:time written" for each file of the registry. One that disappears meanwhile
+# belonged to a guard that has just ended.
+registered() {
+  local format=(-f '%m %N') written file
+  stat -c %Y / >/dev/null 2>&1 && format=(-c '%Y %n')   # GNU
+  stat "${format[@]}" "$REGISTRY"/* 2>/dev/null | while read -r written file; do
+    valid_counter "${file##*/}" && printf '%s:%s ' "${file##*/}" "$written"
   done
   return 0
 }
@@ -325,8 +341,10 @@ weigh() {
 }
 weigh_reservation() {   # guard pid, current RSS
   local cap alone builds folder label
-  { read -r cap alone builds folder && IFS= read -r label; } 2>/dev/null <"$REGISTRY/$1" ||
+  if ! { read -r cap alone builds folder && IFS= read -r label; } 2>/dev/null <"$REGISTRY/$1"; then
+    [[ -e "$REGISTRY/$1" ]] || return 0   # that guard ended since the snapshot
     refuse "the reservation of guard $1 is unreadable"
+  fi
   weigh "$cap" "$alone" "$builds" "$folder" "$2" "$label (guard pid $1)"
 }
 weigh_foreign() {       # pid, current RSS, kind, command line
@@ -343,10 +361,13 @@ register() {
   local label="$*" draft="$REGISTRY/.$$.draft"
   label=${label//$'\n'/ }
   mkdir -p -m 700 "$REGISTRY" 2>/dev/null
-  [[ -d "$REGISTRY" && ! -L "$REGISTRY" && -O "$REGISTRY" ]] &&
+  [[ -d "$REGISTRY" && ! -L "$REGISTRY" && -O "$REGISTRY" ]] && REGISTERED=1 &&
     printf '%s %s %s %s\n%s\n' "$MAX_RSS_MB" "$EXCLUSIVE" "$BUILDS" "$HERE" "${label:0:160}" 2>/dev/null >"$draft" &&
     mv -f "$draft" "$REGISTRY/$$" || refuse "the reservation registry $REGISTRY is not usable"
 }
+# Whatever way this guard ends, except being killed outright: see survey().
+REGISTERED=0
+unregister() { [[ $REGISTERED -eq 0 ]] || rm -f "$REGISTRY/$$" "$REGISTRY/.$$.draft"; }
 
 # What a budget refusal advises, from what this command needed before.
 advice() {
@@ -358,7 +379,7 @@ advice() {
 # Decides whether the command may start next to what already runs.
 admit() {
   local table tag p rss kind rest above alone left
-  table=$(survey "$(registered_pids)") || refuse "process monitoring is unavailable"
+  table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
   above=$(awk '$1 == "P" {print $2; exit}' <<<"$table")
   if [[ -n "$above" ]]; then
     read -r rest alone rest <"$REGISTRY/$above" || refuse "the reservation of guard $above is unreadable"
@@ -367,7 +388,7 @@ admit() {
     return 0
   fi
   [[ $CHECK -eq 1 ]] || register "$@"
-  table=$(survey "$(registered_pids)") || refuse "process monitoring is unavailable"
+  table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
   while read -r tag p rss rest; do
     case "$tag" in
       R) weigh_reservation "$p" "$rss" ;;
@@ -418,6 +439,7 @@ stopped() {
   exit 143
 }
 trap stopped INT TERM HUP
+trap unregister EXIT   # set here, not in register(): outgrown() calls that one from a subshell
 classify "$@"
 KEYS=$(peak_keys "$@")
 known=$(known_peak $KEYS)
