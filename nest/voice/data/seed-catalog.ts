@@ -76,7 +76,8 @@ export const VOICE_PROVIDER_SEEDS: VoiceProviderSeed[] = [
     name: 'OpenAI',
     slug: 'openai',
     type: 'openai',
-    capabilities: ['tts', 'stt', 's2s'],
+    // No 'tts': OpenAI shuts its speech models down on 2027-01-06.
+    capabilities: ['stt', 's2s'],
     baseUrl: 'https://api.openai.com/v1',
     website: 'https://openai.com',
     signupUrl: 'https://platform.openai.com/signup',

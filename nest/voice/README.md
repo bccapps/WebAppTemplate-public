@@ -14,7 +14,7 @@ Provides Text-to-Speech (TTS), Speech-to-Text (STT), and Speech-to-Speech (S2S) 
 | Services | `VoiceUserDispatchService`, `voiceUserDispatch` | Dispatch through a USER's own access (ownership, gate, safe target, playable formats) |
 | Services | `VoiceTtsService`, `VoiceSttService`, `VoiceS2sService` | Capability dispatch services |
 | Services | `VoiceCatalogSeederService`, `VoiceConfigRegistrarService` | Bootstrap services |
-| Clients | `GoogleCloudTtsClient`, `AmazonPollyClient` (+ `awsSigV4`), `AzureTtsClient`, `ElevenLabsTtsClient`, `OpenAiTtsClient` | TTS provider clients |
+| Clients | `GoogleCloudTtsClient`, `AmazonPollyClient` (+ `awsSigV4`), `AzureTtsClient`, `ElevenLabsTtsClient` | TTS provider clients |
 | Clients | `GoogleCloudSttClient`, `DeepgramSttClient`, `AssemblyAiSttClient`, `OpenAiWhisperClient` | STT provider clients |
 | Clients | `DeepgramS2sClient`, `ElevenLabsS2sClient`, `GladiaS2sClient`, `OpenAiRealtimeClient` | S2S provider clients (stub) |
 | Controllers | `VoiceProviderCatalogController`, `VoiceAccessController`, `UserVoiceAccessController`, `VoiceTtsController`, `VoiceSttController` | REST API |
@@ -70,12 +70,12 @@ Auth column: `Admin` = `AdminOnlyInterceptor`; `User` = `RequireVoiceOwnerInterc
 - Same as VoiceAccessEntity + `userId` (plain indexed `user_id` column, **no FK** to `users` since 2026-10: voice must not depend on `user`; users are never hard-deleted, only anonymized), unique constraint on (userId, label)
 
 ## Seeded Providers
-google-cloud, aws-polly, azure-tts, elevenlabs, deepgram, assemblyai, openai (TTS + STT + S2S), gladia
+google-cloud, aws-polly, azure-tts, elevenlabs, deepgram, assemblyai, openai (STT + S2S; its TTS was removed on 2026-12-23, OpenAI shuts the models down on 2027-01-06), gladia
 
 ## User dispatch (`VoiceUserDispatchService`)
 Used by the user routes above and by the host apps (AgentHub's `CloudVoicePort`): `synthesize(userId, accessId, request)` and `transcribe(userId, accessId, request)`.
 - The access must be the user's (`user_id`), and `voice_allowUserProviders` must be on. Admin accesses keep their own path (`VoiceTtsService` / `VoiceSttService` / `VoiceS2sService`).
-- TTS asks each provider for a directly playable format: WAV (Google, Azure) or raw 16-bit PCM tagged `audio/L16;rate=N;channels=1` (Polly 16 kHz, ElevenLabs 16 kHz, OpenAI 24 kHz). The whole buffer is returned (no client streams).
+- TTS asks each provider for a directly playable format: WAV (Google, Azure) or raw 16-bit PCM tagged `audio/L16;rate=N;channels=1` (Polly 16 kHz, ElevenLabs 16 kHz). The whole buffer is returned (no client streams).
 - Voice: the request's `voice`, else `providerConfig.voice`, else a default per provider, language and `gender`. `language` `fr` becomes `fr-FR` for the providers that want a locale.
 - **The server calls the provider with the user's key, so the target is constrained**: `baseUrlOverride` must be `https`, a public DNS name (no IP literal, no `localhost`, no `.local` / `.internal` / `.lan` ... suffix, no embedded credentials), and `providerConfig.region` a plain region id. Checked when the access is saved and again before each call. DNS is not resolved: a public name pointing to a private address is not detected.
 
@@ -87,10 +87,9 @@ Used by the user routes above and by the host apps (AgentHub's `CloudVoicePort`)
 - Ciphertext that does not authenticate (wrong master key, wrong namespace) makes `getAccessWithSecrets` throw: it is never used as a credential. Changing `CRYPT_DB_MASTER_KEY` therefore makes existing accesses unusable until the keys are typed again.
 - Rows never read or saved stay in plaintext: there is no bulk migration (no row is rewritten behind your back).
 
-## Amazon Polly (SigV4) and OpenAI TTS
+## Amazon Polly (SigV4)
 - `AmazonPollyClient`: `POST https://polly.<region>.amazonaws.com/v1/speech`, signed with `awsSigV4.ts` (hand-written, `crypto` only, header-based `AWS4-HMAC-SHA256`, tested against the AWS documentation example and test-suite vectors; no SDK dependency). `username` = access key id, `password` = secret access key; region from `providerConfig.region` (else the base URL host, else `us-east-1`); optional `providerConfig.engine` (`standard`, `neural`, `long-form`, `generative`) and `providerConfig.voice`. Temporary credentials (session token) are not supported yet. The seeded base URL is `https://polly.{region}.amazonaws.com`.
-- `OpenAiTtsClient`: `POST <baseUrl>/audio/speech` with the access key as bearer. Model `gpt-4o-mini-tts` by default (`providerConfig.model` overrides, e.g. `tts-1`); OpenAI announces the shutdown of `tts-1`, `tts-1-hd` and `gpt-4o-mini-tts` on 2027-01-06 (replacement: Realtime API, not a drop-in). Voices: `alloy ash ballad coral echo fable nova onyx sage shimmer verse marin cedar` (`tts-1*` only `alloy ash coral echo fable onyx nova sage shimmer`); defaults `coral` (female) / `onyx` (male). Formats: `pcm` (raw 24 kHz 16-bit LE mono), `wav`, `mp3`, `opus`. `providerConfig.instructions` is sent to `gpt-*` models only, `speed` to `tts-1*` only. Input up to 4096 characters.
-- Both use plain `fetch` with a 30 s timeout (`throttledFetchJson` only returns JSON, these answer audio).
+- It uses plain `fetch` with a 30 s timeout (`throttledFetchJson` only returns JSON, Polly answers audio).
 
 ## Config Schema (`voice` module)
 - `voice_defaultTtsAccessId` — Default TTS access ID

@@ -67,10 +67,6 @@ const DEFAULT_VOICES: Record<string, Record<string, Record<Gender, string>>> = {
   elevenlabs: {
     '*': { female: 'EXAVITQu4vr4xnSDxMaL', male: 'pNInz6obpgDQGcFmaJgB' },
   },
-  // OpenAI voices are multilingual (optimised for English); `onyx` also exists on the tts-1 models.
-  openai: {
-    '*': { female: 'coral', male: 'onyx' },
-  },
 };
 
 /** Voice to use when the request names none: the access' `providerConfig.voice`, else a default per provider / language / gender. */
@@ -97,16 +93,15 @@ export function playableFormat(providerType: string): 'wav' | 'pcm' | undefined 
       return 'wav';
     case 'aws-polly':
     case 'elevenlabs':
-    case 'openai':
       return 'pcm';
     default:
       return undefined;
   }
 }
 
-/** Sample rate of the raw PCM each provider returns for `pcm` (Polly 16 kHz, ElevenLabs `pcm_16000`, OpenAI 24 kHz). */
+/** Sample rate of the raw PCM each provider returns for `pcm` (Polly 16 kHz, ElevenLabs `pcm_16000`). */
 export function pcmRateFor(providerType: string): number {
-  return providerType === 'aws-polly' || providerType === 'elevenlabs' ? 16000 : 24000; // OpenAI pcm: 24 kHz
+  return providerType === 'aws-polly' || providerType === 'elevenlabs' ? 16000 : 24000;
 }
 
 /** Content type voice-live decodes: `audio/wav`, or `audio/L16;rate=N;channels=1` for raw PCM. */

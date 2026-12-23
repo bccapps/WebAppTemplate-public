@@ -33,7 +33,6 @@ import { GoogleCloudTtsClient } from './services/clients/GoogleCloudTtsClient';
 import { AmazonPollyClient } from './services/clients/AmazonPollyClient';
 import { AzureTtsClient } from './services/clients/AzureTtsClient';
 import { ElevenLabsTtsClient } from './services/clients/ElevenLabsTtsClient';
-import { OpenAiTtsClient } from './services/clients/OpenAiTtsClient';
 
 // STT clients
 import { GoogleCloudSttClient } from './services/clients/GoogleCloudSttClient';
@@ -81,7 +80,6 @@ import { VoiceSttController } from './controllers/VoiceSttController';
     AmazonPollyClient,
     AzureTtsClient,
     ElevenLabsTtsClient,
-    OpenAiTtsClient,
     // STT clients
     GoogleCloudSttClient,
     DeepgramSttClient,

@@ -25,12 +25,12 @@ function stt(access: Access | null) {
   return { service: new VoiceSttService(accessService as never, none, none, none, whisper as never), whisper, accessService };
 }
 function tts(access: Access | null) {
-  const openAi = { synthesize: jest.fn(async () => ({ audio: Buffer.alloc(1), contentType: 'audio/mpeg' })) };
+  const google = { synthesize: jest.fn(async () => ({ audio: Buffer.alloc(1), contentType: 'audio/mpeg' })) };
   const none = {} as never;
   const accessService = { getAccessWithSecrets: jest.fn(async () => access) };
-  return { service: new VoiceTtsService(accessService as never, none, none, none, none, openAi as never), openAi, accessService };
+  return { service: new VoiceTtsService(accessService as never, google as never, none, none, none), google, accessService };
 }
-const provider = (capabilities: string[]) => ({ name: SECRET_PROVIDER_NAME, type: 'openai', capabilities, baseUrl: '' });
+const provider = (capabilities: string[]) => ({ name: SECRET_PROVIDER_NAME, type: capabilities.includes('tts') ? 'google-cloud' : 'openai', capabilities, baseUrl: '' });
 const access = (p: Access['provider']): Access => ({ id: 1, label: 'l', provider: p });
 
 describe.each([
