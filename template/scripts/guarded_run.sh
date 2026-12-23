@@ -23,8 +23,9 @@
 # OPTIONS (defaults in brackets)
 #   --kill-free PCT       kill the command if free memory falls below     [25]
 #   --max-swap-growth MB  kill if swap used grows by more than this       [2048]
-#   --max-rss-mb MB       kill if the command's process TREE exceeds this [6144];
-#                         it is also what the command reserves (see below)
+#   --max-rss-mb MB       kill if the command's process TREE exceeds this; it is also
+#                         what the command reserves [what it needed before, see KNOWN
+#                         PEAKS; else 6144]
 #   --exclusive           run alone: refuse if anything heavy runs, and make every
 #                         other guarded command refuse until this one ends
 #   --interval S          sampling period in seconds                      [2]
@@ -61,6 +62,18 @@
 #     back/: it does not meet a build of front/.
 #   A guard started by a guarded command is covered by the reservation above it.
 #
+# KNOWN PEAKS
+#   The guard notes the peak of every command that succeeds, or that it kills for its RSS.
+#   Known peak: the highest of the last 30 days, for the same command in the same folder,
+#   else for 3 or more that differ only by the files they name. A quarter is added to it,
+#   and the result is at least 2048 MB: a small rebuild says little about a full one.
+#   - Without --max-rss-mb, the command reserves that, never more than 6144. It is a guess:
+#     a command that outgrows it goes on with 6144 if the budget allows it, else it is
+#     killed, and its new peak is noted.
+#   - An explicit --max-rss-mb is a limit and stays as given; a refusal, and the last line
+#     of a run that reserved too much, say what would be enough.
+#   Kept in ~/.cache/guarded_run/peaks, as checksums: no command line is written there.
+#
 # WHAT IS MEASURED
 #   Available memory, for every decision to start: free, inactive, speculative and
 #   purgeable pages (Linux: MemAvailable).
@@ -81,18 +94,21 @@
 # Every kill prints one "GUARD KILLED:" line. Unreadable monitoring refuses startup.
 set -uo pipefail
 
-KILL_FREE=25 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=6144 INTERVAL=2
+DEFAULT_CAP_MB=6144   # reserved when neither --max-rss-mb nor a known peak says better
+KILL_FREE=25 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=$DEFAULT_CAP_MB INTERVAL=2
 EXCLUSIVE=0 CHECK=0
+GUESS=1               # no explicit --max-rss-mb: known peaks may set the reservation
 KEEP_MB=6144          # available memory to keep: under a pressure warning, and once every reservation is used up
 FOREIGN_CAP_MB=6144   # reservation assumed for a heavy command run without the guard
-REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # both variables are for the tests
+REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # these three variables are for the tests
 PROC=${GUARD_PROC:-/proc}
+PEAKS=${GUARD_PEAKS:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/guarded_run/peaks}
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --min-free) echo "[guard] --min-free has no effect any more: memory pressure decides" >&2; shift 2 ;;
     --kill-free) KILL_FREE=$2; shift 2 ;;
     --max-swap-growth) MAX_SWAP_GROWTH=$2; shift 2 ;;
-    --max-rss-mb) MAX_RSS_MB=$2; shift 2 ;;
+    --max-rss-mb) MAX_RSS_MB=$2; GUESS=0; shift 2 ;;
     --exclusive) EXCLUSIVE=1; shift ;;
     --check) CHECK=1; shift ;;
     --interval) INTERVAL=$2; shift 2 ;;
@@ -199,6 +215,41 @@ classify_flutter_test() {
   [[ $named -eq 1 ]] || EXCLUSIVE=1
 }
 
+checksum() { printf '%s\n%s' "$HERE" "$1" | cksum | tr ' ' -; }
+# Prints two keys for a command: itself, and itself whatever the files it names.
+peak_keys() {
+  local tool=${1##*/} arg similar="" exact="$*"
+  shift
+  for arg in "$@"; do
+    [[ "$arg" == */* || "$arg" == *.* ]] && arg="<files>"
+    [[ "$arg" == "<files>" && "$similar" == *"<files> " ]] || similar+="$arg "
+  done
+  echo "$(checksum "$exact") $(checksum "$tool $similar")"
+}
+# The known peak (MB) of a command from its two keys, 0 when there is none. One line of the
+# file per run: epoch, both keys, peak.
+known_peak() {
+  [[ -r "$PEAKS" ]] || { echo 0; return; }
+  awk -v since="$(($(date +%s) - 30*86400))" -v exact="$1" -v similar="$2" '
+    NF != 4 || $1 < since || $4 !~ /^[0-9]+$/ {next}
+    $2 == exact {n++; if ($4+0 > same) same=$4+0}
+    $3 == similar {m++; if ($4+0 > like) like=$4+0}
+    END {print (n ? same : m >= 3 ? like : 0)+0}' "$PEAKS"
+}
+# What to reserve for a known peak, 0 without one.
+enough_for() {
+  local mb=$(( ($1*5/4 + 99) / 100 * 100 ))
+  [[ $1 -eq 0 ]] && mb=0 || { [[ $mb -ge 2048 ]] || mb=2048; }
+  echo "$mb"
+}
+# Never makes a command fail: without a usable file, nothing is known, that is all.
+note_peak() {
+  [[ $1 -gt 0 ]] || return 0
+  mkdir -p -m 700 "${PEAKS%/*}" 2>/dev/null
+  { echo "$(date +%s) $KEYS $1" >>"$PEAKS"; } 2>/dev/null || return 0
+  [[ $(wc -l <"$PEAKS") -le 4000 ]] || { tail -n 2000 "$PEAKS" >"$PEAKS.$$" && mv -f "$PEAKS.$$" "$PEAKS"; }
+}
+
 # Reads one `ps` snapshot against the registered guard pids ($1) and prints:
 #   P pid                 a registered guard this one runs under
 #   R pid rss_mb          another registered guard, with the RSS of its tree
@@ -297,6 +348,13 @@ register() {
     mv -f "$draft" "$REGISTRY/$$" || refuse "the reservation registry $REGISTRY is not usable"
 }
 
+# What a budget refusal advises, from what this command needed before.
+advice() {
+  if [[ $enough -eq 0 ]]; then echo "Wait, or lower --max-rss-mb if this command really needs less."
+  elif [[ $enough -lt $MAX_RSS_MB ]]; then echo "It peaked at $known MB before: --max-rss-mb $enough is enough."
+  else echo "Wait: it peaked at $known MB before, this reservation is not too large."; fi
+}
+
 # Decides whether the command may start next to what already runs.
 admit() {
   local table tag p rss kind rest above alone left
@@ -320,7 +378,19 @@ admit() {
   # Read after the trees' RSS: memory taken in between is counted twice, never missed.
   available=$(available_mb) && valid_counter "$available" || refuse "memory monitoring is unavailable"
   left=$((available - promised - MAX_RSS_MB))
-  [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB reserved by $others running command(s) - $MAX_RSS_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. Wait, or lower --max-rss-mb if this command really needs less."
+  [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB reserved by $others running command(s) - $MAX_RSS_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. $(advice)"
+}
+
+# The command holds $1 MB, more than it reserved. When that was a guess, it gets the default
+# reservation if the budget allows it: `admit` decides as for a start, less the memory held.
+outgrown() {
+  local held=$1; shift
+  [[ $GUESS -eq 1 && $held -le $DEFAULT_CAP_MB ]] || return 0
+  GUESS=0
+  ( MAX_RSS_MB=$DEFAULT_CAP_MB promised=$((-held)); admit "$@" ) 2>/dev/null || return 0
+  echo "[guard] $held MB, over the $MAX_RSS_MB MB expected from past runs: $DEFAULT_CAP_MB MB reserved instead" >&2
+  MAX_RSS_MB=$DEFAULT_CAP_MB
+  return 1
 }
 
 # A sandbox may hide ps or sysctl while other counters remain readable. Never
@@ -349,6 +419,11 @@ stopped() {
 }
 trap stopped INT TERM HUP
 classify "$@"
+KEYS=$(peak_keys "$@")
+known=$(known_peak $KEYS)
+valid_counter "$known" || known=0
+enough=$(enough_for "$known")
+if [[ $GUESS -eq 1 && $enough -gt 0 && $enough -lt $DEFAULT_CAP_MB ]]; then MAX_RSS_MB=$enough; else GUESS=0; fi
 admit "$@"
 [[ $CHECK -eq 0 ]] || exit 0
 mode="next to $others other(s)"; [[ $EXCLUSIVE -eq 1 ]] && mode="alone"
@@ -375,11 +450,12 @@ while kill -0 "$pid" 2>/dev/null; do
   elif [[ "$pressure" -ge 4 ]]; then reason="critical memory pressure"; code=90
   elif [[ "$f" -lt "$KILL_FREE" ]]; then reason="free memory ${f}% < ${KILL_FREE}%"; code=90
   elif [[ "$g" -gt "$MAX_SWAP_GROWTH" ]]; then reason="swap grew by ${g} MB > ${MAX_SWAP_GROWTH} MB"; code=91
-  elif [[ "$r" -gt "$MAX_RSS_MB" ]];     then reason="process tree RSS ${r} MB > ${MAX_RSS_MB} MB"; code=92
+  elif [[ "$r" -gt "$MAX_RSS_MB" ]] && outgrown "$r" "$@"; then reason="process tree RSS ${r} MB > ${MAX_RSS_MB} MB"; code=92
   fi
   if [[ -n "$reason" ]]; then
     echo "GUARD KILLED: $reason — command: $*" >&2
     kill_tree; wait "$pid" 2>/dev/null
+    [[ $code -ne 92 ]] || note_peak "$peak"
     echo "[guard] lowest free ${low}%, peak tree RSS ${peak} MB" >&2
     exit "$code"
   fi
@@ -390,5 +466,11 @@ if current_swap=$(swap_used_mb) && valid_counter "$current_swap"; then
 else
   growth="unavailable after command exit"
 fi
-echo "[guard] done rc=$rc (lowest free ${low}%, peak tree RSS ${peak} MB, swap +${growth})" >&2
+hint=""
+if [[ $rc -eq 0 && $peak -gt 0 ]]; then
+  note_peak "$peak"
+  enough=$(enough_for $((peak > known ? peak : known)))
+  [[ $enough -ge $MAX_RSS_MB ]] || hint="; $MAX_RSS_MB MB reserved, --max-rss-mb $enough is enough"
+fi
+echo "[guard] done rc=$rc (lowest free ${low}%, peak tree RSS ${peak} MB, swap +${growth}$hint)" >&2
 exit "$rc"

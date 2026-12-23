@@ -51,6 +51,7 @@ class GuardedRunTest(unittest.TestCase):
         self.command("uname", "echo Darwin")
         self.command("memory_pressure", "echo 'System-wide memory free percentage: 80%'")
         self.registry = self.root / "registry"
+        self.peaks = self.root / "cache" / "peaks"
         self.command("sysctl", SYSCTL)
         self.available(25000)
         self.command("ps", "echo '1 0 1000 launchd'")
@@ -87,7 +88,8 @@ class GuardedRunTest(unittest.TestCase):
     def environment(self) -> dict[str, str]:
         """Fake probes first in PATH, and a registry private to this test."""
         return {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin",
-                "GUARD_REGISTRY": str(self.registry), "GUARD_PROC": str(self.root / "proc")}
+                "GUARD_REGISTRY": str(self.registry), "GUARD_PROC": str(self.root / "proc"),
+                "GUARD_PEAKS": str(self.peaks)}
 
     def start(self, *command: str, options: tuple[str, ...] = (), cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Run the guard around `command`, whose tool is a stand-in that only exits 0."""
@@ -209,6 +211,104 @@ class GuardedRunTest(unittest.TestCase):
         self.assertRefused(self.start("cargo", "test"), "memory budget: 14500 MB available")
         self.processes(self.reserve(100, cap=3000))
         self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "3000")))
+
+    # --- known peaks ---
+
+    def peak(self, megabytes: int, *command: str, options: tuple[str, ...] = (), code: int = 0) -> subprocess.CompletedProcess[str]:
+        """Run `command`, which holds `megabytes` as long as the guard needs to see it."""
+        listing = self.root / "ps.txt"
+        if not listing.exists():
+            self.processes()
+        row = f'{{print $1, $2, (index($0, "/bin/{command[0]} ") ? {megabytes * 1024} : 0)}}'
+        held = f"/bin/ps -axo pid=,ppid=,args= | awk '{row}'"
+        self.command("ps", f'case "$*" in *args=*) cat "{listing}" ;; *) {held} ;; esac')
+        self.marker.unlink(missing_ok=True)
+        self.command(command[0], f'touch "{self.marker}"; /bin/sleep 1; exit {code}')
+        result = self.start(*command, options=options)
+        self.command(command[0], "exit 0")
+        return result
+
+    def assertReserves(self, megabytes: int, result: subprocess.CompletedProcess[str]) -> None:
+        self.assertIn(f"rss>{megabytes}MB", result.stderr)
+
+    def testAKnownPeakReplacesTheDefaultReservation(self) -> None:
+        self.assertReserves(6144, self.peak(2400, "cargo", "test"))
+        self.assertReserves(3000, self.start("cargo", "test"))
+        self.assertReserves(6144, self.start("cargo", "build"))
+
+    def testTheHighestPeakCountsWithAFloor(self) -> None:
+        self.peak(300, "cargo", "test")
+        self.assertReserves(2048, self.start("cargo", "test"))
+        self.peak(2400, "cargo", "test")
+        self.peak(300, "cargo", "test")
+        self.assertReserves(3000, self.start("cargo", "test"))
+
+    def testAPeakBelongsToItsFolder(self) -> None:
+        self.peak(2400, "cargo", "test")
+        (self.root / "other").mkdir()
+        self.assertReserves(6144, self.start("cargo", "test", cwd=self.root / "other"))
+
+    def testThreeSimilarCommandsAreEnoughToKnow(self) -> None:
+        for name, megabytes in (("a", 2400), ("b", 2000)):
+            self.peak(megabytes, "npx", "jest", f"src/{name}.spec.ts")
+        self.assertReserves(6144, self.start("npx", "jest", "src/d.spec.ts"))
+        self.peak(2000, "npx", "jest", "src/c.spec.ts", "src/e.spec.ts")
+        self.assertReserves(3000, self.start("npx", "jest", "src/d.spec.ts"))
+        self.assertReserves(6144, self.start("npx", "jest"))
+
+    def testAFailedRunSaysNothing(self) -> None:
+        self.assertEqual(self.peak(2400, "cargo", "test", code=1).returncode, 1)
+        self.assertReserves(6144, self.start("cargo", "test"))
+
+    def testOldOrDamagedLinesAreIgnored(self) -> None:
+        self.peak(2400, "cargo", "test")
+        _, exact, similar, _ = self.peaks.read_text().split()
+        self.peaks.write_text(f"1000 {exact} {similar} 2400\n{int(time.time())} {exact} {similar} much\nnoise\n")
+        self.assertReserves(6144, self.start("cargo", "test"))
+
+    def testAnExplicitReservationStaysALimit(self) -> None:
+        self.peak(2400, "cargo", "test")
+        self.assertReserves(5000, self.start("cargo", "test", options=("--max-rss-mb", "5000")))
+        killed = self.peak(3500, "cargo", "test", options=("--max-rss-mb", "3000"))
+        self.assertEqual(killed.returncode, 92, killed.stderr)
+        self.assertReserves(4400, self.start("cargo", "test"))
+
+    def testAdviceComesFromTheKnownPeak(self) -> None:
+        self.assertIn("--max-rss-mb 3000 is enough", self.peak(2400, "cargo", "test").stderr)
+        self.processes(self.reserve(100), self.reserve(101))
+        self.available(20000)
+        self.assertRefused(self.start("cargo", "test", options=("--max-rss-mb", "5000")), "--max-rss-mb 3000 is enough")
+        self.assertRefused(self.start("cargo", "test", options=("--max-rss-mb", "2500")), "not too large")
+
+    def testAnOutgrownGuessGoesOnWhenThereIsRoom(self) -> None:
+        self.peak(2400, "cargo", "test")
+        grown = self.peak(3500, "cargo", "test")
+        self.assertStarted(grown)
+        self.assertReserves(3000, grown)
+        self.assertIn("6144 MB reserved instead", grown.stderr)
+        self.assertReserves(4400, self.start("cargo", "test"))
+
+    def testAnOutgrownGuessIsKilledWithoutRoom(self) -> None:
+        self.peak(2400, "cargo", "test")
+        # Another command holds a reservation: there is room for the 3000 MB expected, no longer for 6144 once started.
+        self.processes(self.reserve(100))
+        bodies = []
+        for megabytes in (14000, 15500):
+            self.available(megabytes)
+            bodies.append((self.root / "bodies" / "vm_stat").read_text())
+        self.command("vm_stat", f'if [ -e "{self.marker}" ]; then\n{bodies[0]}else\n{bodies[1]}fi')
+        killed = self.peak(3500, "cargo", "test")
+        self.assertReserves(3000, killed)
+        self.assertEqual(killed.returncode, 92, killed.stderr)
+
+    def testAnUnusableCacheChangesNothing(self) -> None:
+        self.peaks.parent.write_text("a file where the folder should be")
+        self.assertStarted(self.peak(2400, "cargo", "test"))
+        self.assertReserves(6144, self.start("cargo", "test"))
+
+    def testNoCommandLineIsKept(self) -> None:
+        self.peak(2400, "env", "TOKEN=secret", "cargo", "test")
+        self.assertNotIn("secret", self.peaks.read_text())
 
     def testAloneOnlyThePressureDecides(self) -> None:
         self.available(2000)
