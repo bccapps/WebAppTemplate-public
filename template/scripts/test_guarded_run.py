@@ -279,9 +279,16 @@ class GuardedRunTest(unittest.TestCase):
         for name, megabytes in (("a", 2400), ("b", 2000)):
             self.peak(megabytes, "npx", "jest", f"src/{name}.spec.ts")
         self.assertReserves(3072, self.start("npx", "jest", "src/d.spec.ts"))
-        self.peak(2000, "npx", "jest", "src/c.spec.ts", "src/e.spec.ts")
-        self.assertReserves(3000, self.start("npx", "jest", "src/d.spec.ts"))
+        self.peak(2200, "npx", "jest", "src/c.spec.ts", "src/e.spec.ts")
+        self.assertReserves(2800, self.start("npx", "jest", "src/d.spec.ts"))
         self.assertReserves(3072, self.start("npx", "jest"))
+
+    def testOneGiantRunDoesNotWeighOnSimilarCommands(self) -> None:
+        # 2026-12-24: 900 test files in one run had every small `flutter test` reserve 6 GB.
+        for name, megabytes in (("a", 2000), ("giant", 6000), ("b", 2100), ("c", 2200)):
+            self.peak(megabytes, "npx", "jest", f"src/{name}.spec.ts")
+        self.assertReserves(2800, self.start("npx", "jest", "src/d.spec.ts"))
+        self.assertReserves(6144, self.start("npx", "jest", "src/giant.spec.ts"))
 
     def testAFailedRunSaysNothing(self) -> None:
         self.assertEqual(self.peak(2400, "cargo", "test", code=1).returncode, 1)
@@ -312,7 +319,7 @@ class GuardedRunTest(unittest.TestCase):
         self.peak(2400, "cargo", "test")
         self.command("ps", f'cat "{self.root / "ps.txt"}"')
         self.processes(self.reserve(100), self.reserve(101))
-        self.assertRefused(self.start("cargo", "test"), "it peaked at 2400 MB before")
+        self.assertRefused(self.start("cargo", "test"), "it peaks around 2400 MB")
 
     def testAnOutgrownReservationFollowsTheCommand(self) -> None:
         self.peak(2400, "cargo", "test")
@@ -468,6 +475,9 @@ class GuardedRunTest(unittest.TestCase):
             ("ollama", "run", "x"),
             ("llama-cli", "-m", "x.gguf"),
             ("env", "A=1", "flutter", "test", "--tags", "manual_verify_kokoro", "test/a_test.dart"),
+            ("flutter", "test", "--no-pub", "--run-skipped", "test/a_test.dart"),
+            ("dart", "test", "--tags=manual_bench_x"),
+            ("tools/voice_sessions/run_bench.sh",),
             ("flutter", "test", "test/services/voice/conversation_scenarios_test.dart"),
             ("flutter", "test", "test/services/voice/conversation_scenarios_fake_test.dart"),
         ):
@@ -478,6 +488,10 @@ class GuardedRunTest(unittest.TestCase):
         self.processes(self.reserve(100, cap=100, builds=1))
         for command in (
             ("flutter", "test", "--no-pub", "test/a_test.dart"),
+            # Portions of a suite, file by file: one name used to hold every project (2026-12-24).
+            ("flutter", "test", "-j", "2", "test/a_test.dart", "test/manual_verify_x_test.dart", "test/aicm_bench_test.dart"),
+            ("flutter", "test", "--exclude-tags", "manual_verify_x", "test/acoustic_replay_test.dart"),
+            ("dart", "test", "test/replay_test.dart"),
             ("flutter", "test", "--exclude-tags", "parity", "test/conversation_scenarios_fake_test.dart"),
             ("python3", "-m", "unittest", "tools.test_guarded_run"),
             ("npx", "jest", "src/workbench.test.ts"),

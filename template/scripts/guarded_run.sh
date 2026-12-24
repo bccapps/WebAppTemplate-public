@@ -47,7 +47,10 @@
 #   - an exclusive command next to anything heavy. Besides --exclusive, classify()
 #     recognises model tools, benches, replays, python scripts, `cargo run` and
 #     the real-time conversation tests when they are named (a busy CPU falsifies their
-#     timings). A whole suite is not exclusive: it would hold every project for its duration;
+#     timings). A whole suite is not exclusive: it would hold every project for its duration.
+#     Nor do the other files given to `flutter test` or `dart test` count: a manual_* test is
+#     skipped without --run-skipped, and one bench or replay among 200 files is a test like
+#     the others. A test that measures time asks for --exclusive;
 #   - anything next to an exclusive command, or next to a running local model
 #     (llama-*, whisper*, ollama, mlx_lm, vllm);
 #   - two builds in the same project folder: `flutter test`, `flutter build`,
@@ -62,8 +65,9 @@
 #   What a command reserves is an estimate; --max-rss-mb is its limit. The estimate is:
 #   - its known peak plus a quarter, at least 2048 MB (a small rebuild says little about a
 #     full one). The guard notes the peak of every command that succeeds, or that it kills
-#     for its RSS. Known peak: the highest of the last 30 days, for the same command in the
-#     same folder, else for 3 or more that differ only by the files they name;
+#     for its RSS. Known peak, over the last 30 days: the highest of the same command in the
+#     same folder, else the median of 3 or more that differ only by the files they name (one
+#     giant run would otherwise weigh on every small one; 98 % of 253 runs fitted);
 #   - else --max-rss-mb when it is given;
 #   - else GUESS_MB, more than what five runs out of six needed (466 runs, 2026-12-24).
 #   Never more than the limit. A command that outgrows its reservation gets a quarter more
@@ -207,6 +211,7 @@ tree_usage() {
 BUILDS=1
 HERE=$(pwd -P)
 ALONE='manual_(verify|measure|bench)|--run-skipped|smoke_test|voice_sessions/|replay_|_replay|[^a-z]bench|[ /](audiveris|homr)(-run)? '
+MANUAL_RUN=' --run-skipped | (--tags|-t)[ =][^ ]*manual_'
 REALTIME='conversation_scenarios_(core_shadow_)?test|conversation_scenarios_fake_test'
 NO_PARITY='conversation_scenarios_fake_test.*exclude-tags[ =]parity|exclude-tags[ =]parity.*conversation_scenarios_fake_test'
 PY_TESTS=' -m (pytest|unittest) '
@@ -222,7 +227,9 @@ classify() {
     done ;;
   esac
   local tool=${1:-} line=" $* "
-  [[ "$line" =~ $ALONE ]] && EXCLUSIVE=1
+  if [[ "${tool##*/}" =~ ^(flutter|dart)$ && "$line" == *" test "* ]]; then
+    [[ "$line" =~ $MANUAL_RUN ]] && EXCLUSIVE=1
+  elif [[ "$line" =~ $ALONE ]]; then EXCLUSIVE=1; fi
   [[ "$line" =~ $REALTIME && ! "$line" =~ $NO_PARITY ]] && EXCLUSIVE=1
   case "${tool##*/}" in
     cargo) BUILDS=0; [[ "$line" == *" run "* ]] && EXCLUSIVE=1 ;;
@@ -250,11 +257,11 @@ peak_keys() {
 # file per run: epoch, both keys, peak.
 known_peak() {
   [[ -r "$PEAKS" ]] || { echo 0; return; }
-  awk -v since="$(($(date +%s) - 30*86400))" -v exact="$1" -v similar="$2" '
+  LC_ALL=C sort -n -k4,4 "$PEAKS" | awk -v since="$(($(date +%s) - 30*86400))" -v exact="$1" -v similar="$2" '
     NF != 4 || $1 < since || $4 !~ /^[0-9]+$/ {next}
-    $2 == exact {n++; if ($4+0 > same) same=$4+0}
-    $3 == similar {m++; if ($4+0 > like) like=$4+0}
-    END {print (n ? same : m >= 3 ? like : 0)+0}' "$PEAKS"
+    $2 == exact {same=$4}
+    $3 == similar {like[m++]=$4}
+    END {print (same ? same : m >= 3 ? like[int(m/2)] : 0)+0}'
 }
 # What to reserve for a peak, 0 without one.
 enough_for() {
@@ -392,7 +399,7 @@ unregister() { [[ $REGISTERED -eq 0 ]] || rm -f "$REGISTRY/$$" "$REGISTRY/.$$.dr
 # What a budget refusal advises, from what this command needed before.
 advice() {
   if [[ $known -eq 0 ]]; then echo "Wait, or give a lower --max-rss-mb if this command really needs less."
-  else echo "Wait: it peaked at $known MB before, this reservation is not too large."; fi
+  else echo "Wait: it peaks around $known MB, this reservation is not too large."; fi
 }
 
 # Decides whether the command may start next to what already runs.
