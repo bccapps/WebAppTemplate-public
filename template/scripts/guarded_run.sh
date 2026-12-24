@@ -10,10 +10,10 @@
 # =============================================================================
 
 # guarded_run.sh — run a potentially memory-hungry command (flutter test, a
-# build, a replay, a bench, an LLM/TTS/STT smoke test) under a unified-memory guard.
-# This machine's memory is unified (CPU + GPU share it): a test or build that runs
-# away does not fail on its own, it swaps the whole machine to a halt.
-# CLAUDE.md makes this wrapper MANDATORY for every such command.
+# build, a replay, a bench, an LLM/TTS/STT smoke test) under a memory guard.
+# A test or build that runs away does not fail on its own, it swaps the whole machine
+# to a halt; all the more where CPU and GPU share the memory (Apple silicon).
+# CLAUDE.md makes this wrapper MANDATORY for every such command. macOS and Linux.
 # AICompanion (tools/), Maestro (tools/) and the VXFramework web template (scripts/)
 # carry the same file and share one memory budget: change the three together.
 #
@@ -21,14 +21,12 @@
 #   guarded_run.sh [options] -- <command> [args...]
 #
 # OPTIONS (defaults in brackets)
-#   --kill-free PCT       kill the command if free memory falls below     [25]
-#   --max-swap-growth MB  kill if swap used grows by more than this       [2048]
-#   --max-rss-mb MB       kill if the command's process TREE exceeds this; it is also
-#                         what the command reserves [what it needed before, see KNOWN
-#                         PEAKS; else 6144]
+#   --max-rss-mb MB       kill if the command's process TREE exceeds this  [6144]
+#   --kill-free PCT       kill the command if free memory falls below      [macOS 25, Linux 10]
+#   --max-swap-growth MB  kill if swap used grows by more than this        [2048]
 #   --exclusive           run alone: refuse if anything heavy runs, and make every
 #                         other guarded command refuse until this one ends
-#   --interval S          sampling period in seconds                      [2]
+#   --interval S          sampling period in seconds                       [2]
 #   --check               only decide: exit 0 if the command could start now, 3 if
 #                         not. Runs and reserves nothing. For a hook that vets commands
 #                         started without the guard, so that it has no rule of its own
@@ -36,23 +34,20 @@
 #
 # STARTING
 #   Refused when the kernel reports critical memory pressure, or a warning with less
-#   than KEEP_MB [6144] available. The warning alone is common with browsers and IDEs open.
+#   than WARN_MB available. The warning alone is common with browsers and IDEs open.
 #   Also refused below --kill-free, where the command would be killed at once.
 #
 # RUNNING SEVERAL COMMANDS AT ONCE
 #   A busy CPU only slows things down; memory is what freezes the machine. So the
-#   guard budgets memory and ignores CPU load. Each guarded command reserves its
-#   --max-rss-mb in a per-user registry. When something heavy already runs, a new
-#   command starts only if
-#     available memory - what the others may still claim - its own --max-rss-mb
-#   leaves KEEP_MB. A lower, realistic --max-rss-mb therefore lets more commands run
-#   together (and is enforced: over it, killed).
-#   A heavy command started without this guard counts for FOREIGN_CAP_MB: survey()
-#   recognises Flutter, cargo, Xcode, Gradle, jest, vitest, tsc and web builds.
+#   guard budgets memory and ignores CPU load. Each guarded command reserves memory in a
+#   per-user registry. When something heavy already runs, a new command starts only if
+#     available memory - what the others may still claim - its own reservation
+#   leaves KEEP_MB. Alone, no budget applies.
 #   Three cases are refused whatever the memory:
 #   - an exclusive command next to anything heavy. Besides --exclusive, classify()
 #     recognises model tools, benches, replays, python scripts, `cargo run` and
-#     the real-time conversation tests (a busy CPU falsifies their timings);
+#     the real-time conversation tests when they are named (a busy CPU falsifies their
+#     timings). A whole suite is not exclusive: it would hold every project for its duration;
 #   - anything next to an exclusive command, or next to a running local model
 #     (llama-*, whisper*, ollama, mlx_lm, vllm);
 #   - two builds in the same project folder: `flutter test`, `flutter build`,
@@ -60,31 +55,45 @@
 #     its own target), dart test, jest, vitest, tsc, eslint, go, pytest and the npm
 #     scripts test, lint and typecheck are not concerned. `npm --prefix back` works in
 #     back/: it does not meet a build of front/.
+#   None of the three outlives the work it protects: see NOTHING BLOCKS FOR EVER.
 #   A guard started by a guarded command is covered by the reservation above it.
-#   A guard removes its reservation when it ends. One killed outright leaves it behind,
-#   and its pid is given to another process later: a reservation counts only while its pid
-#   belongs to a process at least as old as the file.
 #
-# KNOWN PEAKS
-#   The guard notes the peak of every command that succeeds, or that it kills for its RSS.
-#   Known peak: the highest of the last 30 days, for the same command in the same folder,
-#   else for 3 or more that differ only by the files they name. A quarter is added to it,
-#   and the result is at least 2048 MB: a small rebuild says little about a full one.
-#   - Without --max-rss-mb, the command reserves that, never more than 6144. It is a guess:
-#     a command that outgrows it goes on with 6144 if the budget allows it, else it is
-#     killed, and its new peak is noted.
-#   - An explicit --max-rss-mb is a limit and stays as given; a refusal, and the last line
-#     of a run that reserved too much, say what would be enough.
-#   Kept in ~/.cache/guarded_run/peaks, as checksums: no command line is written there.
+# RESERVATIONS
+#   What a command reserves is an estimate; --max-rss-mb is its limit. The estimate is:
+#   - its known peak plus a quarter, at least 2048 MB (a small rebuild says little about a
+#     full one). The guard notes the peak of every command that succeeds, or that it kills
+#     for its RSS. Known peak: the highest of the last 30 days, for the same command in the
+#     same folder, else for 3 or more that differ only by the files they name;
+#   - else --max-rss-mb when it is given;
+#   - else GUESS_MB, more than what five runs out of six needed (466 runs, 2026-12-24).
+#   Never more than the limit. A command that outgrows its reservation gets a quarter more
+#   than it holds, up to its limit. Without --max-rss-mb it is killed there if others run
+#   and less than KEEP_MB is available: it took what nobody expected.
+#   A heavy command started without this guard counts for FOREIGN_CAP_MB: survey()
+#   recognises Flutter, cargo, Xcode, Gradle, jest, vitest, tsc and web builds.
+#   Peaks are kept in ~/.cache/guarded_run/peaks, as checksums: no command line there.
+#
+# NOTHING BLOCKS FOR EVER
+#   - After SETTLE_S, a command has shown what it needs: its reservation comes down to its
+#     peak plus a quarter, and one started without the guard counts for what it holds.
+#   - A command that has used almost no CPU for SETTLE_S (IDLE_PCT of one core) is idle: a dev
+#     server or a model waiting for requests, a test that hangs. Only its memory counts
+#     then: it holds neither the machine nor its project folder. It counts again as soon
+#     as it works. (Outside the guard: `ps` %cpu, on Linux an average since the start.)
+#   - A guard removes its reservation when it ends. One killed outright leaves it behind,
+#     and its pid is given to another process later: a reservation counts only while its pid
+#     belongs to a process at least as old as the file. The next start removes the dead ones.
 #
 # WHAT IS MEASURED
 #   Available memory, for every decision to start: free, inactive, speculative and
-#   purgeable pages (Linux: MemAvailable).
+#   purgeable pages (Linux: MemAvailable). Part of the inactive pages must be compressed
+#   before reuse: the figure is generous, KEEP_MB makes up for it.
 #   Pressure: the kernel's own level, 1 normal, 2 warning, 4 critical (Linux: derived
 #   from /proc/pressure/memory and MemAvailable).
 #   Free memory, only to kill: macOS `memory_pressure`'s "free percentage". It counts
 #   the memory applications use as free (63 % shown with 14 GB of 36 available), so it
 #   says nothing about the room left; it falls when the kernel and the compressor grow.
+#   Linux has no such figure: the share of MemAvailable, hence a lower limit.
 #   All three are machine-wide: under real pressure every guarded command is killed, not
 #   only the one that caused it. They lag under swap, which is why swap growth and the
 #   tree's own RSS are watched too.
@@ -97,13 +106,18 @@
 # Every kill prints one "GUARD KILLED:" line. Unreadable monitoring refuses startup.
 set -uo pipefail
 
-DEFAULT_CAP_MB=6144   # reserved when neither --max-rss-mb nor a known peak says better
-KILL_FREE=25 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=$DEFAULT_CAP_MB INTERVAL=2
+OS=$(uname -s)
+KILL_FREE=10; [[ "$OS" == Darwin ]] && KILL_FREE=25   # not the same figure: see WHAT IS MEASURED
+MAX_SWAP_GROWTH=2048 MAX_RSS_MB=6144 INTERVAL=2
 EXCLUSIVE=0 CHECK=0
-GUESS=1               # no explicit --max-rss-mb: known peaks may set the reservation
-KEEP_MB=6144          # available memory to keep: under a pressure warning, and once every reservation is used up
-FOREIGN_CAP_MB=6144   # reservation assumed for a heavy command run without the guard
-REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # these three variables are for the tests
+GUESS=1               # no explicit --max-rss-mb
+GUESS_MB=3072         # reserved when neither a known peak nor --max-rss-mb says better
+FOREIGN_CAP_MB=3072   # the same for a heavy command run without the guard
+KEEP_MB=4096          # available memory to keep once every reservation is used up; an eighth of a small machine
+WARN_MB=6144          # available memory below which a pressure warning refuses a start; a sixth of a small machine
+SETTLE_S=${GUARD_SETTLE_S:-300}
+IDLE_PCT=5
+REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # the GUARD_ variables are for the tests
 PROC=${GUARD_PROC:-/proc}
 PEAKS=${GUARD_PEAKS:-${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/guarded_run/peaks}
 while [[ $# -gt 0 ]]; do
@@ -126,6 +140,8 @@ valid_counter() { [[ "$1" =~ ^[0-9]+$ ]]; }
 valid_counter "$MAX_RSS_MB" || { echo "guarded_run: --max-rss-mb needs a whole number of MB" >&2; exit 2; }
 refuse() { echo "GUARD REFUSED: $1" >&2; exit 3; }
 
+# Every probe with decimals is read in the C locale: a French one writes "11026,25M".
+# The command keeps its own.
 free_pct() {
   if command -v memory_pressure >/dev/null 2>&1; then
     memory_pressure 2>/dev/null | awk '/free percentage/{gsub("%","",$5); print $5}'
@@ -133,8 +149,12 @@ free_pct() {
     awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{if(t) printf "%d", a*100/t}' "$PROC/meminfo"
   fi
 }
+total_mb() {
+  if [[ "$OS" == Darwin ]]; then echo $(( $(sysctl -n hw.memsize) / 1048576 ))
+  else awk '/^MemTotal:/ {printf "%d", $2/1024; ok=1} END {exit !ok}' "$PROC/meminfo"; fi
+}
 available_mb() {
-  if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ "$OS" == Darwin ]]; then
     vm_stat | awk '/page size of/ {page=$8}
       /^Pages (free|inactive|speculative|purgeable):/ {gsub("[.]", "", $NF); pages+=$NF; n++}
       END {if (!page || n != 4) exit 1; printf "%d", pages*page/1048576}'
@@ -145,33 +165,41 @@ available_mb() {
 # Linux has no level: 10 % of the last 10 s stalled on memory, for every task (full) or
 # for some, is critical or a warning; so is less than 5 % or 10 % of memory available.
 pressure_level() {
-  if [[ "$(uname -s)" == "Darwin" ]]; then
+  if [[ "$OS" == Darwin ]]; then
     sysctl -n kern.memorystatus_vm_pressure_level
   else
-    { cat "$PROC/meminfo"; cat "$PROC/pressure/memory" 2>/dev/null || true; } | awk '
+    { cat "$PROC/meminfo"; cat "$PROC/pressure/memory" 2>/dev/null || true; } | LC_ALL=C awk '
       /^MemTotal:/ {total=$2} /^MemAvailable:/ {free=$2; ok=1}
       /^(some|full) / {split($2, avg10, "="); stalled[$1]=avg10[2]+0}
       END { if (!total || !ok) exit 1
         share=free*100/total
-        print (stalled["full"] >= 10 || share < 5) ? 4 : (stalled["some"] >= 10 || share < 10) ? 2 : 1 }'
+        level=1
+        if (stalled["some"] >= 10 || share < 10) level=2
+        if (stalled["full"] >= 10 || share < 5) level=4
+        print level }'
   fi
 }
 swap_used_mb() {
-  if [[ "$(uname -s)" == "Darwin" ]]; then
-    sysctl -n vm.swapusage | awk '$6 ~ /^[0-9.]+M$/ {gsub("M","",$6); printf "%d", $6; ok=1} END{if(!ok) exit 1}'
+  if [[ "$OS" == Darwin ]]; then
+    LC_ALL=C sysctl -n vm.swapusage | LC_ALL=C awk '$6 ~ /^[0-9.]+M$/ {gsub("M","",$6); printf "%d", $6; ok=1} END{if(!ok) exit 1}'
   else
     awk '/SwapTotal/{t=$2; total=1} /SwapFree/{f=$2; free=1} END{if(total && free) printf "%d", (t-f)/1024; else exit 1}' "$PROC/meminfo"
   fi
 }
-# Sum of RSS (MB) of $1 and all its descendants, from one `ps` snapshot.
-tree_rss_mb() {
-  ps -axo pid=,ppid=,rss= | awk -v root="$1" '
-    { ppid[$1]=$2; rss[$1]=$3 }
+# `ps` durations, [[dd-]hh:]mm:ss with or without decimals, for the awk programs below.
+DURATION='function seconds(text,   part, n) {
+  n=split(text, part, /[-:]/)
+  return part[n] + 60*part[n-1] + (n > 2 ? 3600*part[n-2] : 0) + (n > 3 ? 86400*part[n-3] : 0) }'
+# Sums over $1 and all its descendants, from one `ps` snapshot: RSS (MB) and CPU time (s).
+tree_usage() {
+  LC_ALL=C ps -axo pid=,ppid=,rss=,time= | LC_ALL=C awk -v root="$1" "$DURATION"'
+    { ppid[$1]=$2; rss[$1]=$3; cpu[$1]=seconds($4) }
     END {
       inTree[root]=1; changed=1
       while (changed) { changed=0
         for (p in ppid) if (!(p in inTree) && (ppid[p] in inTree)) { inTree[p]=1; changed=1 } }
-      for (p in inTree) s+=rss[p]; printf "%d", s/1024 }'
+      for (p in inTree) { s+=rss[p]; t+=cpu[p] }
+      printf "%d %d\n", s/1024, t }'
 }
 
 # Sets EXCLUSIVE (must run alone), BUILDS (writes the project's build folder) and
@@ -204,20 +232,9 @@ classify() {
     # A python script here is an export, a bench or a sidecar: its GPU memory may
     # not even show in the RSS the budget relies on.
     [Pp]ython*) if [[ "$line" =~ $PY_TESTS ]]; then BUILDS=0; else EXCLUSIVE=1; fi ;;
-    flutter) [[ "${2:-}" == test ]] && classify_flutter_test "$@" ;;
   esac
   return 0
 }
-# Without named test files, or with a folder, the real-time tests are in the run.
-classify_flutter_test() {
-  local arg named=0
-  for arg in "$@"; do
-    [[ "$arg" == *_test.dart ]] && named=1
-    [[ "$arg" == */* && -d "$arg" ]] && EXCLUSIVE=1
-  done
-  [[ $named -eq 1 ]] || EXCLUSIVE=1
-}
-
 checksum() { printf '%s\n%s' "$HERE" "$1" | cksum | tr ' ' -; }
 # Prints two keys for a command: itself, and itself whatever the files it names.
 peak_keys() {
@@ -239,7 +256,7 @@ known_peak() {
     $3 == similar {m++; if ($4+0 > like) like=$4+0}
     END {print (n ? same : m >= 3 ? like : 0)+0}' "$PEAKS"
 }
-# What to reserve for a known peak, 0 without one.
+# What to reserve for a peak, 0 without one.
 enough_for() {
   local mb=$(( ($1*5/4 + 99) / 100 * 100 ))
   [[ $1 -eq 0 ]] && mb=0 || { [[ $mb -ge 2048 ]] || mb=2048; }
@@ -254,9 +271,10 @@ note_peak() {
 }
 
 # Reads one `ps` snapshot against the registered reservations ($1, "pid:time written") and prints:
-#   P pid                 a registered guard this one runs under
-#   R pid rss_mb          another registered guard, with the RSS of its tree
-#   F pid rss_mb kind ... a heavy command outside any registered guard
+#   P pid                      a registered guard this one runs under
+#   R pid rss_mb               another registered guard, with the RSS of its tree
+#   F pid rss_mb state kind .. a heavy command outside any registered guard: new, settled or idle
+#   D pid                      a registered guard that is gone
 # A reservation ends with its guard, however it ended: a file whose pid is gone, or now
 # belongs to a process started after it was written, is inert. `now` is read before `ps`
 # and 2 s allow for the rounding: a doubt keeps the reservation.
@@ -265,11 +283,8 @@ note_peak() {
 survey() {
   local now
   now=$(date +%s)
-  ps -axo pid=,ppid=,rss=,etime=,args= | awk -v guards="$1" -v self="$$" -v now="$now" '
-    function seconds(etime,   part, n) {   # [[dd-]hh:]mm:ss
-      n=split(etime, part, /[-:]/)
-      return part[n] + 60*part[n-1] + (n > 2 ? 3600*part[n-2] : 0) + (n > 3 ? 86400*part[n-3] : 0)
-    }
+  LC_ALL=C ps -axo pid=,ppid=,rss=,etime=,pcpu=,args= |
+    LC_ALL=C awk -v guards="$1" -v self="$$" -v now="$now" -v settle="$SETTLE_S" -v quiet="$IDLE_PCT" "$DURATION"'
     function heavy(exe, line) {
       sub(/^.*\//, "", exe)
       if (exe ~ /^(llama-|whisper|mlx_lm|vllm)/ || (exe ~ /^[Pp]ython/ && line ~ /llama-|whisper|mlx_lm|vllm/)) return "model"
@@ -283,13 +298,14 @@ survey() {
       if (exe == "cargo" && line ~ / (build|test|run|bench|check|clippy|nextest)( |$)/) return "other"
       return ""
     }
-    { line=$0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +[-0-9:]+ */, "", line)
-      parent[$1]=$2; rss[$1]=$3; started[$1]=now-seconds($4); args[$1]=line; kind[$1]=heavy($5, line) }
+    { line=$0; sub(/^ *[0-9]+ +[0-9]+ +[0-9]+ +[-0-9:]+ +[0-9.]+ */, "", line)
+      parent[$1]=$2; rss[$1]=$3; started[$1]=now-seconds($4); cpu[$1]=$5; args[$1]=line; kind[$1]=heavy($6, line) }
     END {
       n=split(guards, g, " ")
       for (i=1; i<=n; i++) {
         split(g[i], file, ":")
-        if ((file[1] in args) && args[file[1]] ~ /guarded_run/ && started[file[1]] <= file[2]+2) live[file[1]]=1
+        if (!(file[1] in args)) print "D", file[1]
+        else if (args[file[1]] ~ /guarded_run/ && started[file[1]] <= file[2]+2) live[file[1]]=1
       }
       for (q=self; (q in parent) && d++ < 200; q=parent[q]) above[q]=1
       for (p in parent) {
@@ -298,12 +314,13 @@ survey() {
           if (q in live) { owner=q; break }
           if (kind[q] != "" && !(q in above)) top=q
         }
-        if (owner != "") held[owner]+=rss[p]; else if (top != "") loose[top]+=rss[p]
+        if (owner != "") held[owner]+=rss[p]; else if (top != "") { loose[top]+=rss[p]; busy[top]+=cpu[p] }
       }
       for (p in live) if (p != self) print ((p in above) ? "P" : "R"), p, int(held[p]/1024)
       for (p in loose) {
         label=args[p]; sub(/^.*flutter_tools\.snapshot/, "flutter", label)
-        print "F", p, int(loose[p]/1024), kind[p], substr(label, 1, 160)
+        state=(now-started[p] < settle) ? "new" : (busy[p] < quiet) ? "idle" : "settled"
+        print "F", p, int(loose[p]/1024), state, kind[p], substr(label, 1, 160)
       }
     }'
 }
@@ -328,43 +345,45 @@ same_project() { [[ -z "$1" || -z "$2" || "$1/" == "$2/"* || "$2/" == "$1/"* ]];
 
 # Refuses if this command cannot run next to one that is running, and adds what
 # that one may still claim to `promised`.
-# Arguments: cap, exclusive, builds, folder, current RSS, label.
+# Arguments: reservation, exclusive, builds, folder, current RSS, label, "idle" or not.
 promised=0 others=0
 weigh() {
   others=$((others + 1))
+  [[ $5 -ge $1 ]] || promised=$((promised + $1 - $5))
+  [[ "$7" != idle ]] || return 0
   [[ $EXCLUSIVE -eq 0 ]] || refuse "this command must run alone, and this one is running: $6"
   [[ $2 -eq 0 ]] || refuse "a command that must stay alone is running: $6"
   if [[ $BUILDS -eq 1 && $3 -eq 1 ]] && same_project "$HERE" "$4"; then
     refuse "another build or test uses the same project folder: $6"
   fi
-  [[ $5 -ge $1 ]] || promised=$((promised + $1 - $5))
 }
 weigh_reservation() {   # guard pid, current RSS
-  local cap alone builds folder label
+  local claim alone builds folder label state=""
   # Without `!`: bash does not apply it when the file cannot be opened.
-  if { read -r cap alone builds folder && IFS= read -r label; } 2>/dev/null <"$REGISTRY/$1"; then
-    weigh "$cap" "$alone" "$builds" "$folder" "$2" "$label (guard pid $1)"
+  if { read -r claim alone builds folder && IFS= read -r label && { read -r state || true; }; } 2>/dev/null <"$REGISTRY/$1"; then
+    weigh "$claim" "$alone" "$builds" "$folder" "$2" "$label (guard pid $1)" "$state"
   elif [[ -e "$REGISTRY/$1" ]]; then
     refuse "the reservation of guard $1 is unreadable"
   fi   # else that guard ended since the snapshot
 }
-weigh_foreign() {       # pid, current RSS, kind, command line
-  local alone=0 builds=0 folder=""
-  [[ "$3" == model ]] && alone=1
-  [[ "$3" == build ]] && builds=1 && folder=$(process_cwd "$1")
-  weigh "$FOREIGN_CAP_MB" "$alone" "$builds" "$folder" "$2" "$4 (pid $1, outside this guard)"
+weigh_foreign() {       # pid, current RSS, state, kind, command line
+  local claim=$FOREIGN_CAP_MB alone=0 builds=0 folder=""
+  [[ "$3" == new ]] || claim=$2
+  [[ "$4" == model ]] && alone=1
+  [[ "$4" == build ]] && builds=1 && folder=$(process_cwd "$1")
+  weigh "$claim" "$alone" "$builds" "$folder" "$2" "$5 (pid $1, outside this guard)" "$3"
 }
 
-# Publishes this command's reservation. Registering BEFORE looking at the others is
-# what makes two simultaneous starts safe without a lock: at least one sees the
-# other (both may then refuse; a later retry settles it).
+# Publishes this command's reservation, then its changes: CLAIM_MB and STATE. Registering
+# BEFORE looking at the others is what makes two simultaneous starts safe without a lock:
+# at least one sees the other (both may then refuse; a later retry settles it).
 register() {
   local label="$*" draft="$REGISTRY/.$$.draft"
   label=${label//$'\n'/ }
   mkdir -p -m 700 "$REGISTRY" 2>/dev/null
   [[ -d "$REGISTRY" && ! -L "$REGISTRY" && -O "$REGISTRY" ]] && REGISTERED=1 &&
-    printf '%s %s %s %s\n%s\n' "$MAX_RSS_MB" "$EXCLUSIVE" "$BUILDS" "$HERE" "${label:0:160}" 2>/dev/null >"$draft" &&
-    mv -f "$draft" "$REGISTRY/$$" || refuse "the reservation registry $REGISTRY is not usable"
+    printf '%s %s %s %s\n%s\n%s\n' "$CLAIM_MB" "$EXCLUSIVE" "$BUILDS" "$HERE" "${label:0:160}" "$STATE" 2>/dev/null >"$draft" &&
+    mv -f "$draft" "$REGISTRY/$$"
 }
 # Whatever way this guard ends, except being killed outright: see survey().
 REGISTERED=0
@@ -372,14 +391,13 @@ unregister() { [[ $REGISTERED -eq 0 ]] || rm -f "$REGISTRY/$$" "$REGISTRY/.$$.dr
 
 # What a budget refusal advises, from what this command needed before.
 advice() {
-  if [[ $enough -eq 0 ]]; then echo "Wait, or lower --max-rss-mb if this command really needs less."
-  elif [[ $enough -lt $MAX_RSS_MB ]]; then echo "It peaked at $known MB before: --max-rss-mb $enough is enough."
+  if [[ $known -eq 0 ]]; then echo "Wait, or give a lower --max-rss-mb if this command really needs less."
   else echo "Wait: it peaked at $known MB before, this reservation is not too large."; fi
 }
 
 # Decides whether the command may start next to what already runs.
 admit() {
-  local table tag p rss kind rest above alone left
+  local table tag p rss state kind rest above alone left
   table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
   above=$(awk '$1 == "P" {print $2; exit}' <<<"$table")
   if [[ -n "$above" ]]; then
@@ -388,31 +406,48 @@ admit() {
       refuse "this command must run alone: give --exclusive to the guard around it (pid $above)"
     return 0
   fi
-  [[ $CHECK -eq 1 ]] || register "$@"
+  [[ $CHECK -eq 1 ]] || register "$@" || refuse "the reservation registry $REGISTRY is not usable"
   table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
-  while read -r tag p rss rest; do
+  while read -r tag p rss state kind rest; do
     case "$tag" in
       R) weigh_reservation "$p" "$rss" ;;
-      F) kind=${rest%% *}; weigh_foreign "$p" "$rss" "$kind" "${rest#* }" ;;
+      F) weigh_foreign "$p" "$rss" "$state" "$kind" "$rest" ;;
+      D) rm -f "$REGISTRY/$p" "$REGISTRY/.$p.draft" ;;
     esac
   done <<<"$table"
   [[ $others -gt 0 ]] || return 0
   # Read after the trees' RSS: memory taken in between is counted twice, never missed.
   available=$(available_mb) && valid_counter "$available" || refuse "memory monitoring is unavailable"
-  left=$((available - promised - MAX_RSS_MB))
-  [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB reserved by $others running command(s) - $MAX_RSS_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. $(advice)"
+  left=$((available - promised - CLAIM_MB))
+  [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB more for $others running command(s) - $CLAIM_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. $(advice)"
 }
 
-# The command holds $1 MB, more than it reserved. When that was a guess, it gets the default
-# reservation if the budget allows it: `admit` decides as for a start, less the memory held.
+# The command holds $1 MB, more than it reserved: the reservation follows. Fails when nobody
+# expected that much and the memory runs short for the others.
 outgrown() {
-  local held=$1; shift
-  [[ $GUESS -eq 1 && $held -le $DEFAULT_CAP_MB ]] || return 0
-  GUESS=0
-  ( MAX_RSS_MB=$DEFAULT_CAP_MB promised=$((-held)); admit "$@" ) 2>/dev/null || return 0
-  echo "[guard] $held MB, over the $MAX_RSS_MB MB expected from past runs: $DEFAULT_CAP_MB MB reserved instead" >&2
-  MAX_RSS_MB=$DEFAULT_CAP_MB
-  return 1
+  local left table
+  CLAIM_MB=$(( $1*5/4 < MAX_RSS_MB ? $1*5/4 : MAX_RSS_MB ))
+  register "${COMMAND[@]}"
+  [[ $GUESS -eq 1 ]] && left=$(available_mb) && valid_counter "$left" && [[ $left -lt $KEEP_MB ]] || return 0
+  table=$(survey "$(registered)") && ! grep -q '^[RF]' <<<"$table"
+}
+
+# Called with the RSS and CPU time of the tree at each sample: publishes the reservation
+# again once the command has settled, and when it becomes idle or works again.
+follow() {
+  local now=$SECONDS state=$STATE claim=$CLAIM_MB enough
+  if [[ $2 -lt $cpu_mark || $(( ($2 - cpu_mark)*100 )) -gt $((SETTLE_S*IDLE_PCT)) ]]; then
+    state="" cpu_mark=$2 quiet_since=$now
+  elif [[ $((now - quiet_since)) -ge $SETTLE_S ]]; then
+    state=idle cpu_mark=$2 quiet_since=$now
+  fi
+  if [[ $settled -eq 0 && $((now - began)) -ge $SETTLE_S ]]; then
+    settled=1 enough=$(enough_for "$peak")
+    [[ $enough -eq 0 || $enough -ge $claim ]] || claim=$enough
+  fi
+  [[ "$state" != "$STATE" || $claim -ne $CLAIM_MB ]] || return 0
+  STATE=$state CLAIM_MB=$claim
+  register "${COMMAND[@]}"
 }
 
 # A sandbox may hide ps or sysctl while other counters remain readable. Never
@@ -421,17 +456,34 @@ if ! f=$(free_pct) || ! valid_counter "$f" ||
    ! s0=$(swap_used_mb) || ! valid_counter "$s0" ||
    ! available=$(available_mb) || ! valid_counter "$available" ||
    ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
+   ! total=$(total_mb) || ! valid_counter "$total" ||
    ! ps -axo pid=,ppid=,rss= >/dev/null; then
   refuse "memory or process monitoring is unavailable — not starting"
 fi
+[[ $((total/8)) -ge $KEEP_MB ]] || KEEP_MB=$((total/8))
+[[ $((total/6)) -ge $WARN_MB ]] || WARN_MB=$((total/6))
 [[ "$pressure" -lt 4 ]] || refuse "critical memory pressure — not starting: $*"
-[[ "$pressure" -lt 2 || "$available" -ge "$KEEP_MB" ]] ||
-  refuse "memory pressure warning with $available MB available, under $KEEP_MB MB — not starting: $*"
+[[ "$pressure" -lt 2 || "$available" -ge "$WARN_MB" ]] ||
+  refuse "memory pressure warning with $available MB available, under $WARN_MB MB — not starting: $*"
 [[ "$f" -ge "$KILL_FREE" ]] || refuse "free memory ${f}% < ${KILL_FREE}%, the command would be killed at once — not starting: $*"
 
 pid=""
+# Ends as soon as the command is gone: whoever stops this guard may kill it outright a few
+# seconds later, before it has removed its reservation.
 kill_tree() {
-  kill -TERM -"$pid" 2>/dev/null; sleep 3; kill -KILL -"$pid" 2>/dev/null
+  local tries=0
+  kill -TERM -"$pid" 2>/dev/null
+  while [[ $tries -lt 30 ]] && kill -0 -"$pid" 2>/dev/null; do sleep 0.1; tries=$((tries + 1)); done
+  kill -KILL -"$pid" 2>/dev/null
+}
+# Waits one sampling period, in short steps: bash runs a trap, and sees the command end, between two.
+STEPS=$(LC_ALL=C awk -v s="$INTERVAL" 'BEGIN {n=int(s*5); print (n < 1 ? 1 : n)}')
+pause() {
+  local step
+  for ((step=0; step < STEPS; step++)); do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 0.2
+  done
 }
 # The command has its own process group: stopping the guard alone would leave it
 # running unwatched, with its reservation gone.
@@ -440,28 +492,33 @@ stopped() {
   exit 143
 }
 trap stopped INT TERM HUP
-trap unregister EXIT   # set here, not in register(): outgrown() calls that one from a subshell
+trap unregister EXIT
 classify "$@"
 KEYS=$(peak_keys "$@")
 known=$(known_peak $KEYS)
 valid_counter "$known" || known=0
-enough=$(enough_for "$known")
-if [[ $GUESS -eq 1 && $enough -gt 0 && $enough -lt $DEFAULT_CAP_MB ]]; then MAX_RSS_MB=$enough; else GUESS=0; fi
+CLAIM_MB=$(enough_for "$known")
+[[ $CLAIM_MB -gt 0 ]] || { [[ $GUESS -eq 1 ]] && CLAIM_MB=$GUESS_MB || CLAIM_MB=$MAX_RSS_MB; }
+[[ $CLAIM_MB -le $MAX_RSS_MB ]] || CLAIM_MB=$MAX_RSS_MB
+STATE=""              # "idle" once the command has stopped working: see follow()
+COMMAND=("$@")
 admit "$@"
 [[ $CHECK -eq 0 ]] || exit 0
 mode="next to $others other(s)"; [[ $EXCLUSIVE -eq 1 ]] && mode="alone"
-echo "[guard] start (${available} MB available, free ${f}%, swap ${s0} MB, $mode, caps: critical pressure free<${KILL_FREE}% swap+${MAX_SWAP_GROWTH}MB rss>${MAX_RSS_MB}MB): $*" >&2
+echo "[guard] start (${available} MB available, free ${f}%, swap ${s0} MB, $mode, $CLAIM_MB MB reserved, caps: critical pressure free<${KILL_FREE}% swap+${MAX_SWAP_GROWTH}MB rss>${MAX_RSS_MB}MB): $*" >&2
 
 set -m   # the command gets its own process group, killable as a whole
 "$@" &
 pid=$!
+set +m
 low=$f peak=0 reason="" code=0
+began=$SECONDS quiet_since=$SECONDS cpu_mark=0 settled=0
 while kill -0 "$pid" 2>/dev/null; do
-  sleep "$INTERVAL"
+  pause
   kill -0 "$pid" 2>/dev/null || break
   if ! f=$(free_pct) || ! valid_counter "$f" ||
      ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
-     ! r=$(tree_rss_mb "$pid") || ! valid_counter "$r" ||
+     ! usage=$(tree_usage "$pid") || ! read -r r cpu <<<"$usage" || ! valid_counter "$r" || ! valid_counter "$cpu" ||
      ! current_swap=$(swap_used_mb) || ! valid_counter "$current_swap"; then
     reason="memory or process monitoring became unavailable"; code=93
   else
@@ -473,7 +530,10 @@ while kill -0 "$pid" 2>/dev/null; do
   elif [[ "$pressure" -ge 4 ]]; then reason="critical memory pressure"; code=90
   elif [[ "$f" -lt "$KILL_FREE" ]]; then reason="free memory ${f}% < ${KILL_FREE}%"; code=90
   elif [[ "$g" -gt "$MAX_SWAP_GROWTH" ]]; then reason="swap grew by ${g} MB > ${MAX_SWAP_GROWTH} MB"; code=91
-  elif [[ "$r" -gt "$MAX_RSS_MB" ]] && outgrown "$r" "$@"; then reason="process tree RSS ${r} MB > ${MAX_RSS_MB} MB"; code=92
+  elif [[ "$r" -gt "$MAX_RSS_MB" ]]; then reason="process tree RSS ${r} MB > ${MAX_RSS_MB} MB"; code=92
+  elif [[ "$r" -gt "$CLAIM_MB" ]] && ! outgrown "$r"; then
+    reason="process tree RSS ${r} MB, over its reservation, with less than ${KEEP_MB} MB available"; code=92
+  else follow "$r" "$cpu"
   fi
   if [[ -n "$reason" ]]; then
     echo "GUARD KILLED: $reason — command: $*" >&2
@@ -489,11 +549,6 @@ if current_swap=$(swap_used_mb) && valid_counter "$current_swap"; then
 else
   growth="unavailable after command exit"
 fi
-hint=""
-if [[ $rc -eq 0 && $peak -gt 0 ]]; then
-  note_peak "$peak"
-  enough=$(enough_for $((peak > known ? peak : known)))
-  [[ $enough -ge $MAX_RSS_MB ]] || hint="; $MAX_RSS_MB MB reserved, --max-rss-mb $enough is enough"
-fi
-echo "[guard] done rc=$rc (lowest free ${low}%, peak tree RSS ${peak} MB, swap +${growth}$hint)" >&2
+[[ $rc -ne 0 ]] || note_peak "$peak"
+echo "[guard] done rc=$rc (lowest free ${low}%, peak tree RSS ${peak} MB, swap +${growth})" >&2
 exit "$rc"

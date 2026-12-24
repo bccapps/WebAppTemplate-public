@@ -18,6 +18,7 @@ GB = 1024 * 1024
 
 SYSCTL = """case "$*" in
   *pressure_level*) echo 1 ;;
+  *memsize*) echo 38654705664 ;;
   *) echo 'total = 0.00M used = 0.00M free = 0.00M' ;;
 esac"""
 
@@ -51,11 +52,12 @@ class GuardedRunTest(unittest.TestCase):
         self.marker = self.root / "started"
         self.command("uname", "echo Darwin")
         self.command("memory_pressure", "echo 'System-wide memory free percentage: 80%'")
+        self.extra: dict[str, str] = {}
         self.registry = self.root / "registry"
         self.peaks = self.root / "cache" / "peaks"
         self.command("sysctl", SYSCTL)
         self.available(25000)
-        self.command("ps", "echo '1 0 1000 01:00 launchd'")
+        self.command("ps", "echo '1 0 1000 01:00 0.0 launchd'")
         self.command("lsof", "exit 1")
         self.command("sleep", "/bin/sleep 0.02")
 
@@ -90,7 +92,7 @@ class GuardedRunTest(unittest.TestCase):
         """Fake probes first in PATH, and a registry private to this test."""
         return {**os.environ, "PATH": f"{self.bin}:/usr/bin:/bin",
                 "GUARD_REGISTRY": str(self.registry), "GUARD_PROC": str(self.root / "proc"),
-                "GUARD_PEAKS": str(self.peaks)}
+                "GUARD_PEAKS": str(self.peaks), **self.extra}
 
     def start(self, *command: str, options: tuple[str, ...] = (), cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
         """Run the guard around `command`, whose tool is a stand-in that only exits 0."""
@@ -102,11 +104,11 @@ class GuardedRunTest(unittest.TestCase):
             env=self.environment(), cwd=cwd or self.root, text=True, capture_output=True, timeout=TIMEOUT, check=False,
         )
 
-    def processes(self, *rows: str) -> None:
-        """Fake `ps` table; each row is "pid ppid rss command line", of a process started a minute ago."""
+    def processes(self, *rows: str, etime: str = "01:00", cpu: str = "50.0") -> None:
+        """Fake `ps` table; each row is "pid ppid rss command line", of a busy process started a minute ago."""
         listing = self.root / "ps.txt"
         table = [row.split(" ", 3) for row in ("1 0 1000 launchd", *rows)]
-        listing.write_text("".join(f"{pid} {ppid} {rss} 01:00 {line}\n" for pid, ppid, rss, line in table))
+        listing.write_text("".join(f"{pid} {ppid} {rss} {etime} {cpu} {line}\n" for pid, ppid, rss, line in table))
         self.command("ps", f'cat "{listing}"')
 
     def reserve(self, pid: int, cap: int = 6144, exclusive: int = 0, builds: int = 0, folder: str = "/elsewhere") -> str:
@@ -173,7 +175,7 @@ class GuardedRunTest(unittest.TestCase):
     def testLostProcessMonitoringStopsChild(self) -> None:
         self.failAfterStartup("tree_ps", "echo '1 0 1000'")
         # Startup reads `ps` with the command lines too; only the later, bare reads fail.
-        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 01:00 launchd" ;; *) exec tree_ps ;; esac')
+        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 01:00 0.0 launchd" ;; *) exec tree_ps ;; esac')
         result = self.runGuard(long=True)
         self.assertTrue(self.marker.exists())
         self.assertEqual(result.returncode, 93, result.stderr)
@@ -181,7 +183,7 @@ class GuardedRunTest(unittest.TestCase):
 
     def testLostSwapMonitoringStopsChild(self) -> None:
         self.failAfterStartup("swap_sysctl", SYSCTL)
-        self.command("sysctl", 'case "$*" in *pressure_level*) echo 1 ;; *) exec swap_sysctl "$@" ;; esac')
+        self.command("sysctl", 'case "$*" in *pressure_level*) echo 1 ;; *memsize*) echo 38654705664 ;; *) exec swap_sysctl "$@" ;; esac')
         result = self.runGuard(long=True)
         self.assertTrue(self.marker.exists())
         self.assertEqual(result.returncode, 93, result.stderr)
@@ -189,7 +191,7 @@ class GuardedRunTest(unittest.TestCase):
     # --- several commands at once: the memory budget ---
 
     def testSecondCommandStartsWhenTheBudgetAllowsIt(self) -> None:
-        # 25000 available - 6144 reserved - 6144 = 12712 MB left, 6144 to keep.
+        # 25000 available - 6144 reserved - 3072 = 15784 MB left, 4096 to keep.
         self.processes(self.reserve(100))
         self.assertStarted(self.start("cargo", "test"))
 
@@ -206,23 +208,39 @@ class GuardedRunTest(unittest.TestCase):
 
     def testLowerCapFitsWhereTheDefaultDoesNot(self) -> None:
         self.processes(self.reserve(100), self.reserve(101))
-        self.available(22000)
+        self.available(19000)
         self.assertRefused(self.start("cargo", "test"), "memory budget")
         self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "2000")))
 
     def testTheMemoryApplicationsUseIsNotRoom(self) -> None:
-        # The real case of 2026-12-22: "63 % free" on 36 GB, 14500 MB really available.
+        # The real case of 2026-12-22: "63 % free" on 36 GB, far less really available.
         self.command("memory_pressure", "echo 'System-wide memory free percentage: 63%'")
-        self.available(14500)
+        self.available(13000)
         self.processes(self.reserve(100))
-        self.assertRefused(self.start("cargo", "test"), "memory budget: 14500 MB available")
+        self.assertRefused(self.start("cargo", "test"), "memory budget: 13000 MB available")
         self.processes(self.reserve(100, cap=3000))
         self.assertStarted(self.start("cargo", "test", options=("--max-rss-mb", "3000")))
 
+    def testASmallCommandIsNotRefusedWithPlentyAvailable(self) -> None:
+        # Refused on 2026-12-23: a targeted jest or `tsc`, counted 6 GB each, with 12 to 16 GB available.
+        for available, promised in ((15949, 3735), (14891, 6647), (12656, 4401), (12375, 4459)):
+            with self.subTest(available=available):
+                self.available(available)
+                self.processes(self.reserve(100, cap=promised + 2))
+                self.assertStarted(self.start("npx", "tsc", "--noEmit"))
+
+    def testProbesIgnoreTheLocaleAndTheCommandKeepsIt(self) -> None:
+        # A French `sysctl` writes "0,00M": every command was refused.
+        self.command("sysctl", SYSCTL.replace("*) echo 'total", "*) [ \"$LC_ALL\" = C ] || { echo 'used = 0,00M'; exit; }; echo 'total"))
+        self.extra = {"LC_ALL": "fr_FR.UTF-8"}
+        self.command("cargo", f'echo "$LC_ALL" >"{self.marker}"')
+        self.assertStarted(self.start("cargo", "test"))
+        self.assertEqual(self.marker.read_text().strip(), "fr_FR.UTF-8")
+
     # --- known peaks ---
 
-    def peak(self, megabytes: int, *command: str, options: tuple[str, ...] = (), code: int = 0) -> subprocess.CompletedProcess[str]:
-        """Run `command`, which holds `megabytes` as long as the guard needs to see it."""
+    def peak(self, megabytes: int, *command: str, options: tuple[str, ...] = (), code: int = 0, last: str = ":") -> subprocess.CompletedProcess[str]:
+        """Run `command`, which holds `megabytes` as long as the guard needs to see it, then does `last`."""
         listing = self.root / "ps.txt"
         if not listing.exists():
             self.processes()
@@ -230,18 +248,20 @@ class GuardedRunTest(unittest.TestCase):
         held = f"/bin/ps -axo pid=,ppid=,args= | awk '{row}'"
         self.command("ps", f'case "$*" in *args=*) cat "{listing}" ;; *) {held} ;; esac')
         self.marker.unlink(missing_ok=True)
-        self.command(command[0], f'touch "{self.marker}"; /bin/sleep 1; exit {code}')
+        self.command(command[0], f'touch "{self.marker}"; /bin/sleep 1; {last}; exit {code}')
         result = self.start(*command, options=options)
         self.command(command[0], "exit 0")
         return result
 
     def assertReserves(self, megabytes: int, result: subprocess.CompletedProcess[str]) -> None:
-        self.assertIn(f"rss>{megabytes}MB", result.stderr)
+        self.assertIn(f", {megabytes} MB reserved, caps:", result.stderr)
 
     def testAKnownPeakReplacesTheDefaultReservation(self) -> None:
-        self.assertReserves(6144, self.peak(2400, "cargo", "test"))
+        unknown = self.peak(2400, "cargo", "test")
+        self.assertReserves(3072, unknown)
+        self.assertIn("rss>6144MB", unknown.stderr)
         self.assertReserves(3000, self.start("cargo", "test"))
-        self.assertReserves(6144, self.start("cargo", "build"))
+        self.assertReserves(3072, self.start("cargo", "build"))
 
     def testTheHighestPeakCountsWithAFloor(self) -> None:
         self.peak(300, "cargo", "test")
@@ -253,65 +273,77 @@ class GuardedRunTest(unittest.TestCase):
     def testAPeakBelongsToItsFolder(self) -> None:
         self.peak(2400, "cargo", "test")
         (self.root / "other").mkdir()
-        self.assertReserves(6144, self.start("cargo", "test", cwd=self.root / "other"))
+        self.assertReserves(3072, self.start("cargo", "test", cwd=self.root / "other"))
 
     def testThreeSimilarCommandsAreEnoughToKnow(self) -> None:
         for name, megabytes in (("a", 2400), ("b", 2000)):
             self.peak(megabytes, "npx", "jest", f"src/{name}.spec.ts")
-        self.assertReserves(6144, self.start("npx", "jest", "src/d.spec.ts"))
+        self.assertReserves(3072, self.start("npx", "jest", "src/d.spec.ts"))
         self.peak(2000, "npx", "jest", "src/c.spec.ts", "src/e.spec.ts")
         self.assertReserves(3000, self.start("npx", "jest", "src/d.spec.ts"))
-        self.assertReserves(6144, self.start("npx", "jest"))
+        self.assertReserves(3072, self.start("npx", "jest"))
 
     def testAFailedRunSaysNothing(self) -> None:
         self.assertEqual(self.peak(2400, "cargo", "test", code=1).returncode, 1)
-        self.assertReserves(6144, self.start("cargo", "test"))
+        self.assertReserves(3072, self.start("cargo", "test"))
 
     def testOldOrDamagedLinesAreIgnored(self) -> None:
         self.peak(2400, "cargo", "test")
         _, exact, similar, _ = self.peaks.read_text().split()
         self.peaks.write_text(f"1000 {exact} {similar} 2400\n{int(time.time())} {exact} {similar} much\nnoise\n")
-        self.assertReserves(6144, self.start("cargo", "test"))
+        self.assertReserves(3072, self.start("cargo", "test"))
 
-    def testAnExplicitReservationStaysALimit(self) -> None:
+    def testAnExplicitCapIsALimitNotTheReservation(self) -> None:
+        capped = ("--max-rss-mb", "5000")
+        self.assertReserves(5000, self.start("cargo", "test", options=capped))
         self.peak(2400, "cargo", "test")
-        self.assertReserves(5000, self.start("cargo", "test", options=("--max-rss-mb", "5000")))
+        known = self.start("cargo", "test", options=capped)
+        self.assertReserves(3000, known)
+        self.assertIn("rss>5000MB", known.stderr)
         killed = self.peak(3500, "cargo", "test", options=("--max-rss-mb", "3000"))
         self.assertEqual(killed.returncode, 92, killed.stderr)
         self.assertReserves(4400, self.start("cargo", "test"))
 
-    def testAdviceComesFromTheKnownPeak(self) -> None:
-        self.assertIn("--max-rss-mb 3000 is enough", self.peak(2400, "cargo", "test").stderr)
+    def testARefusalRecallsTheKnownPeak(self) -> None:
         self.processes(self.reserve(100), self.reserve(101))
-        self.available(20000)
-        self.assertRefused(self.start("cargo", "test", options=("--max-rss-mb", "5000")), "--max-rss-mb 3000 is enough")
-        self.assertRefused(self.start("cargo", "test", options=("--max-rss-mb", "2500")), "not too large")
-
-    def testAnOutgrownGuessGoesOnWhenThereIsRoom(self) -> None:
+        self.available(19000)
+        self.assertRefused(self.start("cargo", "test"), "give a lower --max-rss-mb")
+        self.processes()
         self.peak(2400, "cargo", "test")
-        grown = self.peak(3500, "cargo", "test")
+        self.command("ps", f'cat "{self.root / "ps.txt"}"')
+        self.processes(self.reserve(100), self.reserve(101))
+        self.assertRefused(self.start("cargo", "test"), "it peaked at 2400 MB before")
+
+    def testAnOutgrownReservationFollowsTheCommand(self) -> None:
+        self.peak(2400, "cargo", "test")
+        seen = self.root / "seen"
+        grown = self.peak(3500, "cargo", "test", last=f'cat "{self.registry}"/[0-9]* >"{seen}"')
         self.assertStarted(grown)
         self.assertReserves(3000, grown)
-        self.assertIn("6144 MB reserved instead", grown.stderr)
+        self.assertEqual(seen.read_text().split()[0], "4375")
         self.assertReserves(4400, self.start("cargo", "test"))
 
-    def testAnOutgrownGuessIsKilledWithoutRoom(self) -> None:
-        self.peak(2400, "cargo", "test")
-        # Another command holds a reservation: there is room for the 3000 MB expected, no longer for 6144 once started.
+    def testAnUnexpectedCommandIsKilledWhenTheOthersRunShort(self) -> None:
         self.processes(self.reserve(100))
         bodies = []
-        for megabytes in (14000, 15500):
+        for megabytes in (4000, 15500):
             self.available(megabytes)
             bodies.append((self.root / "bodies" / "vm_stat").read_text())
         self.command("vm_stat", f'if [ -e "{self.marker}" ]; then\n{bodies[0]}else\n{bodies[1]}fi')
         killed = self.peak(3500, "cargo", "test")
-        self.assertReserves(3000, killed)
         self.assertEqual(killed.returncode, 92, killed.stderr)
+        self.assertIn("over its reservation", killed.stderr)
+        # Announced, or alone: it goes on.
+        self.peaks.unlink()
+        self.assertStarted(self.peak(3500, "cargo", "test", options=("--max-rss-mb", "5000")))
+        self.peaks.unlink()
+        self.processes()
+        self.assertStarted(self.peak(3500, "cargo", "test"))
 
     def testAnUnusableCacheChangesNothing(self) -> None:
         self.peaks.parent.write_text("a file where the folder should be")
         self.assertStarted(self.peak(2400, "cargo", "test"))
-        self.assertReserves(6144, self.start("cargo", "test"))
+        self.assertReserves(3072, self.start("cargo", "test"))
 
     def testNoCommandLineIsKept(self) -> None:
         self.peak(2400, "env", "TOKEN=secret", "cargo", "test")
@@ -344,8 +376,8 @@ class GuardedRunTest(unittest.TestCase):
         (self.bin / "memory_pressure").unlink()
         proc = self.root / "proc"
         (proc / "pressure").mkdir(parents=True)
-        def machine(available: int, some: float = 0, full: float = 0) -> None:
-            (proc / "meminfo").write_text(f"MemTotal: {32 * GB} kB\nMemAvailable: {available * 1024} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
+        def machine(available: int, some: float = 0, full: float = 0, total: int = 32) -> None:
+            (proc / "meminfo").write_text(f"MemTotal: {total * GB} kB\nMemAvailable: {available * 1024} kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n")
             (proc / "pressure" / "memory").write_text(f"some avg10={some} avg60=0.00 total=1\nfull avg10={full} avg60=0.00 total=1\n")
         machine(20000)
         self.assertStarted(self.start("cargo", "test"))
@@ -357,9 +389,18 @@ class GuardedRunTest(unittest.TestCase):
         self.assertRefused(self.start("cargo", "test"), "memory pressure warning with 3000 MB available")
         machine(1000)
         self.assertRefused(self.start("cargo", "test"), "critical memory pressure")
-        machine(14500)
+        # 12 % available: MemAvailable leaves out what applications use, unlike macOS's percentage.
+        machine(4000)
+        self.assertStarted(self.start("cargo", "test"))
+        machine(13000)
         self.processes(self.reserve(100))
-        self.assertRefused(self.start("cargo", "test"), "memory budget: 14500 MB available")
+        self.assertRefused(self.start("cargo", "test"), "memory budget: 13000 MB available")
+        # A small machine keeps an eighth of its memory, not half of it.
+        self.processes(self.reserve(100, cap=2000))
+        machine(6200, total=8)
+        self.assertStarted(self.start("cargo", "test"))
+        machine(5900, total=8)
+        self.assertRefused(self.start("cargo", "test"), "under the 1024 MB to keep")
         # Kernels without pressure information: the available share alone decides.
         (proc / "pressure" / "memory").unlink()
         self.processes()
@@ -369,6 +410,10 @@ class GuardedRunTest(unittest.TestCase):
         self.reserve(100, exclusive=1)
         self.processes("100 1 2000 /usr/bin/something-else")
         self.assertStarted(self.start("cargo", "test"))
+        # Its pid is free: the file goes too.
+        self.processes()
+        self.assertStarted(self.start("cargo", "test"))
+        self.assertFalse((self.registry / "100").exists())
 
     def testReservationOlderThanItsProcessIsIgnored(self) -> None:
         # The guard was killed outright, and its pid now belongs to a shell that mentions one.
@@ -384,7 +429,7 @@ class GuardedRunTest(unittest.TestCase):
     def testElapsedTimeIsReadInEveryForm(self) -> None:
         self.reserve(100, exclusive=1)
         for etime, seconds in (("00:09", 9), ("02:03", 123), ("01:02:03", 3723), ("2-01:02:03", 176523)):
-            self.command("ps", f"echo '100 1 2000 {etime} bash tools/guarded_run.sh -- other command'")
+            self.command("ps", f"echo '100 1 2000 {etime} 50.0 bash tools/guarded_run.sh -- other command'")
             self.age(100, seconds - 5)
             self.assertRefused(self.start("cargo", "test"), "must stay alone")
             self.age(100, seconds + 5)
@@ -423,7 +468,6 @@ class GuardedRunTest(unittest.TestCase):
             ("ollama", "run", "x"),
             ("llama-cli", "-m", "x.gguf"),
             ("env", "A=1", "flutter", "test", "--tags", "manual_verify_kokoro", "test/a_test.dart"),
-            ("flutter", "test", "--no-pub", "-j", "2"),
             ("flutter", "test", "test/services/voice/conversation_scenarios_test.dart"),
             ("flutter", "test", "test/services/voice/conversation_scenarios_fake_test.dart"),
         ):
@@ -446,10 +490,12 @@ class GuardedRunTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertStarted(self.start(*command))
 
-    def testFlutterTestOnAFolderIsExclusive(self) -> None:
+    def testAWholeSuiteDoesNotHoldTheMachine(self) -> None:
+        # It ran alone, up to 54 min, for the few real-time tests it contains.
         (self.root / "test" / "voice").mkdir(parents=True)
         self.processes(self.reserve(100, cap=100))
-        self.assertRefused(self.start("flutter", "test", "test/a_test.dart", "test/voice"), "must run alone")
+        self.assertStarted(self.start("flutter", "test", "--no-pub", "-j", "2"))
+        self.assertStarted(self.start("flutter", "test", "test/a_test.dart", "test/voice"))
 
     def testNothingStartsNextToAnExclusiveCommand(self) -> None:
         self.processes(self.reserve(100, cap=100, exclusive=1))
@@ -498,7 +544,7 @@ class GuardedRunTest(unittest.TestCase):
         self.assertStarted(self.start("cargo", "test", options=("--exclusive",)))
 
     def testForeignHeavyCommandCountsOnce(self) -> None:
-        # cargo and its rustc children are one command: 6144 MB assumed, not 3 times that.
+        # cargo and its rustc children are one command: 3072 MB assumed, not 3 times that.
         self.processes("8000300 1 1000 /opt/bin/cargo build", "8000301 8000300 1000 rustc a", "8000302 8000300 1000 rustc b")
         result = self.start("cargo", "test")
         self.assertStarted(result)
@@ -519,6 +565,29 @@ class GuardedRunTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.processes(f"8000300 1 1000 {line}")
                 self.assertRefused(self.start("cargo", "test"), "must stay alone")
+
+    def testAnOldForeignCommandCountsForWhatItHolds(self) -> None:
+        self.available(9000)
+        row = "8000300 1 1000 /opt/bin/cargo build"
+        self.processes(row)
+        self.assertRefused(self.start("cargo", "test"), "memory budget")
+        self.processes(row, etime="06:00")
+        self.assertStarted(self.start("cargo", "test"))
+
+    def testAnIdleForeignCommandHoldsNeitherMachineNorProject(self) -> None:
+        self.command("lsof", f"echo p8000300; echo n{self.root.resolve()}")
+        test = ("flutter", "test", "test/a_test.dart")
+        for line, reason in (("/opt/homebrew/bin/llama-server -m x.gguf", "must stay alone"),
+                             ("/sdk/flutter_tester --disable-vm-service", "same project folder")):
+            with self.subTest(line=line):
+                self.processes(f"8000300 1 1000 {line}", etime="02:00:00", cpu="40.0")
+                self.assertRefused(self.start(*test), reason)
+                # Just started, it may be loading: not idle yet.
+                self.processes(f"8000300 1 1000 {line}", cpu="0.0")
+                self.assertRefused(self.start(*test), reason)
+                self.processes(f"8000300 1 1000 {line}", etime="02:00:00", cpu="0.3")
+                self.assertStarted(self.start(*test))
+                self.assertStarted(self.start(*test, options=("--exclusive",)))
 
     def testForeignWebToolsCount(self) -> None:
         # The idle Ollama service, a dev server and an editor's type server are not heavy commands.
@@ -579,6 +648,31 @@ class GuardedRunTest(unittest.TestCase):
         (self.root / "started.stop").touch()
         self.assertEqual(first.wait(timeout=TIMEOUT), 0)
         self.assertStarted(self.start("env", "true", options=("--exclusive",), cwd=other))
+
+    def testAnIdleCommandReleasesEverythingButItsMemory(self) -> None:
+        """A dev server, or a test that hangs: neither the machine nor the project folder stays taken."""
+        self.realProcesses()
+        self.extra = {"GUARD_SETTLE_S": "1"}
+        guard = self.background(HOLD, "--exclusive")
+        reservation = self.registry / str(guard.pid)
+        deadline = time.monotonic() + TIMEOUT
+        while reservation.read_text().splitlines()[2:] != ["idle"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        claim, alone, builds, _ = reservation.read_text().splitlines()[0].split(" ", 3)
+        self.assertEqual((claim, alone, builds), ("2048", "1", "1"))
+        self.assertStarted(self.start("env", "true", options=("--exclusive",), cwd=self.bin))
+        self.available(5000)
+        self.assertRefused(self.start("env", "true", cwd=self.bin), "memory budget")
+
+    def testWorkEndsTheIdleState(self) -> None:
+        self.extra = {"GUARD_SETTLE_S": "1"}
+        busy, seen = self.root / "busy", self.root / "seen"
+        self.command("ps", 'case "$*" in *args=*) echo "1 0 1000 01:00 0.0 launchd" ;; '
+                           f'*) /bin/ps -axo pid=,ppid=,rss= | awk -v t="$(cat "{busy}" 2>/dev/null || echo 0:01.50)" \'{{print $0, t}}\' ;; esac')
+        state = f'until [ "$(sed -n 3p "{self.registry}"/[0-9]*)" = "%s" ]; do /bin/sleep 0.05; done; echo "%s" >>"{seen}"'
+        self.command("server", f'{state % ("idle", "idle")}; echo 1:02:03 >"{busy}"; {state % ("", "works")}')
+        self.assertStarted(self.start("server"))
+        self.assertEqual(seen.read_text().split(), ["idle", "works"])
 
     def testSimultaneousStartsNeverBothWin(self) -> None:
         self.realProcesses()
