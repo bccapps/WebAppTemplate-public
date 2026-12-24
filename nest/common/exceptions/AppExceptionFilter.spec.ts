@@ -180,6 +180,18 @@ describe('AppExceptionFilter — every 4xx line is rate-limited per status code,
     expect(notify).toHaveBeenCalledTimes(30);
     expect(flush(filter)).toEqual([]);
   });
+
+  it('writes the HTTP status beside the code: a reader of the logs tells a server fault from a refusal', () => {
+    const { filter } = filterWith();
+    const request: Req = { ip: '203.0.113.9', method: 'GET', url: '/api/v1/x', originalUrl: '/api/v1/x', socket: {} };
+    const fault = new TechnicalException('TEC', 'db');
+    const refusal = new SecurityException('AUT', 'Unauthorized');
+    expect(String(run(fault, request, filter).logs.warn[0][0])).toContain(`[AppExceptionFilter] TechnicalException (TEC, ${fault.getStatus()}) : db | ip=`);
+    expect(String(run(refusal, request, filter).logs.warn[0][0])).toContain(`[AppExceptionFilter] SecurityException (AUT, ${refusal.getStatus()}) : Unauthorized | ip=`);
+    expect(fault.getStatus()).toBeGreaterThanOrEqual(500);
+    expect(refusal.getStatus()).toBeLessThan(500);
+    flush(filter);
+  });
 });
 
 describe('AppExceptionFilter — logged paths never carry secrets', () => {
