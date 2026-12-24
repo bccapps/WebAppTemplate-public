@@ -84,7 +84,7 @@ export class AppExceptionFilter implements ExceptionFilter {
       code = exception.code;
       this.logWarning(
         status,
-        `[AppExceptionFilter] ${exception.constructor.name} (${code}) : ${logMessage} | ip=${clientIp} | endpoint=${endpoint} | service=${serviceName} | function=${functionName}`
+        `[AppExceptionFilter] ${exception.constructor.name} (${code}, ${status}) : ${logMessage} | ip=${clientIp} | endpoint=${endpoint} | service=${serviceName} | function=${functionName}`
       );
     } else if (exception instanceof HttpException) {
       status = exception.getStatus();
