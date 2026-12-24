@@ -11,7 +11,7 @@
 // through `mask_known_secrets`, core/src/util/secrets.rs); the registry masks it again with the host's `Redactor` before
 // `execute` (defence in depth: a plan built by hand, a connector's own legend) and the tracer refuses any value the
 // redactor would change. `maskKnownSecrets` below is the TypeScript ORIGINAL the core's Rust function was ported from
-// (vx-public `nest/interaction/utils/maskKnownSecrets.ts`, MIT, same owner), same patterns in the same order: the
+// (vx-public `nest/interaction/utils/maskKnownSecrets.ts`, MIT, same owner), grown since, same patterns in the same order in both: the
 // core's `util maskSecrets` (contract 1.4.0; the Discord and Meta token shapes since 1.5.0) gives a host that has the core the same masking through the facade; this
 // copy is the default for hosts without WASM, and test/redaction.test.ts pins both implementations to the same outputs
 // (`util maskSecrets`) so they cannot drift. The copy is LINEAR on hostile input: the private-key pattern of the original
@@ -29,33 +29,47 @@ Object.defineProperty(exports, "redactDeep", { enumerable: true, get: function (
 Object.defineProperty(exports, "fixtureLeaks", { enumerable: true, get: function () { return fixtureLeaks; } });
 /** What replaces a masked secret (core: `SECRET_MASK`). */
 exports.SECRET_MASK = '[secret hidden]';
-const TOKEN_PATTERNS = [
-    /\bsk-[A-Za-z0-9_-]{20,}/g, // OpenAI, Anthropic (`sk-ant-…`), OpenRouter (`sk-or-…`), DeepSeek
-    /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/g, // Stripe secret / restricted keys
-    /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/g, // GitHub
-    /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
-    /\bglpat-[A-Za-z0-9_-]{20,}/g, // GitLab
-    /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, // Slack
-    /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, // AWS access key id (long-term, temporary)
-    /\bAIza[0-9A-Za-z_-]{35}/g, // Google API key
-    /\bac_(?:live|test)_[A-Za-z0-9_-]{16,}/g, // AgentHub API keys
-    /\bah[refk]_[A-Za-z0-9_-]{20,}/g, // AgentHub runner (`ahr_`), enrolment (`ahe_`), federation (`ahf_`) tokens
-    /\bhf_[A-Za-z0-9]{30,}/g, // Hugging Face
-    /\bgsk_[A-Za-z0-9]{30,}/g, // Groq
-    /\bnpm_[A-Za-z0-9]{30,}/g, // npm
-    /\bxai-[A-Za-z0-9]{30,}/g, // xAI
-    /\bpplx-[A-Za-z0-9]{30,}/g, // Perplexity
-    /\br8_[A-Za-z0-9]{20,}/g, // Replicate
-    /\b(?:bot)?\d{6,12}:[A-Za-z0-9_-]{30,}/g, // Telegram bot token (`<bot id>:<secret>`, `/bot<id>:<secret>/` in an API URL)
+/**
+ * Where a token may start: a word boundary, or right after what a log or a URL glues to it, though it ends in a word
+ * character: an escaped `\n` / `\r` / `\t`, an ANSI colour (its ESC often stripped already), a percent escape (core: `GLUE`).
+ */
+const GLUE = String.raw `\\[nrt]|\[[0-9;]{0,16}m|%[0-9A-Fa-f]{2}`;
+/** The shapes known by their head; the start is kept as group 1, only the shape is masked. */
+const HEADED_SHAPES = [
+    /sk-[A-Za-z0-9_-]{20,}/, // OpenAI, Anthropic (`sk-ant-…`), OpenRouter (`sk-or-…`), DeepSeek
+    /(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}/, // Stripe secret / restricted keys
+    /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/, // GitHub
+    /github_pat_[A-Za-z0-9_]{20,}/,
+    /glpat-[A-Za-z0-9_-]{20,}/, // GitLab
+    /xox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
+    /(?:AKIA|ASIA)[0-9A-Z]{16}\b/, // AWS access key id (long-term, temporary)
+    /AIza[0-9A-Za-z_-]{35}/, // Google API key
+    /ac_(?:live|test)_[A-Za-z0-9_-]{16,}/, // AgentHub API keys
+    /ah[refik]_[A-Za-z0-9_-]{20,}/, // AgentHub runner (`ahr_`), enrolment (`ahe_`), federation (`ahf_`), issue intake (`ahi_`) tokens
+    /hf_[A-Za-z0-9]{30,}/, // Hugging Face
+    /gsk_[A-Za-z0-9]{30,}/, // Groq
+    /npm_[A-Za-z0-9]{30,}/, // npm
+    /xai-[A-Za-z0-9]{30,}/, // xAI
+    /pplx-[A-Za-z0-9]{30,}/, // Perplexity
+    /r8_[A-Za-z0-9]{20,}/, // Replicate
+    /(?:bot)?\d{6,12}:[A-Za-z0-9_-]{30,}/, // Telegram bot token (`<bot id>:<secret>`, `/bot<id>:<secret>/` in an API URL)
     // Discord bot token (contract 1.5.0): `<base64url of the bot's user id>.<6 characters>.<27 or more>`; the first part is the base64url of a
     // decimal snowflake, so it starts with `M`, `N` or `O` and has 23 to 26 characters.
-    /\b[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g,
-    /(?<![A-Za-z0-9+/])EAA[A-Za-z0-9]{80,}(?![A-Za-z0-9+/=])/g, // Meta (Facebook, WhatsApp Cloud API) access token: never inside a base64 run
+    /[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/,
+];
+/** `shape` at a word boundary or after [`GLUE`], that start captured so that it is kept. */
+const headed = (shape) => new RegExp(`(\\b|${GLUE})(?:${shape.source})`, 'g');
+/** The start of a shape with a boundary of its own: none of `alphabet` before it, or [`GLUE`]. */
+const bounded = (alphabet, shape) => new RegExp(`(^|[^${alphabet}]|${GLUE})(?:${shape})`, 'g');
+const TOKEN_PATTERNS = [
+    ...HEADED_SHAPES.map(headed),
+    // Meta (Facebook, WhatsApp Cloud API) access token: never inside a base64 run.
+    bounded('A-Za-z0-9+/', 'EAA[A-Za-z0-9]{80,}(?![A-Za-z0-9+/=])'),
     // Synapse (Matrix) access token: `syt_<base64url of the localpart>_<20 letters>_<6 character checksum>`, at least 30 characters after the
-    // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (look-behind: no start after each `-`/`_`).
-    /(?<![A-Za-z0-9_-])syt_[A-Za-z0-9_-]{30,}/g,
+    // prefix (a one-letter localpart is 2 base64 characters). From the start of a run of its alphabet (no start after each `-`/`_`).
+    bounded('A-Za-z0-9_-', 'syt_[A-Za-z0-9_-]{30,}'),
     // Webhook signing keys (Stripe, Svix: standard base64). Last: it runs through `/` and `=`, so it would eat the head of a token after them.
-    /\bwhsec_[A-Za-z0-9+/=_-]{16,}/g,
+    headed(/whsec_[A-Za-z0-9+/=_-]{16,}/),
 ];
 /** `Authorization: Bearer <token>`: the scheme stays readable. A token a pattern has already masked in part (`hf_…_…`) is masked to its end. */
 const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]*(?:\[secret hidden\][A-Za-z0-9._~+/=-]*)+|[A-Za-z0-9._~+/=-]{20,})/gi;
@@ -143,7 +157,7 @@ function maskJwts(text) {
 function maskKnownSecrets(text) {
     let out = maskJwts(maskPrivateKeys(text));
     for (const pattern of TOKEN_PATTERNS)
-        out = out.replace(pattern, exports.SECRET_MASK);
+        out = out.replace(pattern, `$1${exports.SECRET_MASK}`);
     return out.replace(AUTH_HEADER, (_match, scheme, space) => `${scheme}${space}${exports.SECRET_MASK}`);
 }
 /** Every string of a JSON-shaped value through `redact` (keys untouched); other values as they are. */
