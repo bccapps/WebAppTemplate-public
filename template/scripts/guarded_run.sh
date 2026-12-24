@@ -26,6 +26,8 @@
 #   --max-swap-growth MB  kill if swap used grows by more than this        [2048]
 #   --exclusive           run alone: refuse if anything heavy runs, and make every
 #                         other guarded command refuse until this one ends
+#   --wait S              when refused, try again for S seconds instead of giving up  [0]
+#                         (see WAITING). Longer than the caller's own time limit is no use
 #   --interval S          sampling period in seconds                       [2]
 #   --check               only decide: exit 0 if the command could start now, 3 if
 #                         not. Runs and reserves nothing. For a hook that vets commands
@@ -61,6 +63,14 @@
 #   None of the three outlives the work it protects: see NOTHING BLOCKS FOR EVER.
 #   A guard started by a guarded command is covered by the reservation above it.
 #
+# WAITING
+#   With --wait, a refused command is decided again every WAIT_STEP_S until it may start or
+#   its time is up; then it is refused like any other. Use it instead of a loop around the
+#   guard or around --check, where another command can start between the answer and the run.
+#   Meanwhile it reserves nothing and holds nobody: whatever fits starts, in no set order. A
+#   large command among many small ones may therefore wait until its time is up. What time
+#   does not change (monitoring or registry unusable, a wrong nesting) is refused at once.
+#
 # RESERVATIONS
 #   What a command reserves is an estimate; --max-rss-mb is its limit. The estimate is:
 #   - its known peak plus a quarter, at least 2048 MB (a small rebuild says little about a
@@ -78,6 +88,8 @@
 #   Peaks are kept in ~/.cache/guarded_run/peaks, as checksums: no command line there.
 #
 # NOTHING BLOCKS FOR EVER
+#   - Commands started together are decided one after the other: those that fit start, the
+#     others are refused (or wait, see WAITING). Each would otherwise count the others and all would refuse.
 #   - After SETTLE_S, a command has shown what it needs: its reservation comes down to its
 #     peak plus a quarter, and one started without the guard counts for what it holds.
 #   - A command that has used almost no CPU for SETTLE_S (IDLE_PCT of one core) is idle: a dev
@@ -103,7 +115,7 @@
 #   tree's own RSS are watched too.
 #
 # EXIT CODES: the command's own code when it ends by itself; 3 = refused to start
-# (memory, budget, or a command it cannot run next to); 90 = killed, free memory or
+# (memory, budget, or a command it cannot run next to), after --wait if given; 90 = killed, free memory or
 # critical pressure; 91 = killed, swap growth; 92 = killed, process-tree RSS;
 # 93 = killed, monitoring unavailable; 143 = the guard itself was stopped, and its
 # command with it.
@@ -113,13 +125,15 @@ set -uo pipefail
 OS=$(uname -s)
 KILL_FREE=10; [[ "$OS" == Darwin ]] && KILL_FREE=25   # not the same figure: see WHAT IS MEASURED
 MAX_SWAP_GROWTH=2048 MAX_RSS_MB=6144 INTERVAL=2
-EXCLUSIVE=0 CHECK=0
+EXCLUSIVE=0 CHECK=0 WAIT_S=0
+WAIT_STEP_S=5         # between two decisions of a command that waits
 GUESS=1               # no explicit --max-rss-mb
 GUESS_MB=3072         # reserved when neither a known peak nor --max-rss-mb says better
 FOREIGN_CAP_MB=3072   # the same for a heavy command run without the guard
 KEEP_MB=4096          # available memory to keep once every reservation is used up; an eighth of a small machine
 WARN_MB=6144          # available memory below which a pressure warning refuses a start; a sixth of a small machine
 SETTLE_S=${GUARD_SETTLE_S:-300}
+LOCK_S=${GUARD_LOCK_S:-30}   # longest wait for the decisions of other commands
 IDLE_PCT=5
 REGISTRY=${GUARD_REGISTRY:-/tmp/guarded_run-$(id -u)}   # the GUARD_ variables are for the tests
 PROC=${GUARD_PROC:-/proc}
@@ -132,6 +146,7 @@ while [[ $# -gt 0 ]]; do
     --max-rss-mb) MAX_RSS_MB=$2; GUESS=0; shift 2 ;;
     --exclusive) EXCLUSIVE=1; shift ;;
     --check) CHECK=1; shift ;;
+    --wait) WAIT_S=${2:-}; shift; [[ $# -eq 0 ]] || shift ;;
     --interval) INTERVAL=$2; shift 2 ;;
     --) shift; break ;;
     -h|--help) awk '/^# guarded_run.sh/ { on=1 } on { if (!/^#/) exit; print }' "$0"; exit 0 ;;
@@ -142,7 +157,13 @@ done
 
 valid_counter() { [[ "$1" =~ ^[0-9]+$ ]]; }
 valid_counter "$MAX_RSS_MB" || { echo "guarded_run: --max-rss-mb needs a whole number of MB" >&2; exit 2; }
-refuse() { echo "GUARD REFUSED: $1" >&2; exit 3; }
+valid_counter "$WAIT_S" || { echo "guarded_run: --wait needs a whole number of seconds" >&2; exit 2; }
+[[ $CHECK -eq 0 || $WAIT_S -eq 0 ]] || { echo "guarded_run: --check answers at once, --wait does not apply" >&2; exit 2; }
+deny() { echo "GUARD REFUSED: $1" >&2; exit 3; }
+# Both end decide(), which runs in a subshell, and give it their reason. The reservation goes
+# first, while the lock is still held: the next command decided must not count it.
+refuse() { unregister; echo "$1"; exit 3; }         # for what runs now: --wait tries again
+refuse_for_good() { unregister; echo "$1"; exit 4; }   # time changes nothing
 
 # Every probe with decimals is read in the C locale: a French one writes "11026,25M".
 # The command keeps its own.
@@ -381,20 +402,37 @@ weigh_foreign() {       # pid, current RSS, state, kind, command line
   weigh "$claim" "$alone" "$builds" "$folder" "$2" "$5 (pid $1, outside this guard)" "$3"
 }
 
+own_registry() { [[ -d "$REGISTRY" && ! -L "$REGISTRY" && -O "$REGISTRY" ]]; }
+
+# Waits until no other command is being decided, and keeps the others waiting until the end of
+# decide(), a subshell: the kernel frees the lock however its holder ends, and the command,
+# started later, does not inherit it. Without the
+# lock (neither flock nor perl, or LOCK_S elapsed) the decision goes on: register() keeps it
+# safe. --check creates nothing, and waits little: a hook has a few seconds to answer.
+take_turn() {
+  local patience=$LOCK_S
+  if [[ $CHECK -eq 0 ]]; then mkdir -p -m 700 "$REGISTRY" 2>/dev/null
+  elif [[ $patience -gt 3 ]]; then patience=3; fi
+  own_registry && { : >>"$REGISTRY/.lock"; } 2>/dev/null || return 0
+  exec 213>>"$REGISTRY/.lock"
+  if command -v flock >/dev/null 2>&1; then flock -w "$patience" 213
+  else perl -e 'open(my $lock, ">>&=", 213) or exit 1; alarm shift; flock($lock, 2) or exit 1' "$patience"; fi 2>/dev/null
+  return 0
+}
+
 # Publishes this command's reservation, then its changes: CLAIM_MB and STATE. Registering
-# BEFORE looking at the others is what makes two simultaneous starts safe without a lock:
-# at least one sees the other (both may then refuse; a later retry settles it).
+# BEFORE looking at the others is what makes two simultaneous starts safe even without the
+# lock of take_turn(): at least one sees the other (both may then refuse).
 register() {
   local label="$*" draft="$REGISTRY/.$$.draft"
   label=${label//$'\n'/ }
   mkdir -p -m 700 "$REGISTRY" 2>/dev/null
-  [[ -d "$REGISTRY" && ! -L "$REGISTRY" && -O "$REGISTRY" ]] && REGISTERED=1 &&
+  own_registry &&
     printf '%s %s %s %s\n%s\n%s\n' "$CLAIM_MB" "$EXCLUSIVE" "$BUILDS" "$HERE" "${label:0:160}" "$STATE" 2>/dev/null >"$draft" &&
     mv -f "$draft" "$REGISTRY/$$"
 }
 # Whatever way this guard ends, except being killed outright: see survey().
-REGISTERED=0
-unregister() { [[ $REGISTERED -eq 0 ]] || rm -f "$REGISTRY/$$" "$REGISTRY/.$$.draft"; }
+unregister() { [[ $CHECK -eq 1 ]] || ! own_registry || rm -f "$REGISTRY/$$" "$REGISTRY/.$$.draft"; }
 
 # What a budget refusal advises, from what this command needed before.
 advice() {
@@ -405,16 +443,17 @@ advice() {
 # Decides whether the command may start next to what already runs.
 admit() {
   local table tag p rss state kind rest above alone left
-  table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
+  table=$(survey "$(registered)") || refuse_for_good "process monitoring is unavailable"
   above=$(awk '$1 == "P" {print $2; exit}' <<<"$table")
   if [[ -n "$above" ]]; then
-    read -r rest alone rest <"$REGISTRY/$above" || refuse "the reservation of guard $above is unreadable"
+    read -r rest alone rest <"$REGISTRY/$above" || refuse_for_good "the reservation of guard $above is unreadable"
     [[ $EXCLUSIVE -eq 0 || "$alone" == 1 ]] ||
-      refuse "this command must run alone: give --exclusive to the guard around it (pid $above)"
+      refuse_for_good "this command must run alone: give --exclusive to the guard around it (pid $above)"
     return 0
   fi
-  [[ $CHECK -eq 1 ]] || register "$@" || refuse "the reservation registry $REGISTRY is not usable"
-  table=$(survey "$(registered)") || refuse "process monitoring is unavailable"
+  take_turn
+  [[ $CHECK -eq 1 ]] || register "$@" || refuse_for_good "the reservation registry $REGISTRY is not usable"
+  table=$(survey "$(registered)") || refuse_for_good "process monitoring is unavailable"
   while read -r tag p rss state kind rest; do
     case "$tag" in
       R) weigh_reservation "$p" "$rss" ;;
@@ -424,7 +463,7 @@ admit() {
   done <<<"$table"
   [[ $others -gt 0 ]] || return 0
   # Read after the trees' RSS: memory taken in between is counted twice, never missed.
-  available=$(available_mb) && valid_counter "$available" || refuse "memory monitoring is unavailable"
+  available=$(available_mb) && valid_counter "$available" || refuse_for_good "memory monitoring is unavailable"
   left=$((available - promised - CLAIM_MB))
   [[ $left -ge $KEEP_MB ]] || refuse "memory budget: $available MB available - $promised MB more for $others running command(s) - $CLAIM_MB MB for this one leaves $left MB, under the $KEEP_MB MB to keep. $(advice)"
 }
@@ -457,22 +496,47 @@ follow() {
   register "${COMMAND[@]}"
 }
 
+# One whole decision, run in a subshell that refuse() leaves. Prints the reason of a refusal,
+# or what the guard needs next: other commands, available MB, free %, swap MB.
 # A sandbox may hide ps or sysctl while other counters remain readable. Never
 # interpret an unavailable measurement as zero usage or abundant free memory.
-if ! f=$(free_pct) || ! valid_counter "$f" ||
-   ! s0=$(swap_used_mb) || ! valid_counter "$s0" ||
-   ! available=$(available_mb) || ! valid_counter "$available" ||
-   ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
-   ! total=$(total_mb) || ! valid_counter "$total" ||
-   ! ps -axo pid=,ppid=,rss= >/dev/null; then
-  refuse "memory or process monitoring is unavailable — not starting"
-fi
+decide() {
+  if ! f=$(free_pct) || ! valid_counter "$f" ||
+     ! s0=$(swap_used_mb) || ! valid_counter "$s0" ||
+     ! available=$(available_mb) || ! valid_counter "$available" ||
+     ! pressure=$(pressure_level) || ! valid_counter "$pressure" ||
+     ! ps -axo pid=,ppid=,rss= >/dev/null; then
+    refuse_for_good "memory or process monitoring is unavailable — not starting"
+  fi
+  [[ "$pressure" -lt 4 ]] || refuse "critical memory pressure — not starting: $*"
+  [[ "$pressure" -lt 2 || "$available" -ge "$WARN_MB" ]] ||
+    refuse "memory pressure warning with $available MB available, under $WARN_MB MB — not starting: $*"
+  [[ "$f" -ge "$KILL_FREE" ]] || refuse "free memory ${f}% < ${KILL_FREE}%, the command would be killed at once — not starting: $*"
+  admit "$@"
+  echo "$others $available $f $s0"
+}
+# Decides until the command may start, for as long as --wait allows, and sets what decide() found.
+obtain() {
+  local verdict code step waited="" began=$SECONDS
+  while true; do
+    verdict=$(decide "$@") && break
+    code=$?
+    # SECONDS counts whole seconds: `-gt` never gives up before the time asked.
+    if [[ $code -ne 3 || $WAIT_S -eq 0 || $((SECONDS - began)) -gt $WAIT_S ]]; then
+      [[ $code -ne 3 || $WAIT_S -gt 0 || $CHECK -eq 1 ]] || waited=" [--wait <seconds> would let it wait for its turn]"
+      deny "$verdict$waited"
+    fi
+    [[ -n "$waited" ]] || echo "[guard] waiting, for $WAIT_S s at most: $verdict" >&2
+    # In short steps: bash runs a trap between two.
+    for ((step=0; step < WAIT_STEP_S*5; step++)); do sleep 0.2; done
+    waited=" (after $((SECONDS - began)) s of waiting)"
+  done
+  read -r others available f s0 <<<"$verdict"
+}
+
+total=$(total_mb) && valid_counter "$total" || deny "memory monitoring is unavailable — not starting"
 [[ $((total/8)) -ge $KEEP_MB ]] || KEEP_MB=$((total/8))
 [[ $((total/6)) -ge $WARN_MB ]] || WARN_MB=$((total/6))
-[[ "$pressure" -lt 4 ]] || refuse "critical memory pressure — not starting: $*"
-[[ "$pressure" -lt 2 || "$available" -ge "$WARN_MB" ]] ||
-  refuse "memory pressure warning with $available MB available, under $WARN_MB MB — not starting: $*"
-[[ "$f" -ge "$KILL_FREE" ]] || refuse "free memory ${f}% < ${KILL_FREE}%, the command would be killed at once — not starting: $*"
 
 pid=""
 # Ends as soon as the command is gone: whoever stops this guard may kill it outright a few
@@ -509,7 +573,7 @@ CLAIM_MB=$(enough_for "$known")
 [[ $CLAIM_MB -le $MAX_RSS_MB ]] || CLAIM_MB=$MAX_RSS_MB
 STATE=""              # "idle" once the command has stopped working: see follow()
 COMMAND=("$@")
-admit "$@"
+obtain "$@"
 [[ $CHECK -eq 0 ]] || exit 0
 mode="next to $others other(s)"; [[ $EXCLUSIVE -eq 1 ]] && mode="alone"
 echo "[guard] start (${available} MB available, free ${f}%, swap ${s0} MB, $mode, $CLAIM_MB MB reserved, caps: critical pressure free<${KILL_FREE}% swap+${MAX_SWAP_GROWTH}MB rss>${MAX_RSS_MB}MB): $*" >&2

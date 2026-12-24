@@ -1,6 +1,7 @@
 """Exercise the guard using fake counters and small, model-free children."""
 from __future__ import annotations
 
+import fcntl
 import os
 from pathlib import Path
 import signal
@@ -688,25 +689,119 @@ class GuardedRunTest(unittest.TestCase):
         self.assertStarted(self.start("server"))
         self.assertEqual(seen.read_text().split(), ["idle", "works"])
 
-    def testSimultaneousStartsNeverBothWin(self) -> None:
+    def together(self, count: int, *options: str) -> list[int]:
+        """Exit codes of `count` guards started at once, each in a project of its own; a command that starts holds until all are decided."""
+        folders = [Path(tempfile.mkdtemp(dir=self.root)) for _ in range(count)]
+        guards = [subprocess.Popen(
+            ["/bin/bash", str(GUARD), *options, "--", "/bin/bash", "-c", HOLD, "child", str(folder / "mark")],
+            env=self.environment(), cwd=folder, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ) for folder in folders]
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline and not all(
+                (folder / "mark").exists() or guard.poll() is not None for folder, guard in zip(folders, guards)):
+            time.sleep(0.02)
+        started = sum((folder / "mark").exists() for folder in folders)
+        for folder in folders:
+            (folder / "mark.stop").touch()
+        codes = sorted(guard.wait(timeout=TIMEOUT) for guard in guards)
+        self.assertEqual(started, codes.count(0))
+        return codes
+
+    def testOfTwoExclusiveStartsOneWins(self) -> None:
         self.realProcesses()
-        for attempt in range(3):
-            marks = [self.root / f"start-{attempt}-{side}" for side in "ab"]
-            guards = [subprocess.Popen(
-                ["/bin/bash", str(GUARD), "--exclusive", "--", "/bin/bash", "-c", HOLD, "child", str(mark)],
-                env=self.environment(), cwd=self.root, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            ) for mark in marks]
-            # A winner holds until told to stop: wait for one verdict each, start or refusal.
-            deadline = time.monotonic() + TIMEOUT
-            while time.monotonic() < deadline and not all(
-                    mark.exists() or guard.poll() is not None for mark, guard in zip(marks, guards)):
-                time.sleep(0.02)
-            started = sum(mark.exists() for mark in marks)
-            for mark in marks:
-                Path(f"{mark}.stop").touch()
-            codes = sorted(guard.wait(timeout=TIMEOUT) for guard in guards)
-            self.assertLessEqual(started, 1)
-            self.assertIn(codes, ([0, 3], [3, 3]))
+        for _ in range(3):
+            self.assertEqual(self.together(2, "--exclusive"), [0, 3])
+
+    def testSimultaneousStartsFillTheBudget(self) -> None:
+        # 2026-12-24: three commands started together counted one another, and all refused with room for two.
+        self.realProcesses()
+        self.available(4096 + 2 * 3072 + 500)
+        self.assertEqual(self.together(4), [0, 0, 3, 3])
+
+    def testWithoutTheLockSimultaneousStartsStaySafe(self) -> None:
+        self.realProcesses()
+        self.command("perl", "exit 1")
+        self.command("flock", "exit 1")
+        self.available(4096 + 3072 + 500)
+        self.assertLessEqual(self.together(3).count(0), 1)
+
+    def testADecisionThatNeverEndsHoldsNobodyForLong(self) -> None:
+        self.registry.mkdir(mode=0o700)
+        self.extra["GUARD_LOCK_S"] = "1"
+        with (self.registry / ".lock").open("a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            self.assertStarted(self.start("cargo", "test"))
+            self.assertStarted(self.start("cargo", "test", options=("--check",)))
+
+    def testTheCommandDoesNotInheritTheLock(self) -> None:
+        self.command("cargo", "{ : >&213; } 2>/dev/null && exit 7; exit 0")
+        self.assertStarted(self.start("cargo", "test"))
+
+    # --- waiting for a turn ---
+
+    def waiter(self, *options: str, command: tuple[str, ...] = ("env", "true")) -> subprocess.Popen[str]:
+        """Start a guard that has to wait, in a project of its own, and return once it says so."""
+        process = subprocess.Popen(
+            ["/bin/bash", str(GUARD), *options, "--", *command], env=self.environment(),
+            cwd=tempfile.mkdtemp(dir=self.root), text=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(process.communicate)
+        self.addCleanup(process.terminate)
+        self.assertIn("[guard] waiting, for", process.stderr.readline())
+        return process
+
+    def testAWaitingCommandStartsOnceThereIsRoom(self) -> None:
+        self.realProcesses()
+        first = self.background(HOLD, "--exclusive")
+        second = self.waiter("--wait", "60")
+        Path(f"{self.marker}.stop").touch()
+        self.assertEqual(first.wait(timeout=TIMEOUT), 0)
+        self.assertEqual(second.wait(timeout=TIMEOUT), 0)
+        self.assertIn("[guard] start", second.stderr.read())
+
+    def testAWaitingCommandHoldsNobody(self) -> None:
+        self.realProcesses()
+        first = self.background(HOLD)
+        self.waiter("--wait", "60", "--exclusive")
+        for _ in range(5):
+            self.assertStarted(self.start("env", "true", cwd=Path(tempfile.mkdtemp(dir=self.root)), options=("--wait", "10")))
+        self.assertIsNone(first.poll())
+
+    def testCommandsStartedTogetherAllRunInTurn(self) -> None:
+        self.realProcesses()
+        self.available(4096 + 3072 + 500)
+        guards = [subprocess.Popen(
+            ["/bin/bash", str(GUARD), "--wait", "60", "--", "/bin/bash", "-c", "exec /bin/sleep 0.3"], env=self.environment(),
+            cwd=tempfile.mkdtemp(dir=self.root), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ) for _ in range(4)]
+        self.assertEqual([guard.wait(timeout=2 * TIMEOUT) for guard in guards], [0] * 4)
+
+    def testWaitingEndsWithTheReasonOfTheRefusal(self) -> None:
+        self.processes(self.reserve(100, exclusive=1))
+        self.assertIn("--wait <seconds>", self.start("cargo", "test").stderr)
+        self.assertNotIn("--wait", self.start("cargo", "test", options=("--check",)).stderr)
+        result = self.start("cargo", "test", options=("--wait", "3"))
+        self.assertRefused(result, "GUARD REFUSED: a command that must stay alone is running")
+        self.assertRegex(result.stderr, r"after \d+ s of waiting")
+        self.assertEqual([file.name for file in self.registry.iterdir() if file.name != ".lock"], ["100"])
+
+    def testWhatTimeDoesNotChangeIsRefusedAtOnce(self) -> None:
+        self.registry.write_text("not a folder")
+        result = self.start("cargo", "test", options=("--wait", "60"))
+        self.assertRefused(result, "registry")
+        self.assertNotIn("wait", result.stderr)
+
+    def testAWaitingGuardStopsAtOnce(self) -> None:
+        self.processes(self.reserve(100, exclusive=1))
+        guard = self.waiter("--wait", "60")
+        guard.send_signal(signal.SIGTERM)
+        self.assertEqual(guard.wait(timeout=5), 143)
+        self.assertFalse((self.registry / str(guard.pid)).exists())
+
+    def testWaitNeedsSecondsAndACommandToRun(self) -> None:
+        self.assertEqual(self.start("true", options=("--wait", "soon")).returncode, 2)
+        self.assertEqual(self.start("true", options=("--wait",)).returncode, 2)
+        self.assertEqual(self.start("true", options=("--check", "--wait", "5")).returncode, 2)
 
     def testNestedGuardIsCoveredByItsParent(self) -> None:
         self.realProcesses()
@@ -732,7 +827,8 @@ class GuardedRunTest(unittest.TestCase):
 
     def testAGuardRemovesItsReservationHoweverItEnds(self) -> None:
         def left() -> list[str]:
-            return sorted(file.name for file in self.registry.iterdir())
+            # The lock file stays: removing it would let two commands hold two different locks.
+            return sorted(file.name for file in self.registry.iterdir() if file.name != ".lock")
         self.assertStarted(self.start("true"))
         self.assertEqual(self.start("false").returncode, 1)
         self.processes(self.reserve(100, exclusive=1))
