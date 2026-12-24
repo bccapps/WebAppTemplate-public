@@ -26,6 +26,7 @@ export { SuggestionChips, useSuggestions } from './composer/SuggestionChips.js';
 export { MentionList } from './composer/MentionList.js';
 export { StagedFiles } from './composer/StagedFiles.js';
 export { flattenItems } from './thread/layout.js';
+export { followsAfterScroll, nearBottom, placeOf } from './thread/useFollow.js';
 export { ThreadContext, findName, participantName, useKit, useThread } from './context.js';
 export { useEmit } from './hooks.js';
 export { toneOf } from './tone.js';

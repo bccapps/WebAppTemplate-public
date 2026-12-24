@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+c6acccb",
+  "stamp": "0.1.0+0cee2ab",
   "coreApi": 1,
   "schemaVersion": "1.17.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "a90dc3cdb85832b1633030e697957e9e72bacafc614e2a4e98accfad083eac93",
+      "sha256": "4dfa650b818f8d3df774dbb5015a254e65a172ea6f51bdeb79cc5a547313ce33",
       "path": "VERSION"
     },
     {
@@ -2636,7 +2636,7 @@
       "path": "kits/react/components/ConversationThread.d.ts"
     },
     {
-      "sha256": "1750173ab5ff57ad634b10abedc0e0969fe7ca1be779a724ed0d777d9584f277",
+      "sha256": "04112d4fd0576ceb74e2c7ee828807534a28a47fe933263ab43760df83efbe36",
       "path": "kits/react/components/ConversationThread.js"
     },
     {
@@ -2800,11 +2800,11 @@
       "path": "kits/react/i18n.js"
     },
     {
-      "sha256": "2e78843aabd09e74246d1a6c353223db0ea0a0d9c002c6ca2fd8ab157f1ed2ba",
+      "sha256": "75206026e04aee69aac3f36df1afb5b0996c90b52712b04506ac983f2e599f1c",
       "path": "kits/react/index.d.ts"
     },
     {
-      "sha256": "8b55594d2733c9feebbc3d99794888abd3eafb34c7b1b0a10099841637ebf0b9",
+      "sha256": "38f5581316307c499a48b8133d22273de4fea2a649bb46ed9a484577c6ec4bed",
       "path": "kits/react/index.js"
     },
     {
@@ -2972,19 +2972,19 @@
       "path": "kits/react/thread/layout.js"
     },
     {
-      "sha256": "0dcb90b197355b3393abf2129207c3015a140777dfe285dae49dc65f3ebfd363",
+      "sha256": "4c13313012e663256bb3da4331f720f73dcecc1aefdc96d5adb8a1901b559a24",
       "path": "kits/react/thread/useAtBottom.d.ts"
     },
     {
-      "sha256": "bbe9b325bf274898d5c2a5f588b0cc52b298ee78000ebc4ccc4def8ca502cb25",
+      "sha256": "2bd89961d51bb3595059ddd5798d117912972319353d8609d1ba3940d295281e",
       "path": "kits/react/thread/useAtBottom.js"
     },
     {
-      "sha256": "a3cc7271665e344a3bf94f2572ae120a214197541f785b76d0de557b1eee8edc",
+      "sha256": "04a808f2362702ef48167f70aac710ccc69c84b437dca2f5ae2917627b6b1878",
       "path": "kits/react/thread/useFollow.d.ts"
     },
     {
-      "sha256": "b85bda0c7fb1a858d0a42fe762ab6ca68bb4d1e3cd3936fac1e63f9fd10064cb",
+      "sha256": "86562e6910886af8157c8978b9d304f1805bda2441573ed6451f4fb42edaca26",
       "path": "kits/react/thread/useFollow.js"
     },
     {

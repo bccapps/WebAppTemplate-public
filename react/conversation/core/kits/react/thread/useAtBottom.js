@@ -7,16 +7,17 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { nearBottom } from './useFollow.js';
 const DEFAULT_THRESHOLD = 48;
 /**
  * Tells the app when the bottom of the thread comes into view or leaves it (`onAtBottomChange`): once at mount, then only when the
  * answer changes. The scroller and the threshold are those of `follow` (the thread itself, or `follow.container`).
  *
- * The answer follows the reader's own scrolling. Content that grows under a still reader (an image loading) moves the bottom away
- * without any scroll event: with `follow` on, the thread keeps the reader at the bottom, so that is not reported; without it, the
+ * The answer follows the reader's own scrolling. With `follow` on it is the thread's own (`isFollowing`, updated first: `useFollow` is
+ * called before this hook): content that grows or a box that shrinks under a still reader is not the bottom being left. Without it, the
  * geometry is read again when the items change (a message that arrived below the visible part is not « at the bottom »).
  */
-export function useAtBottom(onChange, root, options, itemsSignal) {
+export function useAtBottom(onChange, root, options, itemsSignal, isFollowing) {
     const callback = useRef(onChange);
     callback.current = onChange;
     const reported = useRef(null);
@@ -29,12 +30,12 @@ export function useAtBottom(onChange, root, options, itemsSignal) {
         const node = scroller();
         if (node === null)
             return;
-        const atBottom = node.scrollHeight - node.scrollTop - node.clientHeight <= threshold;
+        const atBottom = following ? isFollowing() : nearBottom(node, threshold);
         if (reported.current === atBottom)
             return;
         reported.current = atBottom;
         callback.current?.(atBottom);
-    }, [scroller, threshold]);
+    }, [scroller, threshold, following, isFollowing]);
     useLayoutEffect(() => {
         if (!enabled)
             return;

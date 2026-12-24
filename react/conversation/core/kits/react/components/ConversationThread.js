@@ -52,7 +52,7 @@ export function ConversationThread(props) {
     const sectionRef = useRef(null);
     const flat = useMemo(() => flattenItems(items), [items]);
     const follow = useFollow(followOptions, sectionRef, flat, selfId);
-    useAtBottom(onAtBottomChange, sectionRef, followOptions, items);
+    useAtBottom(onAtBottomChange, sectionRef, followOptions, items, follow.following);
     const now = useNow(days !== false, 60_000);
     const rows = useMemo(() => layoutRows(items, { days, group, unreadFromMessageId }), [items, days === false ? false : days.timeZone, group === false ? false : group.windowMs, group === false ? false : group.groupBreak, unreadFromMessageId]);
     const last = lastMessage(flat);
