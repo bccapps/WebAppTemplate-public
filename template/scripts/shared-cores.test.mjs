@@ -10,7 +10,7 @@
 // Step 1b of update_common.sh (lib/shared-cores.sh), end to end with REAL git in throwaway repositories: a fake project mounting fake
 // vx-public / vx-private twice, fake core checkouts whose package.sh writes small archives (and logs every build), the real
 // vendor-core.mjs of `conversation`, stubs for the vendoring scripts of vx-private. No cargo, no network. Then run.sh on the same project,
-// with a stub deploy-full.sh: what a deploy of origin/main misses.
+// with a stub deploy-full.sh: what it publishes on main before a deploy of origin/main (lib/publish-main.sh).
 //
 // Run: node --test scripts/shared-cores.test.mjs   (needs bash, git, node, tar)
 
@@ -26,7 +26,7 @@ const REPO = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.ur
 const PUBLIC_FILES = [
   'template/scripts/update_common.sh', 'template/scripts/lib/git-paths.sh', 'template/scripts/lib/shared-cores.sh',
   'nest/conversation/scripts/vendor-core.mjs',
-  'template/scripts/run.sh', 'template/scripts/lib/db-engine.sh', 'template/scripts/lib/compose-file.sh',
+  'template/scripts/run.sh', 'template/scripts/lib/db-engine.sh', 'template/scripts/lib/compose-file.sh', 'template/scripts/lib/publish-main.sh',
 ];
 const NO_TOOLS = ['bash', 'git', 'tar'].some((t) => spawnSync(t, ['--version']).error) ? 'bash, git or tar not installed' : false;
 
@@ -409,7 +409,10 @@ scenario('lora: a core repository without a remote is taken from its local main,
   assert.equal(app.read('front/.libs/vx-private/react/lora/core/VERSION'), stamp);
 });
 
-/** The project on `dev`, published once on origin/dev and origin/main; `deploy` runs `run.sh preprod`. */
+/** Runs a command in a terminal of its own, what is typed in it coming from stdin. */
+const TERMINAL = 'import os, pty, sys; sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))';
+
+/** The project on `dev`, published once on origin/dev and origin/main; `deploy` runs `run.sh preprod`, in a terminal when `typed` is given. */
 function published(app, env = 'DEPLOY_FROM_MAIN=true\n') {
   const origin = path.join(app.sb.base, 'app.git');
   put(app.root, '.gitignore', '.env*\n');
@@ -423,45 +426,96 @@ function published(app, env = 'DEPLOY_FROM_MAIN=true\n') {
   run('remote', 'add', 'origin', origin);
   run('push', '-q', 'origin', 'dev', 'dev:main');
   return {
-    publish: () => run('push', '-q', 'origin', 'dev', 'dev:main'),
-    deploy: (...args) => {
-      const r = spawnSync('bash', [path.join(app.root, 'scripts/run.sh'), 'preprod', ...args], { cwd: app.root, env: app.sb.env, encoding: 'utf8' });
+    head: () => run('rev-parse', 'dev'),
+    server: (branch) => git(origin, app.sb.env, 'rev-parse', branch),
+    work: (subject) => run('commit', '-q', '--allow-empty', '-m', subject),
+    /** Another clone pushes an empty commit on `branch`. */
+    elsewhere(branch) {
+      const other = path.join(app.sb.base, `other-${branch}`);
+      git(app.sb.base, app.sb.env, 'clone', '-q', '-b', branch, origin, other);
+      git(other, app.sb.env, 'commit', '-q', '--allow-empty', '-m', `elsewhere on ${branch}`);
+      git(other, app.sb.env, 'push', '-q', 'origin', branch);
+    },
+    deploy(typed) {
+      const command = ['bash', path.join(app.root, 'scripts/run.sh'), 'preprod'];
+      const [bin, ...args] = typed === undefined ? command : ['python3', '-c', TERMINAL, ...command];
+      const r = spawnSync(bin, args, { cwd: app.root, env: app.sb.env, encoding: 'utf8', input: typed });
       return { status: r.status, out: r.stdout + r.stderr, deployed: /^DEPLOYED/m.test(r.stdout) };
     },
   };
 }
+const outcome = (r, status, deployed) => assert.deepEqual([r.status, r.deployed], [status, deployed], r.out);
 
-scenario('a deploy of origin/main stops when the sync has just updated a shared core main does not have, and says what to publish', ['conversation'], (app) => {
-  const { deploy, publish } = published(app);
-  const stopped = deploy();
-  assert.deepEqual([stopped.status, stopped.deployed], [1, false], stopped.out);
-  assert.ok(stopped.out.includes(`vx-conversation-core: origin/main has none, dev has ${app.stamp(app.cores.conversation)}`), stopped.out);
-  assert.match(stopped.out, /git push origin dev dev:main/);
-  assert.match(stopped.out, /chore: bump vx-public/, 'the commits it would publish are listed');
-  assert.deepEqual([deploy().deployed, deploy('--no-update-common').deployed], [false, true], 'nothing published: still stopped; the sync skipped, so is the check');
+scenario('deploy of main: what the sync commits is published on dev and main, then deployed, for a core, the own copy of the app and a plain library commit', ['llm-client'], (app) => {
+  withOwnCopy(app);
+  const { deploy, head, server } = published(app);
+  const before = server('main');
+  outcome(deploy(), 0, true);
+  assert.notEqual(server('main'), before);
+  assert.deepEqual([server('main'), server('dev')], [head(), head()]);
+  assert.equal(git(path.join(app.sb.base, 'app.git'), app.sb.env, 'show', 'main:own/VERSION'), app.stamp(app.cores.llm));
 
-  publish();
-  const shipped = deploy();
-  assert.deepEqual([shipped.status, shipped.deployed], [0, true], shipped.out);
-
-  // A library commit that touches no core: main records its own library commits, the deploy goes on.
-  git(app.libs['vx-public'].work, app.sb.env, 'pull', '-q', '--ff-only', 'origin', 'main');
   app.release(app.libs['vx-public'], 'react/other.ts', 'x');
-  const docs = deploy();
-  assert.deepEqual([docs.status, docs.deployed], [0, true], docs.out);
-  assert.equal(git(app.root, app.sb.env, 'rev-list', '--count', 'origin/main..dev'), '1', 'the bump stays on dev');
+  outcome(deploy(), 0, true);
+  assert.deepEqual([server('main'), git(app.root, app.sb.env, 'log', '-1', '--format=%s')], [head(), 'chore: bump vx-public']);
+
+  const same = deploy();
+  outcome(same, 0, true);
+  assert.doesNotMatch(same.out, /publishing/i, 'nothing to publish, nothing said');
 });
 
-scenario('a deploy of the working copy is not concerned; a branch main has moved away from is told to merge', ['conversation'], (app) => {
-  const { deploy } = published(app, 'DEPLOY_FROM_MAIN=false\n');
-  assert.equal(deploy().deployed, true);
-  put(app.root, 'back/.env.preprod', 'DEPLOY_FROM_MAIN=true\n');
-  const other = path.join(app.sb.base, 'other');
-  git(app.sb.base, app.sb.env, 'clone', '-q', path.join(app.sb.base, 'app.git'), other);
-  git(other, app.sb.env, 'checkout', '-q', 'main');
-  git(other, app.sb.env, 'commit', '-q', '--allow-empty', '-m', 'on main');
-  git(other, app.sb.env, 'push', '-q', 'origin', 'main');
+scenario('deploy of main with other work on dev: asked for when main lacks a core, published on a yes only, never without a terminal', ['conversation'], (app) => {
+  const { deploy, head, server, work } = published(app);
+  const main = server('main');
+  work('feat: unfinished');
+  const unattended = deploy();
+  outcome(unattended, 1, false);
+  assert.ok(unattended.out.includes(`vx-conversation-core: origin/main has none, dev has ${app.stamp(app.cores.conversation)}`), unattended.out);
+  for (const said of [/feat: unfinished/, /chore: bump vx-public/, /git push origin dev dev:main/]) assert.match(unattended.out, said);
+  const refused = deploy('n\n');
+  outcome(refused, 1, false);
+  assert.match(refused.out, /Publish dev on main and go on with the deploy\?/);
+  assert.equal(server('main'), main);
+  outcome(deploy('y\n'), 0, true);
+  assert.deepEqual([server('main'), server('dev')], [head(), head()]);
+
+  // No core is missing any more: work in progress on dev is no reason to ask, nor to publish.
+  work('feat: next');
+  const silent = deploy('');
+  outcome(silent, 0, true);
+  assert.doesNotMatch(silent.out, /Publish|feat: next/);
+  assert.notEqual(server('main'), head());
+});
+
+scenario('deploy of main: a commit another session makes on dev during the sync is not published', ['conversation'], (app) => {
+  put(app.root, 'scripts-local/shared-core-copies.sh', '#!/usr/bin/env bash\n[ "$1" = vendor ] || exit 1\nenv -u GIT_REFLOG_ACTION git commit -q --allow-empty -m "feat: another session"\n');
+  chmodSync(path.join(app.root, 'scripts-local/shared-core-copies.sh'), 0o755);
+  const { deploy, server } = published(app);
+  const main = server('main');
   const stopped = deploy();
-  assert.deepEqual([stopped.status, stopped.deployed], [1, false], stopped.out);
+  outcome(stopped, 1, false);
+  assert.match(stopped.out, /feat: another session/);
+  assert.equal(server('main'), main);
+});
+
+scenario('a deploy of the working copy publishes nothing; a main or a dev that moved on the server is never overwritten', ['conversation'], (app) => {
+  const { deploy, server, elsewhere } = published(app, 'DEPLOY_FROM_MAIN=false\n');
+  const main = server('main');
+  outcome(deploy(), 0, true);
+  assert.equal(server('main'), main);
+
+  put(app.root, 'back/.env.preprod', 'DEPLOY_FROM_MAIN=true\n');
+  elsewhere('dev');
+  const dev = server('dev');
+  const rejected = deploy();
+  outcome(rejected, 1, false);
+  assert.match(rejected.out, /could not be published on main/);
+  assert.deepEqual([server('main'), server('dev')], [main, dev], 'both branches or none');
+
+  elsewhere('main');
+  const moved = server('main');
+  const stopped = deploy();
+  outcome(stopped, 1, false);
   assert.match(stopped.out, /Merge dev into main and push main/);
+  assert.equal(server('main'), moved);
 });

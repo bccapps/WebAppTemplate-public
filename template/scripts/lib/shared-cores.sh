@@ -32,7 +32,7 @@
 #   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 4000)
 #   VX_CORE_SNAPSHOTS where the copies of origin/main are kept (default ~/.cache/vx-cores)
 # A core kept as it was although nothing failed (guard refusal, no network…) is named in VX_CORES_POSTPONED: update_common.sh ends on it.
-# run.sh also sources this file, for vx_cores_unpublished alone (what a DEPLOY_FROM_MAIN deploy would miss).
+# run.sh also sources this file, for vx_cores_unpublished alone (lib/publish-main.sh).
 # Another core: one line in vx_core_describe, one vx_core_vendor_<module> function.
 
 VX_CORE_MODULES=(conversation llm-client voice-live lora)

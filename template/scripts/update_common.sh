@@ -34,6 +34,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${PROJECT_ROOT}"
+# Signs every commit of this run in the local reflog: run.sh publishes on main only what it recognises (lib/publish-main.sh).
+export GIT_REFLOG_ACTION=update_common
 
 # ---------- Colours ----------
 RED='\033[0;31m'
