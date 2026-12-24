@@ -493,6 +493,11 @@ No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`),
 - Only what `origin/main` publishes is vendored. A checkout holding local work (a branch, unpushed commits, uncommitted files) is not touched:
   the core is built from a detached copy of `origin/main` kept in `~/.cache/vx-cores` (`VX_CORE_SNAPSHOTS`), with a warning.
 - No checkout or no network: a warning, the vendored core is kept. A failed build or vendoring restores the files and is an error (exit 1).
+- A core left as it was without an error (no network, refusal of the memory guard) is named on the last line of the run, which then no longer says
+  « in sync » alone: run it again.
+- **Deploying `main`** (`DEPLOY_FROM_MAIN=true`): the updated core is committed on the branch checked out, not on `main`. `run.sh preprod|prod` stops
+  right after the sync, before any migration or build, when `origin/main` does not have a core this branch has, and prints the `git push` that publishes it
+  (never run by the script). Another library commit `main` does not record yet stops nothing. `--no-update-common` skips the sync and this check.
 - **Copies an app keeps itself** (outside the libraries): an executable `scripts-local/shared-core-copies.sh` refreshes and commits them from the same
   build (contract: header of `scripts/lib/shared-cores.sh`; example: AgentHub's runner).
 - The build runs under the memory guard `VX_GUARD` (default: `tools/guarded_run.sh` of an AICompanion checkout next to the core; ceiling

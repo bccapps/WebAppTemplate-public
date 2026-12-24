@@ -31,9 +31,12 @@
 #   VX_GUARD          memory guard (guarded_run.sh) that wraps the cargo/WASM build; default: the one of an AICompanion checkout next to the core
 #   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 4000)
 #   VX_CORE_SNAPSHOTS where the copies of origin/main are kept (default ~/.cache/vx-cores)
+# A core kept as it was although nothing failed (guard refusal, no network…) is named in VX_CORES_POSTPONED: update_common.sh ends on it.
+# run.sh also sources this file, for vx_cores_unpublished alone (what a DEPLOY_FROM_MAIN deploy would miss).
 # Another core: one line in vx_core_describe, one vx_core_vendor_<module> function.
 
 VX_CORE_MODULES=(conversation llm-client voice-live lora)
+VX_CORES_POSTPONED=""
 
 # vx_core_describe <module>: sets CORE_REPO, CORE_LIB, CORE_DIR (the explicit checkout), CORE_COPIES (folders holding a VERSION) and
 # CORE_PATHS (everything vendoring writes), both relative to the library.
@@ -242,9 +245,14 @@ vx_core_app_vendor() {       # <module> <stamp> <checkout> <archives>
   vx_core_app vendor "$@" || rc=$?
   case "${rc}" in
     0) ok "${CORE_REPO}: the app's own copies are at $2" ;;
-    3) warn "${CORE_REPO}: the app's own copies are postponed (see above) — re-run later" ;;
+    3) warn "${CORE_REPO}: the app's own copies are postponed (see above) — re-run later"; vx_core_postponed ;;
     *) err "${CORE_REPO}: the app's own copies could not be updated (see above)"; any_error=1 ;;
   esac
+}
+
+# vx_core_postponed: CORE_REPO stays as vendored, for a reason just said that is not an error.
+vx_core_postponed() {
+  [[ " ${VX_CORES_POSTPONED} " == *" ${CORE_REPO} "* ]] || VX_CORES_POSTPONED="${VX_CORES_POSTPONED:+${VX_CORES_POSTPONED} }${CORE_REPO}"
 }
 
 # vx_core_usable <checkout>: sets CORE_SOURCE and CORE_STAMP; fails (said) when nothing may be taken from it.
@@ -262,7 +270,7 @@ vx_sync_core() {
   if ! checkout="$(vx_core_checkout)"; then
     info "${CORE_REPO}: no checkout found — keeping the vendored core"; return 0
   fi
-  vx_core_usable "${checkout}" || return 0
+  vx_core_usable "${checkout}" || { vx_core_postponed; return 0; }
   engine="${CORE_SOURCE}"
   vx_core_current "${CORE_STAMP}" || library=1
   vx_core_app check "${module}" "${CORE_STAMP}" "${engine}" || app=1
@@ -275,8 +283,30 @@ vx_sync_core() {
   case "${rc}" in
     0) if (( library )) || ! vx_core_kits_current "${engine}"; then vx_core_library "${module}" "${engine}" "${CORE_STAMP}" "${work}"; fi
        if (( app )); then vx_core_app_vendor "${module}" "${CORE_STAMP}" "${engine}" "${work}/dist"; fi ;;
-    3) warn "${CORE_REPO}: the memory guard refused the build (low memory, or another heavy process) — keeping the vendored core, re-run later" ;;
+    3) warn "${CORE_REPO}: the memory guard refused the build (low memory, or another heavy process) — keeping the vendored core, re-run later"; vx_core_postponed ;;
     *) err "${CORE_REPO}: building ${CORE_STAMP} failed (see above) — the vendored core is unchanged"; any_error=1 ;;
   esac
   rm -rf "${work}"
+}
+
+# vx_core_stamp_in <ref>: the stamp of CORE_REPO in the library commit that <ref> of the project records; nothing when either is unknown here.
+vx_core_stamp_in() {
+  local pointer
+  pointer="$(git -C "${PROJECT_ROOT}" rev-parse -q --verify "$1:./back/.libs/${CORE_LIB}" 2>/dev/null)" && [[ -n "${pointer}" ]] || return 0
+  git -C "${CORE_MOUNT}" show "${pointer}:${CORE_COPIES[0]}/VERSION" 2>/dev/null || true
+}
+
+# vx_cores_unpublished <ref>: one line per shared core of the app that HEAD records and <ref> does not have yet: "<core> <stamp in ref> <stamp in HEAD>".
+# A <ref> whose library is ahead of HEAD's misses nothing.
+vx_cores_unpublished() {
+  local ref="$1" module here there
+  for module in "${VX_CORE_MODULES[@]}"; do
+    vx_core_describe "${module}" && vx_core_linked "${module}" && [[ -n "${CORE_MOUNT}" ]] || continue
+    here="$(vx_core_stamp_in HEAD)"
+    there="$(vx_core_stamp_in "${ref}")"
+    [[ -n "${here}" && "${here}" != "${there}" ]] || continue
+    if git -C "${CORE_MOUNT}" merge-base --is-ancestor "$(git -C "${PROJECT_ROOT}" rev-parse "HEAD:./back/.libs/${CORE_LIB}")" \
+      "$(git -C "${PROJECT_ROOT}" rev-parse "${ref}:./back/.libs/${CORE_LIB}")" 2>/dev/null; then continue; fi
+    echo "${CORE_REPO} ${there:-none} ${here}"
+  done
 }

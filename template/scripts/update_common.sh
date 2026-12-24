@@ -323,6 +323,8 @@ echo ""
 if [[ ${any_error} -eq 1 ]]; then
   warn "Sync completed with errors — check output above"
   exit 1
+elif [[ -n "${VX_CORES_POSTPONED}" ]]; then
+  warn "Common libraries are in sync, EXCEPT these shared cores, left as they were: ${VX_CORES_POSTPONED// /, } (reason above). Run this again to update them."
 else
   ok "Common libraries are in sync"
 fi

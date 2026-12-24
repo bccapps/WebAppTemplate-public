@@ -34,6 +34,8 @@ set -euo pipefail
 #   ./scripts/run.sh preprod|prod --no-update-common
 #                                     Skip the shared-library sync (update_common.sh: commit + push of the libs);
 #                                     also SKIP_UPDATE_COMMON=1. Used by Agent Hub's deploy button.
+#                                     Without it, a DEPLOY_FROM_MAIN deploy stops after the sync when origin/main lacks a
+#                                     shared core this branch has (assert_shared_cores_published): publish it, run again.
 #   ./scripts/run.sh preprod|prod --build [--push]
 #   ./scripts/run.sh preprod|prod --deploy --tag=<tag>
 #                                     Registry mode (DEPLOY_REGISTRY set, see deploy-full.sh --help): build the image(s) on the
@@ -84,6 +86,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
+source "${SCRIPT_DIR}/lib/shared-cores.sh"
 cd "${PROJECT_ROOT}"
 
 # ---------- Colours ----------
@@ -633,6 +636,7 @@ record_deploy_timing() {
 
 # Syncs the shared libraries (commit + push) unless --no-update-common / SKIP_UPDATE_COMMON=1. After a clean sync the
 # library mounts sit on origin/main: DEPLOY_LIBS_SYNCED=1 tells deploy-full.sh not to fetch them a second time.
+# Arg: the back env file of the deploy (assert_shared_cores_published).
 maybe_update_common() {
   if [[ "${SKIP_UPDATE_COMMON}" == "1" ]]; then
     info "Skipping shared library sync (--no-update-common)"
@@ -647,6 +651,32 @@ maybe_update_common() {
     warn "Common library sync had issues — continuing anyway"
   fi
   record_deploy_timing "update_common.sh (library sync)" "${t0}"
+  assert_shared_cores_published "$1"
+}
+
+# With DEPLOY_FROM_MAIN, the deploy ships origin/main, while the sync above commits on the branch checked out here: a shared core it updated
+# would not be in what ships. Exits 1 on that, before any migration or build, and says what to publish (never does it: publishing
+# `main` is the user's). Only the shared cores: another library commit that main does not record yet is no reason to stop.
+assert_shared_cores_published() {
+  local from_main missing branch core there here
+  # shellcheck disable=SC1090 # the env file of the deployment, sourced as deploy-full.sh does
+  from_main="$(set +eu; source "$1" >/dev/null 2>&1; printf '%s' "${DEPLOY_FROM_MAIN:-}" | tr '[:upper:]' '[:lower:]')"
+  [[ "${from_main}" =~ ^(1|true|on|yes)$ ]] || return 0
+  git fetch -q origin main 2>/dev/null || return 0   # no network: the deploy itself says it
+  missing="$(vx_cores_unpublished origin/main)"
+  [[ -n "${missing}" ]] || return 0
+  branch="$(git branch --show-current)"
+  err "This deploy ships origin/main, which does not have the shared cores of ${branch:-this checkout} yet:"
+  while read -r core there here; do err "  ${core}: origin/main has ${there}, ${branch:-this checkout} has ${here}"; done <<< "${missing}"
+  if [[ -n "${branch}" ]] && git merge-base --is-ancestor origin/main HEAD; then
+    err "Publish ${branch} on main ($(git rev-list --count origin/main..HEAD) commit(s), listed below), then run the same command again:"
+    if [[ "${branch}" == main ]]; then err "  git push origin main"; else err "  git push origin ${branch} ${branch}:main"; fi
+    git --no-pager log --oneline --max-count=15 origin/main..HEAD >&2
+  else
+    err "Merge ${branch:-it} into main and push main, then run the same command again."
+  fi
+  err "Nothing was deployed. (--no-update-common skips the library sync and this check.)"
+  exit 1
 }
 
 # Runs migrate-db.sh (args: env file, label) and records its duration. The variables the linked modules require
@@ -670,7 +700,7 @@ cmd_preprod() {
   set -- ${DEPLOY_ARGS[@]+"${DEPLOY_ARGS[@]}"}
   harden_preflight "./back/.env.preprod"
   override_preflight "./back/.env.preprod"
-  maybe_update_common
+  maybe_update_common "./back/.env.preprod"
 
   if [[ ! -f "${SCRIPT_DIR}/deploy-full.sh" ]]; then
     err "deploy-full.sh not found in scripts/"
@@ -707,7 +737,7 @@ cmd_prod() {
   set -- ${DEPLOY_ARGS[@]+"${DEPLOY_ARGS[@]}"}
   harden_preflight "./back/.env"
   override_preflight "./back/.env"
-  maybe_update_common
+  maybe_update_common "./back/.env"
 
   if [[ ! -f "${SCRIPT_DIR}/deploy-full.sh" ]]; then
     err "deploy-full.sh not found in scripts/"
