@@ -524,7 +524,7 @@ a subpath-`exports` package (`pkg/subpath`, e.g. `@base-org/account/node`) needs
 
 ### Verification loop
 
-Each project records, in the notes of its root `CLAUDE.md`, the measured duration of its checks (machine, date), and re-measures
+When tests run, and which: `CLAUDE.md` §8. Each project records, in the notes of its root `CLAUDE.md`, the measured duration of its checks (machine, date), and re-measures
 when they drift by more than ~2×:
 
 | Command | Scope | Duration |
@@ -543,8 +543,9 @@ and the machine froze until a watchdog panic): `back/jest.config.js` and `create
 (`maxWorkers: '50%'`) and Jest restarts a worker whose heap passed 1 GB between two files (`workerIdleMemoryLimit`; with
 `--experimental-vm-modules` Node keeps every test file's context alive in its worker). A project overrides them only downwards
 (`--maxWorkers=2` for an agent's targeted run). Run a full suite or a build through `scripts/guarded_run.sh` (rules, limits and exit
-codes: its header): several heavy commands may run together as long as free memory covers what each one reserved with
-`--max-rss-mb`. A full back suite can need more than the default: give it its measured peak plus a margin. A Docker build runs in the
+codes: its header): several heavy commands may run together as long as available memory covers what each one is expected
+to need, which the guard learns from past runs. A full back suite can need more than the default limit: raise `--max-rss-mb` to its measured
+peak plus a margin. A Docker build runs in the
 Docker VM: the guard sees its effect on free memory, not its own size. Tests: `node --test scripts/guarded-run.test.mjs`.
 
 A slow suite is a signal: look for real timers or vendored directories scanned by the analyzer before accepting it. The embedded
