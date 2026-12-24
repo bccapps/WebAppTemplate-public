@@ -42,17 +42,17 @@ const HEADED_SHAPES = [
     /github_pat_[A-Za-z0-9_]{20,}/,
     /glpat-[A-Za-z0-9_-]{20,}/, // GitLab
     /xox[abprs]-[A-Za-z0-9-]{10,}/, // Slack
-    /(?:AKIA|ASIA)[0-9A-Z]{16}\b/, // AWS access key id (long-term, temporary)
+    /(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/, // AWS access key id (long-term, temporary)
     /AIza[0-9A-Za-z_-]{35}/, // Google API key
     /ac_(?:live|test)_[A-Za-z0-9_-]{16,}/, // AgentHub API keys
     /ah[refik]_[A-Za-z0-9_-]{20,}/, // AgentHub runner (`ahr_`), enrolment (`ahe_`), federation (`ahf_`), issue intake (`ahi_`) tokens
-    /hf_[A-Za-z0-9]{30,}/, // Hugging Face
+    /(?:hf_oauth_[A-Za-z0-9_-]{30,}|(?:hf_|api_org_)[A-Za-z0-9]{30,})/, // Hugging Face
     /gsk_[A-Za-z0-9]{30,}/, // Groq
     /npm_[A-Za-z0-9]{30,}/, // npm
-    /xai-[A-Za-z0-9]{30,}/, // xAI
+    /xai-[A-Za-z0-9_]{30,}/, // xAI
     /pplx-[A-Za-z0-9]{30,}/, // Perplexity
-    /r8_[A-Za-z0-9]{20,}/, // Replicate
-    /(?:bot)?\d{6,12}:[A-Za-z0-9_-]{30,}/, // Telegram bot token (`<bot id>:<secret>`, `/bot<id>:<secret>/` in an API URL)
+    /r8_[A-Za-z0-9_-]{20,}/, // Replicate
+    /(?:bot)?\d{6,12}(?::|%3[Aa])[A-Za-z0-9_-]{30,}/, // Telegram bot token (`<bot id>:<secret>`, `/bot<id>:<secret>/` in an API URL)
     // Discord bot token (contract 1.5.0): `<base64url of the bot's user id>.<6 characters>.<27 or more>`; the first part is the base64url of a
     // decimal snowflake, so it starts with `M`, `N` or `O` and has 23 to 26 characters.
     /[MNO][A-Za-z0-9_-]{22,25}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/,
@@ -71,8 +71,10 @@ const TOKEN_PATTERNS = [
     // Webhook signing keys (Stripe, Svix: standard base64). Last: it runs through `/` and `=`, so it would eat the head of a token after them.
     headed(/whsec_[A-Za-z0-9+/=_-]{16,}/),
 ];
+/** A mask with what the JWT scan left of a token glued to it, applied before the header rule: one mask for the whole (core: `LEFT_AFTER_A_MASK`). */
+const LEFT_AFTER_A_MASK = /\[secret hidden\](?:(?::|%3[Aa])[A-Za-z0-9_-]{30,}|\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})+/g;
 /** `Authorization: Bearer <token>`: the scheme stays readable. A token a pattern has already masked in part (`hf_…_…`) is masked to its end. */
-const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)([A-Za-z0-9._~+/=-]*(?:\[secret hidden\][A-Za-z0-9._~+/=-]*)+|[A-Za-z0-9._~+/=-]{20,})/gi;
+const AUTH_HEADER = /\b(Bearer|Basic|Token)(\s+)((?:[A-Za-z0-9._~+/=-]*\[secret hidden\]|[A-Za-z0-9._~+/=-]{20,})(?:[A-Za-z0-9._~+/=-]|\[secret hidden\]|(?::|%3A)[A-Za-z0-9_-]{30,})*)/gi;
 const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 const PRIVATE_KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g;
 /**
@@ -158,6 +160,7 @@ function maskKnownSecrets(text) {
     let out = maskJwts(maskPrivateKeys(text));
     for (const pattern of TOKEN_PATTERNS)
         out = out.replace(pattern, `$1${exports.SECRET_MASK}`);
+    out = out.replace(LEFT_AFTER_A_MASK, exports.SECRET_MASK);
     return out.replace(AUTH_HEADER, (_match, scheme, space) => `${scheme}${space}${exports.SECRET_MASK}`);
 }
 /** Every string of a JSON-shaped value through `redact` (keys untouched); other values as they are. */
