@@ -316,7 +316,7 @@ scenario('the memory guard wraps the build; its refusal (3) is a warning, not an
   passes(done);
   assert.match(done.stdout, /libraries are in sync\W/);
   assert.doesNotMatch(done.stdout, /EXCEPT/);
-  assert.match(app.builds()[1], /^guard --max-rss-mb 4000 -- .*package\.sh --wasm-only$/);
+  assert.match(app.builds()[1], /^guard --max-rss-mb 5000 -- .*package\.sh --wasm-only$/);
   assert.equal(app.read(`back/.libs/vx-public/${NEST}/VERSION`), app.stamp(app.cores.conversation));
 });
 
