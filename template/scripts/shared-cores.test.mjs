@@ -16,7 +16,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -30,13 +30,14 @@ const PUBLIC_FILES = [
 ];
 const NO_TOOLS = ['bash', 'git', 'tar'].some((t) => spawnSync(t, ['--version']).error) ? 'bash, git or tar not installed' : false;
 
-/** Fake core/release/package.sh: `--stamp` like the real ones; a build logs itself, then writes the archives named in ARCHIVES. */
+/** Fake core/release/package.sh: `--stamp` like the real ones; a build logs itself (a copy, whose `.git` is a file, fills its `target`), then writes the archives named in ARCHIVES. */
 const PACKAGE_SH = (name, archives) => `#!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 STAMP="0.1.0+$(git log -1 --format=%h -- core)$([ -n "$(git status --porcelain -- core)" ] && echo -dirty || true)"
 if [ "$1" = --stamp ]; then echo "$STAMP"; exit 0; fi
 echo "${name}" >> "$BUILD_LOG"
+if [ -f .git ]; then mkdir -p target && echo "by the copy" > target/built; fi
 if [ -f fail-build ]; then echo "build broken" >&2; exit 1; fi
 mkdir -p "$VX_CORE_DIST"
 for a in ${archives}; do node "$FAKE_ARCHIVE" "$VX_CORE_DIST/$a" "$STAMP" "$(cat core/src.txt)"; done
@@ -231,8 +232,9 @@ for (const [what, spoil] of Object.entries(LOCAL_WORK)) {
   scenario(`a checkout ${what} gives the published origin/main, and is not touched`, ['conversation'], (app) => {
     const { work } = app.cores.conversation;
     const published = app.stamp(app.cores.conversation);
-    put(work, '.git/info/exclude', 'node_modules/\n');
+    put(work, '.git/info/exclude', 'node_modules/\n/target/\n');
     put(work, 'facades/node_modules/dep.js', '1');
+    put(work, 'target/built', 'from the local work');
     spoil(app, work);
     const before = [git(work, app.sb.env, 'rev-parse', 'HEAD'), readFileSync(path.join(work, 'core/src.txt'), 'utf8')];
     const r = app.run();
@@ -242,7 +244,9 @@ for (const [what, spoil] of Object.entries(LOCAL_WORK)) {
     assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'one');
     assert.deepEqual([git(work, app.sb.env, 'rev-parse', 'HEAD'), readFileSync(path.join(work, 'core/src.txt'), 'utf8')], before);
     const snapshot = path.join(app.sb.base, 'snapshots/vx-conversation-core');
-    assert.equal(readFileSync(path.join(snapshot, 'facades/node_modules/dep.js'), 'utf8'), '1', 'build folders are shared');
+    assert.equal(readFileSync(path.join(snapshot, 'facades/node_modules/dep.js'), 'utf8'), '1', 'the dependencies are shared');
+    assert.equal(existsSync(path.join(snapshot, 'target')), false, 'what a copy built is not kept');
+    assert.equal(readFileSync(path.join(work, 'target/built'), 'utf8'), 'from the local work', 'the build of the checkout is its own');
     assert.equal(git(snapshot, app.sb.env, 'status', '--porcelain'), '');
     assert.match(app.run().stdout, /vx-conversation-core: up to date/);
   });
@@ -258,7 +262,13 @@ scenario('the snapshot follows origin/main, and its build stays under the guard 
   put(work, 'core/src.txt', 'two');
   git(work, app.sb.env, 'commit', '-q', '-m', 'two', 'core/src.txt');
   git(work, app.sb.env, 'push', '-q', 'origin', 'publisher:main');
+  // A copy made before 2026-12-25 builds in the checkout's folder: the link goes, not what it leads to.
+  const link = path.join(app.sb.base, 'snapshots/vx-conversation-core/target');
+  put(work, 'target/built', 'by the checkout');
+  symlinkSync(path.join(work, 'target'), link);
   passes(app.run());
+  assert.equal(existsSync(link), false);
+  assert.equal(readFileSync(path.join(work, 'target/built'), 'utf8'), 'by the checkout');
   assert.equal(app.read(`back/.libs/vx-public/${NEST}/facade/cjs/index.js`), 'two');
   assert.deepEqual(app.builds(), ['guard', 'vx-conversation-core', 'guard', 'vx-conversation-core']);
 });

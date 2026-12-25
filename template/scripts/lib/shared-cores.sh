@@ -29,7 +29,7 @@
 #                                                                         exit 3: postponed (guard refusal…), any other failure: an error.
 #                                                                         It restores its own files when it fails.
 #   VX_GUARD          memory guard (guarded_run.sh) that wraps the cargo/WASM build; default: the one of an AICompanion checkout next to the core
-#   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 4000)
+#   VX_GUARD_RSS_MB   its RSS ceiling for that build (default 5000; vx-llm-core from nothing: 4.1 GB, 2026-12-25)
 #   VX_CORE_SNAPSHOTS where the copies of origin/main are kept (default ~/.cache/vx-cores)
 # A core kept as it was although nothing failed (guard refusal, no network…) is named in VX_CORES_POSTPONED: update_common.sh ends on it.
 # run.sh also sources this file, for vx_cores_unpublished alone (lib/publish-main.sh).
@@ -115,8 +115,9 @@ vx_core_published() {
   warn "${CORE_REPO}: ${checkout} holds local work — taking the published origin/main (${published:0:7}); unpushed and uncommitted work stays out"
 }
 
-# vx_core_snapshot <checkout>: CORE_SOURCE = a detached worktree of the checkout at origin/main. Its build folders (`target`, `node_modules`, ignored by
-# git and too big to duplicate) are links to the checkout's.
+# vx_core_snapshot <checkout>: CORE_SOURCE = a detached worktree of the checkout at origin/main. Its `node_modules` (ignored by git, too big to duplicate) are
+# links to the checkout's. Never its `target`: cargo names a build by its path inside the workspace and only compares dates, so with one folder for both trees
+# the build of one passes for up to date in the other, whatever its source (2026-12-25: a core tested, and nearly packaged, from an older commit).
 vx_core_snapshot() {
   local checkout="$1" root="${VX_CORE_SNAPSHOTS:-${HOME}/.cache/vx-cores}" snapshot common built relative
   snapshot="${root}/$(basename "${checkout}")"
@@ -126,13 +127,15 @@ vx_core_snapshot() {
   else
     rm -rf "${snapshot}"; mkdir -p "${root}" && git -C "${checkout}" worktree prune && git -C "${checkout}" worktree add -q --detach "${snapshot}" origin/main || return 1
   fi
+  # The `target` links of the copies made before 2026-12-25.
+  find "${snapshot}" -maxdepth 4 -name target -type l -exec rm {} + || return 1
   mkdir -p "${common}/info"
   while IFS= read -r built; do
     relative="${built#"${checkout}"/}"
     # a link is not matched by a `folder/` ignore rule: without this line the stamp of the snapshot would read `-dirty`
     grep -qxF "/${relative}" "${common}/info/exclude" 2>/dev/null || echo "/${relative}" >> "${common}/info/exclude"
     [[ -e "${snapshot}/${relative}" ]] || { mkdir -p "$(dirname "${snapshot}/${relative}")" && ln -s "${built}" "${snapshot}/${relative}"; } || return 1
-  done < <(find "${checkout}" -maxdepth 4 \( -name node_modules -o -name target \) -type d -prune -print)
+  done < <(find "${checkout}" -maxdepth 4 \( -name target -prune \) -o \( -name node_modules -type d -prune -print \))
   git -C "${snapshot}" clean -fdq || return 1
   CORE_SOURCE="${snapshot}"
 }
@@ -156,13 +159,15 @@ vx_core_kits_current() {
 }
 
 # vx_core_build <source> <dist dir> <checkout>: the archives an app vendors (no C library), under the memory guard when there is one (looked for next to
-# the checkout, not next to a snapshot). 3 = the guard refused to start.
+# the checkout, not next to a snapshot). 3 = the guard refused to start. What a snapshot built is not kept: several GB for little time saved.
 vx_core_build() {
-  local guard="${VX_GUARD:-$3/../AICompanion/tools/guarded_run.sh}" run=()
-  if [[ -x "${guard}" ]]; then run=("${guard}" --max-rss-mb "${VX_GUARD_RSS_MB:-4000}" --)
+  local guard="${VX_GUARD:-$3/../AICompanion/tools/guarded_run.sh}" run=() rc=0
+  if [[ -x "${guard}" ]]; then run=("${guard}" --max-rss-mb "${VX_GUARD_RSS_MB:-5000}" --)
   elif [[ -n "${VX_GUARD:-}" ]]; then err "${CORE_REPO}: VX_GUARD=${VX_GUARD} is not executable"; return 1
   fi
-  env VX_CORE_DIST="$2" ${run[@]+"${run[@]}"} "$1/core/release/package.sh" --wasm-only >/dev/null
+  env VX_CORE_DIST="$2" ${run[@]+"${run[@]}"} "$1/core/release/package.sh" --wasm-only >/dev/null || rc=$?
+  if [[ "$1" != "$3" && ! "$1" -ef "$3" ]]; then rm -rf "${1:?}/target"; fi
+  return "${rc}"
 }
 
 # vx_core_vendor_<module> <checkout> <stamp> <dist dir>: from the archives to the two copies of the library.

@@ -491,7 +491,8 @@ No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`),
   with its next sync. Same stamp: nothing is built.
   A repository without a remote is taken from its local `main`.
 - Only what `origin/main` publishes is vendored. A checkout holding local work (a branch, unpushed commits, uncommitted files) is not touched:
-  the core is built from a detached copy of `origin/main` kept in `~/.cache/vx-cores` (`VX_CORE_SNAPSHOTS`), with a warning.
+  the core is built from a detached copy of `origin/main` kept in `~/.cache/vx-cores` (`VX_CORE_SNAPSHOTS`), with a warning. The copy builds in a
+  `target` of its own, deleted afterwards (several GB), never in the checkout's: cargo would take the build of one for the other. Such a build is longer.
 - No checkout or no network: a warning, the vendored core is kept. A failed build or vendoring restores the files and is an error (exit 1).
 - A core left as it was without an error (no network, refusal of the memory guard) is named on the last line of the run, which then no longer says
   « in sync » alone: run it again.
@@ -503,7 +504,7 @@ No version is pinned: in a normal run (neither `--push-only` nor `--pull-only`),
 - **Copies an app keeps itself** (outside the libraries): an executable `scripts-local/shared-core-copies.sh` refreshes and commits them from the same
   build (contract: header of `scripts/lib/shared-cores.sh`; example: AgentHub's runner).
 - The build runs under the memory guard `VX_GUARD` (default: `tools/guarded_run.sh` of an AICompanion checkout next to the core; ceiling
-  `VX_GUARD_RSS_MB`, 4000). A refusal of the guard is a warning: re-run later.
+  `VX_GUARD_RSS_MB`, 5000). A refusal of the guard is a warning: re-run later.
 
 ## Project layout and agent docs
 
