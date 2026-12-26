@@ -8,7 +8,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { httpAnswerOf, ingestWebhook, maskKnownSecrets, type HttpAnswer, type IngestResult, type IngestedUpdate, type WebhookRequest } from '../core/connectors/core/cjs';
+import { httpAnswerOf, ingestWebhook, maskKnownSecrets, type IngestResult, type IngestedUpdate, type WebhookRequest } from '../core/connectors/core/cjs';
 import { ingestSlackWebhook, isSlackRoute, type SlackConnector } from '../core/connectors/slack/cjs';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { CONVERSATION_LOG, type ConversationLog } from '../ports';
@@ -62,16 +62,15 @@ function wasParsed(body: unknown): boolean {
 const bytesOf = (raw: unknown): Uint8Array | null => (raw instanceof Uint8Array ? raw : null);
 
 /**
- * The webhook entry of the module (lots C9.1, C9.2, C9.3, RB3 a): a call is answered from its signature alone. Order, for every call:
+ * The webhook entry of the module (lots C9.1, C9.2, C9.5, RB3 a): a call is answered from its signature alone. Order, for every call:
  *  1. nothing was parsed before (`parsedBody` empty, else violation `READ_BEFORE_VERIFIED` and the refusal; a `GET` never forwards its body, one that carries
  *     a body is refused at info level, `BODY_ON_HANDSHAKE`);
  *  2. the channel, the route and the instance are known (the path only; else the refusal), and the method is one the channel takes (`POST`; `GET` only on a
  *     handshake channel, lot C9.5: WhatsApp's verification — unsigned, so limited per instance, and answered only when the CONNECTOR finds its verify token);
  *  3. the connector verifies the signature on the RAW bytes in constant time, then the freshness, and only then the body is decoded and parsed
  *     (`ingestWebhook` / `ingestSlackWebhook` of the framework: the route is the HOST's, never a header);
- *  4. the answer the channel expects comes back AT ONCE, worded before anything is queued (the instance's `answer` hook when it has one — Discord's interaction response within its 3 s,
- *     in the sender's language —, else `httpAnswerOf`: Slack's empty 200 within its 3 s, a handshake's challenge or `PONG`), the updates are queued per
- *     instance and handed to the router after the answer (`idle()` waits for them).
+ *  4. the answer the channel expects comes back AT ONCE, taken before anything is queued (`httpAnswerOf`: Slack's empty 200 within its 3 s, a handshake's
+ *     challenge), the updates are queued per instance and handed to the router after the answer (`idle()` waits for them).
  * Traces: `conversation.channel.<channel>.refused` (codes), `.inbound` (one per update: ignored with the connector's code, handled, unhandled).
  */
 @Injectable()
@@ -106,26 +105,12 @@ export class InboundWebhooks {
     const result = this.ingest(running, route, request, now);
     if (result.ok === false) return this.refuse(channel, result.code, result.code === 'CONNECTOR_GRANTED_TRUST' ? 'violation' : 'info', running.instance);
     if (result.updates.some((update) => update.type === 'handshake')) traceChannel(this.log, channel, 'inbound', 'ok', { code: 'HANDSHAKE', instance: running.instance });
-    // The channel's answer is worded BEFORE anything is queued (RB3 C9.3 L2): a hook that throws must never leave updates queued behind a 500.
-    const answer = this.answerOf(running, result.updates);
+    const answer = httpAnswerOf(result.updates);
     if (!this.enqueue(running, route, result.updates, now)) {
       traceChannel(this.log, channel, 'refused', 'info', { code: 'BUSY', instance: running.instance });
       return BUSY;
     }
     return answer === undefined ? EMPTY_OK : { status: answer.status, contentType: answer.contentType ?? 'text/plain', body: answer.body ?? '' };
-  }
-
-  /**
-   * What the channel expects back: the instance's own hook when it words one per call (Discord, lot C9.3), else what the updates carry (`httpAnswerOf`).
-   * A hook that throws falls back to the default answer (violation `ANSWER_HOOK_FAILED`, the instance only): a verified request is never turned into a 500.
-   */
-  private answerOf(running: InboundInstance, updates: readonly IngestedUpdate[]): HttpAnswer | undefined {
-    try {
-      return running.answer?.(updates) ?? httpAnswerOf(updates);
-    } catch {
-      traceChannel(this.log, running.channel, 'inbound', 'violation', { code: 'ANSWER_HOOK_FAILED', instance: running.instance });
-      return httpAnswerOf(updates);
-    }
   }
 
   /** Resolves when every queued update has been handed to the router (specs, shutdown). */

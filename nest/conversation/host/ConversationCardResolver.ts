@@ -65,7 +65,7 @@ export class ConversationCardResolver {
     const message = origin[rule.messageFact];
     if (![account, chat, message].every((fact) => typeof fact === 'string' && fact !== '')) return undefined;
     const hasher = this.keys.refHasher();
-    const row = await this.handles.findOne({ where: { handle, channel, instance, accountRef: hasher.ref(channel, account), chatRef: hasher.ref(channel, chat), expiresAt: MoreThan(Date.now()) } });
+    const row = await this.handles.findOne({ where: { handle, channel, instance, accountRef: hasher.ref(channel, rule.accountRawId?.(account) ?? account), chatRef: hasher.ref(channel, chat), expiresAt: MoreThan(Date.now()) } });
     if (row === null) return undefined;
     const messageRef = hasher.ref(channel, rule.messageRawId(instance, chat, message));
     return messageRefsOf(row.messageRefs).some((ref) => sameRef(ref, messageRef)) ? { card: cardOf(row) } : undefined;

@@ -8,7 +8,7 @@
  */
 
 import { timingSafeEqual } from 'node:crypto';
-import { messageRawId as discordMessageRawId, parseSentRef as parseDiscordSentRef } from '../core/connectors/discord/cjs';
+import { messageRawId as discordMessageRawId, parseAddress as parseDiscordAddress, parseSentRef as parseDiscordSentRef, userRawId as discordUserRawId } from '../core/connectors/discord/cjs';
 import { mailRawId } from '../core/connectors/email/cjs';
 import { eventRawId as matrixEventRawId } from '../core/connectors/matrix/cjs';
 import { isInstanceLabel as isSignalInstanceLabel, messageRawId as signalMessageRawId } from '../core/connectors/signal/cjs';
@@ -19,8 +19,8 @@ import type { ConversationLog, ConversationTraceOutcome } from '../ports';
 
 /**
  * The channels of the generic inbound infrastructure (lots C9.1, C9.2, C9.3, C9.4, C9.5, C9.6): each webhook one received on
- * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix and Signal (C9.6, EXPERIMENTAL) are POLLED instead (no route: `MatrixFleet`,
- * `SignalFleet`), but share the instances, the router, the links and the deliveries.
+ * `/api/v1/conversation/raw-webhooks/<channel>/<instance>[/<route>]`; Matrix, Signal (C9.6, EXPERIMENTAL) and Discord (its Gateway) are POLLED instead (no route:
+ * `MatrixFleet`, `SignalFleet`, `DiscordFleet`), but share the instances, the router, the links and the deliveries.
  */
 export const INBOUND_CHANNELS = ['email', 'slack', 'discord', 'matrix', 'whatsapp', 'signal'] as const;
 export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
@@ -28,11 +28,11 @@ export type InboundChannel = (typeof INBOUND_CHANNELS)[number];
 export const isInboundChannel = (value: unknown): value is InboundChannel => typeof value === 'string' && (INBOUND_CHANNELS as readonly string[]).includes(value);
 
 /**
- * The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one; Discord one
- * (its « Interactions Endpoint URL »: commands, presses and the `PING` all come there); WhatsApp one (its « Callback URL »: the `GET` handshake and the signed
+ * The routes of each channel: Slack has one endpoint per kind of call (N4 arbitration: the HOST declares the route, never a header); e-mail one;
+ * WhatsApp one (its « Callback URL »: the `GET` handshake and the signed
  * `POST` notifications share it, only the method differs).
  */
-export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: ['interactions'], matrix: [], whatsapp: ['webhook'], signal: [] });
+export const INBOUND_ROUTES: Readonly<Record<InboundChannel, readonly string[]>> = Object.freeze({ email: ['mail'], slack: ['events', 'interactivity', 'commands'], discord: [], matrix: [], whatsapp: ['webhook'], signal: [] });
 
 /**
  * The channels whose endpoint is first checked by an UNSIGNED `GET` handshake (lot C9.5: Meta's `hub.mode` / `hub.verify_token` / `hub.challenge`, made when the
@@ -43,10 +43,11 @@ export const HANDSHAKE_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundCh
 
 /**
  * The channels whose connector leaves the dedupe of a redelivered update to the host (`InboundUpdateRouter`, `SeenUpdates`): WhatsApp — Meta redelivers a
- * notification until it gets a 2xx — and Signal (lot C9.6: the connector keeps no memory of what it handed on, a batch read twice gives the same `updateRef`s).
+ * notification until it gets a 2xx — and Signal (lot C9.6: the connector keeps no memory of what it handed on, a batch read twice gives the same `updateRef`s) —
+ * and Discord (a resumed session replays what came after the stored position, a message handled just before a crash included).
  * A redelivered update is acknowledged without running the chain again.
  */
-export const REDELIVERY_DEDUPED_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp', 'signal']);
+export const REDELIVERY_DEDUPED_CHANNELS: ReadonlySet<InboundChannel> = new Set<InboundChannel>(['whatsapp', 'signal', 'discord']);
 
 /** Whether a call of `method` may reach the channel's connector at all: `POST` always, `GET` only on a handshake channel (anything else is refused unread). */
 export const acceptsMethod = (channel: InboundChannel, method: string): boolean => method === 'POST' || (method === 'GET' && HANDSHAKE_CHANNELS.has(channel));
@@ -108,16 +109,23 @@ export const EMAIL_PRESS_RULE: PressBindingRule = {
 /**
  * Discord's press and reply conventions (lot C9.3): a press names the application, the conversation (`channel`), the person (`user`) and the message; a
  * sent message is `<channel>:<message>` (`ExecuteOutcome.sent`) and its raw id `msg:<channel>:<message>` (the connector's `messageRawId`). The `chat` a
- * delivery names may be `user:<id>` (the connector opens the direct message): the sent ref carries the real channel, which is the one used.
+ * delivery names may be `user:<id>` (the connector opens the direct message): the sent ref carries the real channel, which is the one used — for the message and,
+ * through `sentPlace`, for where a press on the card must come from (the bare user id, that channel). `accountRawId`: the raw id of a sender's link, so unlinking revokes her cards.
  */
 export const DISCORD_PRESS_RULE: PressBindingRule = {
   accountFact: 'user',
   chatFact: 'channel',
   messageFact: 'message',
+  accountRawId: discordUserRawId,
   messageRawId: (_instance, chat, message) => discordMessageRawId(chat, message),
   sentRawId: (_instance, chat, sent) => {
     const parsed = parseDiscordSentRef(sent);
     return parsed === null ? discordMessageRawId(chat, sent) : discordMessageRawId(parsed.channel, parsed.message);
+  },
+  sentPlace: (account, chat, sent) => {
+    const person = parseDiscordAddress(account);
+    const first = sent.map(parseDiscordSentRef).find((parsed) => parsed !== null);
+    return { account: person?.kind === 'user' ? person.id : account, chat: first?.channel ?? chat };
   },
 };
 

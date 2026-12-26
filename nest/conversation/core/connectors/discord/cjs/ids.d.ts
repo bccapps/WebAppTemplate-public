@@ -17,6 +17,14 @@ export declare function parseSentRef(ref: string): {
     readonly channel: string;
     readonly message: string;
 } | null;
+/** A file a person sent, named by its message and its own id (its address is signed and expires: it is read again when the file is fetched). */
+export declare function attachmentRefOf(channel: string, message: string, attachment: string): string;
+/** The parts of an attachment ref, or null when it is not the form `attachmentRefOf` writes. */
+export declare function parseAttachmentRef(ref: unknown): {
+    readonly channel: string;
+    readonly message: string;
+    readonly attachment: string;
+} | null;
 /**
  * The raw id the host and the connector hash for the channel's own message (`refOf(messageRawId(channel, message))`): the
  * `messageRef` of an inbound update carries that keyed ref, never the pair. A host that kept the `sent` refs hashes the same raw id.

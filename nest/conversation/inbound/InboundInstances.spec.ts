@@ -12,24 +12,26 @@
 import { afterEach, beforeAll, describe, expect, it, jest } from '@jest/globals';
 import { createHmac, randomBytes } from 'node:crypto';
 import type { LocaleService } from '../../common/services/LocaleService';
-import type { Connector, IngestedUpdate } from '../core/connectors/core/cjs';
+import type { Connector, FilePort, HttpClient } from '../core/connectors/core/cjs';
+import { DiscordConnector } from '../core/connectors/discord/cjs';
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import type { ConversationSecrets } from '../host/ConversationSecrets';
 import { NotifyKeys } from '../notify/NotifyKeys';
 import { ConversationSecretError, type ConversationLog, type ConversationSecretKind } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
-import { DISCORD_APP, DISCORD_FIXTURES, discordHeaders, discordKeys, fakeDiscordToken } from '../testing/discordInteractions.testkit';
+import { DISCORD_APP, DISCORD_DM, DISCORD_USER, FakeDiscordRest, fakeDiscordToken } from '../testing/discordGateway.testkit';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { InboundInstances } from './InboundInstances';
 import { WhatsAppWindows } from './whatsappWindows';
-import { INBOUND_DEFAULTS, resolveInboundOptions, type InboundInstanceSpec } from './inboundOptions';
+import { CONVERSATION_INBOUND_FILES, INBOUND_DEFAULTS, resolveInboundOptions, type InboundInstanceSpec } from './inboundOptions';
+import { conversationInboundProviders } from './inboundProviders';
 import { WA_NUMBER_ID, WA_SECRETS, waHandshakeQuery, waNotification, waSignedHeaders, waText } from '../testing/whatsappWebhooks.testkit';
 
 const TOKEN = ['xoxb', 'FAKE', 'instances', 'EXAMPLE'].join('-');
 const SIGNING = randomBytes(16).toString('hex');
 const RELAY = randomBytes(32).toString('hex');
 
-function build(specs: InboundInstanceSpec[], values: Record<string, { owner: number | null; kind: ConversationSecretKind; value: string }>, domain: string | null = 'hub.example') {
+function build(specs: InboundInstanceSpec[], values: Record<string, { owner: number | null; kind: ConversationSecretKind; value: string }>, domain: string | null = 'hub.example', discord: { rest?: HttpClient; files?: FilePort } = {}) {
   const asked: Array<[string, number | null, string]> = [];
   const secrets = {
     reveal: async (ref: string, owner: number | null, kind: ConversationSecretKind) => {
@@ -50,18 +52,16 @@ function build(specs: InboundInstanceSpec[], values: Record<string, { owner: num
   const list = { current: specs };
   const http = { request: async () => ({ status: 200, body: '{}', headers: {} }) };
   const locales = { translate: async (key: string, lang: string) => `${lang}:${key}` } as unknown as LocaleService;
-  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), http, http, http, log, { list: async () => list.current }, new WhatsAppWindows(new ConversationKeyService()), locales);
+  const instances = new InboundInstances(secrets, connectors, new NotifyKeys(), resolveInboundOptions({}, domain ?? undefined), http, discord.rest ?? http, http, log, { list: async () => list.current }, new WhatsAppWindows(new ConversationKeyService()), locales, null, null, undefined, null, discord.files);
   return { instances, asked, registered, unregistered, traces, list };
 }
 
 const slackSpec = (botRef = 'tok-1'): InboundInstanceSpec => ({ channel: 'slack', instance: 'T01', appId: 'A01', botToken: { ref: botRef, ownerUserId: null }, signingSecret: { ref: 'sig-1', ownerUserId: null }, label: 'Work' });
 const emailSpec: InboundInstanceSpec = { channel: 'email', instance: 'mail', inboundKey: { ref: 'key-1', ownerUserId: null }, address: 'reply@hub.example' };
-const DISCORD_KEYS = discordKeys();
 const DISCORD_TOKEN = fakeDiscordToken();
-const discordSpec = (keyRef = 'pk-1'): InboundInstanceSpec => ({ channel: 'discord', instance: DISCORD_APP, botToken: { ref: 'dt-1', ownerUserId: null }, publicKey: { ref: keyRef, ownerUserId: null }, label: 'Hub bot', lang: 'fr' });
+const discordSpec = (botRef = 'dt-1'): InboundInstanceSpec => ({ channel: 'discord', instance: DISCORD_APP, botToken: { ref: botRef, ownerUserId: null }, label: 'Hub bot' });
 const DISCORD_VALUES = {
   'dt-1': { owner: null, kind: 'discord.botToken' as const, value: DISCORD_TOKEN },
-  'pk-1': { owner: null, kind: 'discord.publicKey' as const, value: DISCORD_KEYS.publicKeyHex },
 };
 const VALUES = {
   'tok-1': { owner: null, kind: 'slack.botToken' as const, value: TOKEN },
@@ -146,40 +146,49 @@ describe('InboundInstances', () => {
     expect(unregistered).toEqual(['slack:T01', 'slack:T01']);
   });
 
-  it('Discord (lot C9.3): the bot token and the public key by reference for their exact purpose, registered for deliveries, answering in the sender\'s language', async () => {
+  it('Discord: the bot token by reference for its exact purpose, registered for deliveries, no webhook accepted', async () => {
     const { instances, asked, registered, traces } = build([discordSpec()], DISCORD_VALUES);
     await instances.start();
-    expect(asked).toEqual([
-      ['dt-1', null, 'discord.botToken'],
-      ['pk-1', null, 'discord.publicKey'],
-    ]);
+    expect(asked).toEqual([['dt-1', null, 'discord.botToken']]);
     expect(instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'ready', code: null }]);
     expect(registered.map((connector) => `${connector.channel}:${connector.instance}`)).toEqual([`discord:${DISCORD_APP}`]);
-    // Another application's id, or another channel's, is never this instance (the webhook of an unknown application is the uniform refusal).
+    // Another application's id, or another channel's, is never this instance.
     expect(instances.get('discord', '100000000000000099')).toBeUndefined();
     expect(instances.get('slack', DISCORD_APP)).toBeUndefined();
     const running = instances.get('discord', DISCORD_APP)!;
     expect(running.label).toBe('Hub bot');
-    // The connector verifies with the key read by reference; the answer hook words the module's notices (the locales), the spec's language by default.
-    const body = JSON.stringify(DISCORD_FIXTURES.commandGuild());
-    const headers = discordHeaders(DISCORD_KEYS, body);
-    expect(running.connector.verifyWebhook({ method: 'POST', rawBody: Buffer.from(body), headers })).toEqual({ ok: true });
-    expect(running.connector.verifyWebhook({ method: 'POST', rawBody: Buffer.from(body), headers: discordHeaders(discordKeys(), body) })).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
-    const ignored = { type: 'ignored', code: 'NOT_DIRECT', instance: DISCORD_APP } as IngestedUpdate;
-    expect(JSON.parse(running.answer!([ignored]).body ?? '').data.content).toBe('fr:conversation\\_discord\\_refused');
+    // No public key is given: a call over HTTP is refused. The registered connector only sends, it holds no line.
+    expect(running.connector.verifyWebhook({ method: 'POST', rawBody: Buffer.from('{}'), headers: {} })).toEqual({ ok: false, code: 'BAD_SIGNATURE' });
+    await expect(running.connector.poll!()).rejects.toThrow('GATEWAY_OFF');
     const leaks = JSON.stringify(traces) + JSON.stringify(instances.status()) + JSON.stringify(instances.list('discord'));
     expect(leaks).not.toContain(DISCORD_TOKEN);
   });
 
-  it('Discord: a public key stored for another purpose, or malformed, leaves no connector (NOT_FOUND, BAD_CONFIG); a removed application is unregistered', async () => {
-    const wrongKind = build([discordSpec()], { ...DISCORD_VALUES, 'pk-1': { owner: null, kind: 'slack.signingSecret', value: DISCORD_KEYS.publicKeyHex } });
+  it('Discord: the polling connector is built apart, its token read by reference again; a refused one or an unknown application gives a code', async () => {
+    const values: Parameters<typeof build>[1] = { ...DISCORD_VALUES };
+    const { instances, asked, registered } = build([discordSpec()], values);
+    await instances.start();
+    const line = await instances.discordPollConnector(DISCORD_APP, null);
+    expect(line.ok).toBe(true);
+    if (line.ok === false) return;
+    expect(line.connector).toBeInstanceOf(DiscordConnector);
+    expect(line.connector).not.toBe(registered[0]);
+    expect(asked).toEqual([['dt-1', null, 'discord.botToken'], ['dt-1', null, 'discord.botToken']]);
+    line.close();
+    expect(await instances.discordPollConnector('100000000000000099', null)).toEqual({ ok: false, code: 'NOT_RUNNING' });
+    delete values['dt-1'];
+    expect(await instances.discordPollConnector(DISCORD_APP, null)).toEqual({ ok: false, code: 'NOT_FOUND' });
+  });
+
+  it('Discord: a token stored for another purpose, or malformed, leaves no connector (NOT_FOUND, BAD_CONFIG); a removed application is unregistered', async () => {
+    const wrongKind = build([discordSpec()], { 'dt-1': { owner: null, kind: 'slack.botToken', value: DISCORD_TOKEN } });
     await wrongKind.instances.start();
     expect(wrongKind.instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'error', code: 'NOT_FOUND' }]);
     expect(wrongKind.registered).toHaveLength(0);
-    const malformed = build([discordSpec()], { ...DISCORD_VALUES, 'pk-1': { owner: null, kind: 'discord.publicKey', value: 'not-a-key' } });
+    const malformed = build([discordSpec()], { 'dt-1': { owner: null, kind: 'discord.botToken', value: 'not-a-token' } });
     await malformed.instances.start();
     expect(malformed.instances.status()).toEqual([{ channel: 'discord', instance: DISCORD_APP, state: 'error', code: 'BAD_CONFIG' }]);
-    expect(JSON.stringify(malformed.traces)).not.toContain('not-a-key');
+    expect(JSON.stringify(malformed.traces)).not.toContain('not-a-token');
     const removed = build([discordSpec()], DISCORD_VALUES);
     await removed.instances.start();
     removed.list.current = [];
@@ -189,6 +198,33 @@ describe('InboundInstances', () => {
     const odd = build([{ ...discordSpec(), instance: 'T01' } as InboundInstanceSpec], DISCORD_VALUES);
     await odd.instances.start();
     expect(odd.instances.status()).toEqual([]);
+  });
+
+  it('Discord: a delivery\'s attachment is read from the app\'s file port; without one the text goes alone', async () => {
+    const send = async (files?: FilePort) => {
+      const rest = new FakeDiscordRest();
+      const { instances, registered } = build([discordSpec()], DISCORD_VALUES, 'hub.example', { rest, files });
+      await instances.start();
+      const plan = { markup: 'plain' as const, chunks: ['here'], buttons: [], fallbackReplies: [], attachments: [{ ref: 'file-1', mime: 'text/plain', name: 'a.txt', size: 2 }] };
+      const { result } = await registered[0].execute({ target: { address: `user:${DISCORD_USER}` }, key: 'k', plan, buttons: [] });
+      return { result, posts: rest.callsTo(`/channels/${DISCORD_DM}/messages`).length };
+    };
+    const read: string[] = [];
+    expect(await send({ read: async (ref) => (read.push(ref), { bytes: new Uint8Array([1, 2]) }) })).toEqual({ result: { status: 'sent' }, posts: 2 });
+    expect(read).toEqual(['file-1']);
+    expect(await send()).toEqual({ result: { status: 'sent', code: 'ATTACHMENTS_SKIPPED' }, posts: 1 });
+  });
+
+  it('`inbound.files` is the class behind the file port token; absent, the token holds null', () => {
+    class AppFiles implements FilePort {
+      async read() {
+        return undefined;
+      }
+    }
+    const wired = (files?: typeof AppFiles) => conversationInboundProviders({ files }).filter((provider) => 'provide' in provider && provider.provide === CONVERSATION_INBOUND_FILES);
+    expect(wired(AppFiles)).toEqual([{ provide: CONVERSATION_INBOUND_FILES, useExisting: AppFiles }]);
+    expect(conversationInboundProviders({ files: AppFiles })).toContain(AppFiles);
+    expect(wired()).toEqual([{ provide: CONVERSATION_INBOUND_FILES, useValue: null }]);
   });
 
   const waSpec = (over: Record<string, unknown> = {}): InboundInstanceSpec =>

@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.actionRows = exports.MAX_TITLE_UNITS = exports.MAX_ROWS = exports.MAX_PER_ROW = exports.MAX_MESSAGES = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_VALUE_UNITS = exports.MAX_FIELD_NAME_UNITS = exports.MAX_FIELDS = exports.MAX_EMBED_TOTAL_UNITS = exports.MAX_EMBEDS = exports.MAX_DESCRIPTION_UNITS = exports.MAX_CUSTOM_ID_UNITS = exports.MAX_CONTENT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.splitSanitized = exports.splitSafe = exports.sanitizeMd = exports.escapeMarkdown = exports.defuse = exports.cutSafe = exports.cleanInbound = exports.boundCodePoints = exports.userRawId = exports.userAddress = exports.snowflakeMs = exports.sentRefOf = exports.parseSentRef = exports.parseAddress = exports.messageRawId = exports.isSnowflake = exports.isInteractionToken = exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = exports.failureResult = exports.isBotToken = exports.USER_AGENT_SHAPE = exports.DEFAULT_USER_AGENT = exports.API_BASE = exports.refusalAnswer = exports.interactionNotices = exports.interactionAnswer = exports.answerOf = exports.TIMESTAMP_HEADER = exports.SIGNATURE_HEADER = exports.REPLAY_WINDOW_MS = exports.MAX_QUEUED_PER_APPLICATION = exports.DiscordConnector = void 0;
-exports.richOf = exports.buildMessages = void 0;
+exports.cleanInbound = exports.boundCodePoints = exports.userRawId = exports.userAddress = exports.snowflakeMs = exports.sentRefOf = exports.parseSentRef = exports.parseAttachmentRef = exports.parseAddress = exports.messageRawId = exports.isSnowflake = exports.isInteractionToken = exports.attachmentRefOf = exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = exports.failureResult = exports.isBotToken = exports.USER_AGENT_SHAPE = exports.DEFAULT_USER_AGENT = exports.API_BASE = exports.refusalAnswer = exports.interactionNotices = exports.interactionAnswer = exports.answerOf = exports.MAX_UPLOAD_BYTES = exports.MAX_FILES = exports.MAX_DOWNLOAD_BYTES = exports.FILE_HOSTS = exports.backoffMs = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_EVENTS = exports.DiscordPollError = exports.GATEWAY_BATCH = exports.parsePosition = exports.gatewayHostOf = exports.formatPosition = exports.RESUMABLE_CLOSE = exports.READY_TIMEOUT_MS = exports.MAX_FRAME_CHARS = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = exports.MAX_RESUME_FAILURES = exports.GATEWAY_INTENTS = exports.TIMESTAMP_HEADER = exports.SIGNATURE_HEADER = exports.REPLAY_WINDOW_MS = exports.MAX_QUEUED_PER_APPLICATION = exports.DiscordConnector = void 0;
+exports.richOf = exports.buildMessages = exports.actionRows = exports.MAX_TITLE_UNITS = exports.MAX_ROWS = exports.MAX_PER_ROW = exports.MAX_MESSAGES = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_VALUE_UNITS = exports.MAX_FIELD_NAME_UNITS = exports.MAX_FIELDS = exports.MAX_EMBED_TOTAL_UNITS = exports.MAX_EMBEDS = exports.MAX_DESCRIPTION_UNITS = exports.MAX_CUSTOM_ID_UNITS = exports.MAX_CONTENT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.splitSanitized = exports.splitSafe = exports.sanitizeMd = exports.escapeMarkdown = exports.defuse = exports.cutSafe = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -16,6 +16,32 @@ Object.defineProperty(exports, "MAX_QUEUED_PER_APPLICATION", { enumerable: true,
 Object.defineProperty(exports, "REPLAY_WINDOW_MS", { enumerable: true, get: function () { return connector_js_1.REPLAY_WINDOW_MS; } });
 Object.defineProperty(exports, "SIGNATURE_HEADER", { enumerable: true, get: function () { return connector_js_1.SIGNATURE_HEADER; } });
 Object.defineProperty(exports, "TIMESTAMP_HEADER", { enumerable: true, get: function () { return connector_js_1.TIMESTAMP_HEADER; } });
+var gateway_js_1 = require("./gateway.js");
+Object.defineProperty(exports, "GATEWAY_INTENTS", { enumerable: true, get: function () { return gateway_js_1.GATEWAY_INTENTS; } });
+Object.defineProperty(exports, "MAX_RESUME_FAILURES", { enumerable: true, get: function () { return gateway_js_1.MAX_RESUME_FAILURES; } });
+Object.defineProperty(exports, "MIN_IDENTIFIES_LEFT", { enumerable: true, get: function () { return gateway_js_1.MIN_IDENTIFIES_LEFT; } });
+Object.defineProperty(exports, "YOUNG_SESSION_MS", { enumerable: true, get: function () { return gateway_js_1.YOUNG_SESSION_MS; } });
+var gatewayConnection_js_1 = require("./gatewayConnection.js");
+Object.defineProperty(exports, "MAX_FRAME_CHARS", { enumerable: true, get: function () { return gatewayConnection_js_1.MAX_FRAME_CHARS; } });
+Object.defineProperty(exports, "READY_TIMEOUT_MS", { enumerable: true, get: function () { return gatewayConnection_js_1.READY_TIMEOUT_MS; } });
+Object.defineProperty(exports, "RESUMABLE_CLOSE", { enumerable: true, get: function () { return gatewayConnection_js_1.RESUMABLE_CLOSE; } });
+var gatewaySession_js_1 = require("./gatewaySession.js");
+Object.defineProperty(exports, "formatPosition", { enumerable: true, get: function () { return gatewaySession_js_1.formatPosition; } });
+Object.defineProperty(exports, "gatewayHostOf", { enumerable: true, get: function () { return gatewaySession_js_1.gatewayHostOf; } });
+Object.defineProperty(exports, "parsePosition", { enumerable: true, get: function () { return gatewaySession_js_1.parsePosition; } });
+var messages_js_1 = require("./messages.js");
+Object.defineProperty(exports, "GATEWAY_BATCH", { enumerable: true, get: function () { return messages_js_1.GATEWAY_BATCH; } });
+var poller_js_1 = require("./poller.js");
+Object.defineProperty(exports, "DiscordPollError", { enumerable: true, get: function () { return poller_js_1.DiscordPollError; } });
+Object.defineProperty(exports, "MAX_EVENTS", { enumerable: true, get: function () { return poller_js_1.MAX_EVENTS; } });
+Object.defineProperty(exports, "MIN_SPACING_MS", { enumerable: true, get: function () { return poller_js_1.MIN_SPACING_MS; } });
+Object.defineProperty(exports, "POLL_WAIT_MS", { enumerable: true, get: function () { return poller_js_1.POLL_WAIT_MS; } });
+Object.defineProperty(exports, "backoffMs", { enumerable: true, get: function () { return poller_js_1.backoffMs; } });
+var files_js_1 = require("./files.js");
+Object.defineProperty(exports, "FILE_HOSTS", { enumerable: true, get: function () { return files_js_1.FILE_HOSTS; } });
+Object.defineProperty(exports, "MAX_DOWNLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_DOWNLOAD_BYTES; } });
+Object.defineProperty(exports, "MAX_FILES", { enumerable: true, get: function () { return files_js_1.MAX_FILES; } });
+Object.defineProperty(exports, "MAX_UPLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_UPLOAD_BYTES; } });
 var answers_js_1 = require("./answers.js");
 Object.defineProperty(exports, "answerOf", { enumerable: true, get: function () { return answers_js_1.answerOf; } });
 Object.defineProperty(exports, "interactionAnswer", { enumerable: true, get: function () { return answers_js_1.interactionAnswer; } });
@@ -33,10 +59,12 @@ Object.defineProperty(exports, "INBOUND_MAX_CHARS", { enumerable: true, get: fun
 Object.defineProperty(exports, "MAX_ARGS", { enumerable: true, get: function () { return updates_js_1.MAX_ARGS; } });
 Object.defineProperty(exports, "PONG_BODY", { enumerable: true, get: function () { return updates_js_1.PONG_BODY; } });
 var ids_js_1 = require("./ids.js");
+Object.defineProperty(exports, "attachmentRefOf", { enumerable: true, get: function () { return ids_js_1.attachmentRefOf; } });
 Object.defineProperty(exports, "isInteractionToken", { enumerable: true, get: function () { return ids_js_1.isInteractionToken; } });
 Object.defineProperty(exports, "isSnowflake", { enumerable: true, get: function () { return ids_js_1.isSnowflake; } });
 Object.defineProperty(exports, "messageRawId", { enumerable: true, get: function () { return ids_js_1.messageRawId; } });
 Object.defineProperty(exports, "parseAddress", { enumerable: true, get: function () { return ids_js_1.parseAddress; } });
+Object.defineProperty(exports, "parseAttachmentRef", { enumerable: true, get: function () { return ids_js_1.parseAttachmentRef; } });
 Object.defineProperty(exports, "parseSentRef", { enumerable: true, get: function () { return ids_js_1.parseSentRef; } });
 Object.defineProperty(exports, "sentRefOf", { enumerable: true, get: function () { return ids_js_1.sentRefOf; } });
 Object.defineProperty(exports, "snowflakeMs", { enumerable: true, get: function () { return ids_js_1.snowflakeMs; } });

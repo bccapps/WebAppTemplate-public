@@ -5,6 +5,8 @@ Object.defineProperty(exports, "snowflakeMs", { enumerable: true, get: function 
 Object.defineProperty(exports, "parseAddress", { enumerable: true, get: function () { return parseAddress; } });
 Object.defineProperty(exports, "sentRefOf", { enumerable: true, get: function () { return sentRefOf; } });
 Object.defineProperty(exports, "parseSentRef", { enumerable: true, get: function () { return parseSentRef; } });
+Object.defineProperty(exports, "attachmentRefOf", { enumerable: true, get: function () { return attachmentRefOf; } });
+Object.defineProperty(exports, "parseAttachmentRef", { enumerable: true, get: function () { return parseAttachmentRef; } });
 Object.defineProperty(exports, "messageRawId", { enumerable: true, get: function () { return messageRawId; } });
 Object.defineProperty(exports, "userRawId", { enumerable: true, get: function () { return userRawId; } });
 /**
@@ -51,6 +53,16 @@ function sentRefOf(channel, message) {
 function parseSentRef(ref) {
     const match = SENT_REF.exec(ref);
     return match === null ? null : { channel: match[1] ?? '', message: match[2] ?? '' };
+}
+const ATTACHMENT_REF = /^(\d{17,20}):(\d{17,20}):(\d{17,20})$/;
+/** A file a person sent, named by its message and its own id (its address is signed and expires: it is read again when the file is fetched). */
+function attachmentRefOf(channel, message, attachment) {
+    return `${channel}:${message}:${attachment}`;
+}
+/** The parts of an attachment ref, or null when it is not the form `attachmentRefOf` writes. */
+function parseAttachmentRef(ref) {
+    const match = typeof ref === 'string' ? ATTACHMENT_REF.exec(ref) : null;
+    return match === null ? null : { channel: match[1] ?? '', message: match[2] ?? '', attachment: match[3] ?? '' };
 }
 /**
  * The raw id the host and the connector hash for the channel's own message (`refOf(messageRawId(channel, message))`): the

@@ -13,6 +13,8 @@ const ACK_TIMEOUT_MS = 2_000;
 const INTERACTION_TTL_MS = 14 * 60_000;
 /** Users whose direct message channel is remembered (a DM channel with a user never changes; the oldest is forgotten first). */
 const DM_CACHE_MAX = 500;
+/** The deadline of a message that carries files. */
+const UPLOAD_TIMEOUT_MS = 60_000;
 const NO_MENTIONS = { parse: [] };
 const EPHEMERAL = 64;
 const SUPPRESS_EMBEDS = 4;
@@ -62,12 +64,14 @@ class DiscordSender {
     #redact;
     #application;
     #clock;
+    #files;
     #dms = new Map();
-    constructor(api, redact, application, clock) {
+    constructor(api, redact, application, clock, files) {
         this.#api = api;
         this.#redact = redact;
         this.#application = application;
         this.#clock = clock;
+        this.#files = files;
     }
     /** The channel to post to: the thread when given, the address when it is a channel, else the DM Discord opens (or returns) with the user, remembered per user. */
     async #channelOf(address, thread) {
@@ -104,23 +108,54 @@ class DiscordSender {
         const prepared = prepare(request);
         if (typeof prepared === 'string')
             return refused(prepared);
-        if (prepared.messages.length === 0)
+        const attachments = this.#files.sends ? request.plan.attachments : [];
+        if (prepared.messages.length === 0 && attachments.length === 0)
             return { result: { status: 'skipped', code: 'NOTHING_TO_SEND' }, sent: [] };
+        const problem = this.#files.problem(attachments);
+        if (problem !== null)
+            return refused(problem);
+        const bodies = await this.#files.prepare(attachments);
+        if (!Array.isArray(bodies))
+            return { result: bodies, sent: [] };
         const channel = await this.#channelOf(prepared.address, prepared.thread);
         if (typeof channel !== 'string')
             return { result: channel, sent: [] };
+        const posts = [...prepared.messages.map((message) => () => this.#api.createMessage(channel, createPayload(message))), ...this.#uploads(channel, bodies)];
+        const outcome = await this.#postAll(posts, channel, prepared.address);
+        const skipped = outcome.result.status === 'sent' && request.plan.attachments.length > attachments.length;
+        return skipped ? { ...outcome, result: (0, index_js_1.sentResult)('ATTACHMENTS_SKIPPED') } : outcome;
+    }
+    /** Files already in hand, sent on their own (a voice answer, a picture); refused before any call when one is empty or too large. */
+    async sendFiles(target, files) {
+        if ((0, ids_js_1.parseAddress)(target.address) === null)
+            return refused('BAD_ADDRESS');
+        if (target.thread !== undefined && !(0, ids_js_1.isSnowflake)(target.thread))
+            return refused('BAD_THREAD');
+        const bodies = this.#files.bodies(files);
+        if (!Array.isArray(bodies))
+            return { result: bodies, sent: [] };
+        if (bodies.length === 0)
+            return { result: { status: 'skipped', code: 'NOTHING_TO_SEND' }, sent: [] };
+        const channel = await this.#channelOf(target.address, target.thread);
+        return typeof channel === 'string' ? this.#postAll(this.#uploads(channel, bodies), channel, target.address) : { result: channel, sent: [] };
+    }
+    #uploads(channel, bodies) {
+        return bodies.map((body) => () => this.#api.createMessageWithFiles(channel, body, UPLOAD_TIMEOUT_MS));
+    }
+    /** The messages posted one after the other; the first failure stops them and forgets a remembered DM, the refs sent so far come back with it. */
+    async #postAll(posts, channel, address) {
         const sent = [];
-        for (const message of prepared.messages) {
-            const outcome = await this.#api.createMessage(channel, createPayload(message));
+        for (const post of posts) {
+            const outcome = await post();
             if (isFailure(outcome)) {
-                this.#forgetDm(prepared.address);
+                this.#forgetDm(address);
                 return { result: (0, failures_js_1.failureResult)(outcome, this.#clock()), sent };
             }
             const ref = postedRef(outcome, channel);
             if (ref !== null)
                 sent.push(ref);
         }
-        return { result: request.plan.attachments.length > 0 ? (0, index_js_1.sentResult)('ATTACHMENTS_SKIPPED') : (0, index_js_1.sentResult)(), sent };
+        return { result: (0, index_js_1.sentResult)(), sent };
     }
     async edit(request) {
         const prepared = prepare(request);

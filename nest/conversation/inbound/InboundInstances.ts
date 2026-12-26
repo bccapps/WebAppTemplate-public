@@ -9,8 +9,8 @@
 
 import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import { LocaleService } from '../../common/services/LocaleService';
-import { maskKnownSecrets, type Connector, type HttpAnswer, type HttpClient, type IngestedUpdate } from '../core/connectors/core/cjs';
-import { DiscordConnector } from '../core/connectors/discord/cjs';
+import { maskKnownSecrets, type Connector, type FilePort, type HttpClient } from '../core/connectors/core/cjs';
+import { DiscordConnector, type DiscordGatewayOptions } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { MatrixConnector } from '../core/connectors/matrix/cjs';
 import { SignalAccountGuard, SignalConnector, connectSignalTransport, parseSignalEndpoint, type SocketTrust } from '../core/connectors/signal/cjs';
@@ -22,13 +22,14 @@ import { NotifyKeys } from '../notify/NotifyKeys';
 import { CONVERSATION_LOG, CONVERSATION_SECRET_KINDS, ConversationSecretError, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
 import { ClosableSignalTransport } from './ClosableSignalTransport';
-import { discordAnswerOf, discordNoticesOf } from './discordAnswers';
 import { isInboundChannel, isInstanceOf, traceChannel, type InboundChannel } from './inboundConstants';
 import { matrixNoticesOf } from './matrixNotices';
 import { SignalChallenges } from './SignalChallenges';
 import { BAD_ACCOUNT_MODE, BAD_RECEIVE_MODE, signalAccountModeOf, signalLineOptionsOf, signalReceiveModeOf, type SignalAccountMode, type SignalLineRole, type SignalReceiveMode } from './signalHostOptions';
 import {
   CONVERSATION_DISCORD_HTTP,
+  CONVERSATION_DISCORD_SOCKET,
+  CONVERSATION_INBOUND_FILES,
   CONVERSATION_INBOUND_OPTIONS,
   CONVERSATION_INBOUND_SOURCE,
   CONVERSATION_SIGNAL_HOST,
@@ -37,6 +38,7 @@ import {
   CONVERSATION_WHATSAPP_HTTP,
   WHATSAPP_API_VERSION,
   type DiscordInstanceSpec,
+  type DiscordSocketFactory,
   type EmailInstanceSpec,
   type InboundInstanceSource,
   type InboundInstanceSpec,
@@ -61,21 +63,15 @@ export interface InboundInstance {
   /** Public address to write to (an inbound mailbox; a Matrix bot's account id `@bot:server`; the business number people dial on WhatsApp), or null. */
   address: string | null;
   /**
-   * The HTTP answer of an accepted call when the channel words it per call (Discord: its interaction responses, in the sender's language: lot C9.3);
-   * absent = the updates' own (`httpAnswerOf`). Called synchronously by the webhook entry, before the updates are handed over.
-   */
-  answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
-  /**
    * Matrix only (lot C9.4): host ms when the SENDING connector's account was verified (`whoami`) as it was rebuilt on a new token reference, else absent. A shared
    * health that says « wrong account » and is older than this belongs to the previous token (`MatrixFleet.sendRefusal`).
    */
   verifiedAt?: number;
 }
 
-/** A connector built from a spec, and its answer hook when the channel has one. */
+/** A connector built from a spec. */
 interface BuiltInstance {
   connector: Connector;
-  answer?: (updates: readonly IngestedUpdate[]) => HttpAnswer;
   /** Signal (lot C9.6): the account's ACI (kept in memory for the press rule only, never exposed), the closer of the connector's line to the daemon and the account's guard. */
   signal?: SignalBuilt;
 }
@@ -99,6 +95,9 @@ export type MatrixPollConnector = { ok: true; connector: MatrixConnector } | { o
 /** A Signal poll connector with the way to close its own line to the daemon, or the code of why it could not be built (a key missing, a secret refused, a malformed configuration). */
 export type SignalPollConnector = { ok: true; connector: SignalConnector; close: () => void } | { ok: false; code: string };
 
+/** A Discord poll connector with the way to end its Gateway connection, or the code of why it could not be built (a secret refused, a malformed configuration). */
+export type DiscordPollConnector = { ok: true; connector: DiscordConnector; close: () => void } | { ok: false; code: string };
+
 /** What `status()` tells an administrator: a code, never a secret, a reference or a message. */
 export interface InboundInstanceStatus {
   channel: InboundChannel;
@@ -120,6 +119,9 @@ const keyOf = (channel: string, instance: string): string => `${channel}:${insta
 /** The servers a person may invite a Matrix bot from: the list, else ONLY the bot's own server (its account's part after the first colon). Pure. */
 export const matrixServersOf = (spec: Pick<MatrixInstanceSpec, 'instance' | 'allowedServers'>): string[] =>
   spec.allowedServers && spec.allowedServers.length > 0 ? [...spec.allowedServers] : [spec.instance.slice(spec.instance.indexOf(':') + 1)];
+
+/** The code of a connector that could not be built: the store's or the setup's own word, never a message. */
+const setupCodeOf = (error: unknown): string => (error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED');
 
 /** Refusals another sync may lift (the store failed, not the spec). */
 const TRANSIENT = new Set(['SECRET_UNREADABLE', 'SETUP_FAILED']);
@@ -175,7 +177,7 @@ class InboundSetupError extends Error {
 /**
  * The webhook instances of the process (lots C9.1, C9.2, C9.3): the app's list (`inbound.instances`, read at start-up, every 30 s on EVERY process — a webhook
  * may reach any API process — and on `sync()`), each spec built into its connector with its secrets read BY REFERENCE through the secrets port at that
- * moment (`slack.botToken`, `slack.signingSecret`, `email.inboundKey`, `discord.botToken`, `discord.publicKey`: exact owner and purpose, fail closed) and
+ * moment (`slack.botToken`, `slack.signingSecret`, `email.inboundKey`, `discord.botToken`: exact owner and purpose, fail closed) and
  * handed to the connector privately — never kept here, never traced. A Slack workspace, a Discord application, a Matrix bot account and a WhatsApp business number also join the module's connector
  * registry (deliveries to a person: `ConversationChannelDeliveries`); an inbound mailbox only receives (the notifier sends the mails people answer). A spec that fails (a secret refused, a malformed id) leaves no connector
  * behind: its webhooks get the uniform refusal and `status()` names the code. A changed spec (a rotated secret: a new reference) rebuilds the connector.
@@ -202,7 +204,7 @@ export class InboundInstances implements OnApplicationShutdown {
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
     /** WhatsApp (lot C9.5): where each business number's connector reads the 24-hour window (the router notes each verified message in it). */
     private readonly windows: WhatsAppWindows,
-    /** The words of Discord's ephemeral answers (the module's locales); absent: the keys themselves (a missing translation shows). */
+    /** The sentences the hub posts itself on a channel (Matrix: a refused room), from the module's locales; absent: the keys themselves (a missing translation shows). */
     @Optional() private readonly locales?: LocaleService,
     /** Lot C9.6 (EXPERIMENTAL): where the Signal daemon listens and whether the host allows the channel (server configuration); absent = no Signal instance is ever built. */
     @Optional() @Inject(CONVERSATION_SIGNAL_HOST) private readonly signalHost?: SignalHostSource | null,
@@ -210,6 +212,10 @@ export class InboundInstances implements OnApplicationShutdown {
     @Optional() @Inject(CONVERSATION_SIGNAL_TRANSPORT) private readonly signalTransports?: SignalTransportFactory | null,
     /** Lot C9.6: the persistent captcha-challenge flag; absent = the guard stays in the connector object (the earlier behaviour). */
     @Optional() private readonly challenges?: SignalChallenges,
+    /** How a line to Discord's Gateway is opened (default: Node's `WebSocket`; a spec gives an in-process fake). */
+    @Optional() @Inject(CONVERSATION_DISCORD_SOCKET) private readonly discordSocket?: DiscordSocketFactory | null,
+    /** The app's door to the files a delivery attaches (`inbound.files`); absent = a text goes alone. */
+    @Optional() @Inject(CONVERSATION_INBOUND_FILES) private readonly files?: FilePort | null,
   ) {}
 
   /** Reads the list once, then again every `reconcileMs` on EVERY process, background or not (a webhook may reach any API process). */
@@ -253,7 +259,7 @@ export class InboundInstances implements OnApplicationShutdown {
     try {
       return { ok: true, connector: await this.matrix(spec, since) };
     } catch (error) {
-      return { ok: false, code: error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED' };
+      return { ok: false, code: setupCodeOf(error) };
     }
   }
 
@@ -270,7 +276,24 @@ export class InboundInstances implements OnApplicationShutdown {
       const { connector, signal } = await this.signalBuilt(spec, await this.signalHostConfig(), 'poll', this.running.get(keyOf('signal', instance))?.signal?.guard);
       return { ok: true, connector: connector as SignalConnector, close: signal.close };
     } catch (error) {
-      return { ok: false, code: error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED' };
+      return { ok: false, code: setupCodeOf(error) };
+    }
+  }
+
+  /**
+   * A Discord connector for POLLING `instance` (2026-12-26): built from the running spec with its own Gateway connection, its bot token read by reference again, resuming at
+   * `position` (what `gatewayPosition` gave the previous owner, stored by `DiscordFleet`; null, or one Discord no longer keeps = a new session). Separate from the registered
+   * connector (which only sends): one process at a time holds a bot's connection, the one that has the poll lease. `close` ends the connection, its session still resumable.
+   */
+  async discordPollConnector(instance: string, position: string | null): Promise<DiscordPollConnector> {
+    const spec = this.running.get(keyOf('discord', instance))?.spec;
+    if (spec === undefined || spec.channel !== 'discord') return { ok: false, code: 'NOT_RUNNING' };
+    try {
+      const socket = this.discordSocket;
+      const connector = await this.discord(spec, { position, tracer: connectorTracerOf(this.log), ...(socket ? { socket: (url) => socket.open(url) } : {}) });
+      return { ok: true, connector, close: () => connector.closeGateway() };
+    } catch (error) {
+      return { ok: false, code: setupCodeOf(error) };
     }
   }
 
@@ -328,7 +351,7 @@ export class InboundInstances implements OnApplicationShutdown {
     try {
       // The previous entry (running or refused) stays until the new one is ready, and is swapped in the same step: the instance is never « not listed » in
       // between (the fleet forgets the stored token of an account the list no longer names, and the sender's account check below is a call that takes time).
-      const { connector, answer, signal } = await this.build(spec, host);
+      const { connector, signal } = await this.build(spec, host);
       const verifiedAt = await this.verifyReplacedAccount(key, spec, connector);
       this.remove(key);
       try {
@@ -339,10 +362,10 @@ export class InboundInstances implements OnApplicationShutdown {
       }
       // The public address people write to: an inbound mailbox's, a Matrix bot's account id (the one a person invites to a direct room).
       const address = spec.channel === 'email' || spec.channel === 'whatsapp' ? (spec.address ?? null) : spec.channel === 'matrix' ? `@${spec.instance}` : null;
-      this.running.set(key, { fingerprint, spec, ...(signal === undefined ? {} : { signal }), instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(answer === undefined ? {} : { answer }), ...(verifiedAt === null ? {} : { verifiedAt }) } });
+      this.running.set(key, { fingerprint, spec, ...(signal === undefined ? {} : { signal }), instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(verifiedAt === null ? {} : { verifiedAt }) } });
       traceChannel(this.log, spec.channel, 'inbound', 'info', { code: 'INSTANCE_READY', instance: spec.instance });
     } catch (error) {
-      const code = error instanceof ConversationSecretError || error instanceof InboundSetupError ? error.code : 'SETUP_FAILED';
+      const code = setupCodeOf(error);
       this.remove(key);
       this.failed.set(key, { fingerprint, status: { channel: spec.channel, instance: spec.instance, state: 'error', code } });
       traceChannel(this.log, spec.channel, 'refused', 'info', { code: `INSTANCE_${code}`, instance: spec.instance });
@@ -379,7 +402,7 @@ export class InboundInstances implements OnApplicationShutdown {
   private async build(spec: InboundInstanceSpec, host: SignalHostConfig | null): Promise<BuiltInstance> {
     if (spec.channel === 'signal') return this.signalBuilt(spec, host as SignalHostConfig, 'send');
     if (spec.channel === 'slack') return { connector: await this.slack(spec) };
-    if (spec.channel === 'discord') return this.discord(spec);
+    if (spec.channel === 'discord') return { connector: await this.discord(spec) };
     if (spec.channel === 'matrix') return { connector: await this.matrix(spec, null) };
     if (spec.channel === 'whatsapp') return { connector: await this.whatsapp(spec) };
     return { connector: await this.email(spec) };
@@ -397,15 +420,14 @@ export class InboundInstances implements OnApplicationShutdown {
   }
 
   /**
-   * Lot C9.3: the bot token and the public key read by reference (`discord.botToken`, `discord.publicKey`), the connector built WITHOUT the notices (the
-   * instance's `answer` words them in the sender's language: `discordAnswerOf`). A malformed token, key or application id is `BAD_CONFIG`, never named.
+   * Lot C9.3, on the Gateway since 2026-12-26: the bot token read by reference (`discord.botToken`). No public key is given: the application has no « Interactions Endpoint
+   * URL », and a call that would come over HTTP is refused. With `gateway` the connector polls; without it, it only sends. A malformed token or application id is `BAD_CONFIG`,
+   * never named.
    */
-  private async discord(spec: DiscordInstanceSpec): Promise<BuiltInstance> {
+  private async discord(spec: DiscordInstanceSpec, gateway?: DiscordGatewayOptions): Promise<DiscordConnector> {
     const token = await this.secrets.reveal(spec.botToken.ref, spec.botToken.ownerUserId, CONVERSATION_SECRET_KINDS.discordBotToken);
-    const publicKey = await this.secrets.reveal(spec.publicKey.ref, spec.publicKey.ownerUserId, CONVERSATION_SECRET_KINDS.discordPublicKey);
     try {
-      const connector = new DiscordConnector({ token, publicKey, applicationId: spec.instance, http: this.discordHttp, redactor: maskKnownSecrets });
-      return { connector, answer: discordAnswerOf(await discordNoticesOf(this.locales), spec.lang) };
+      return new DiscordConnector({ token, applicationId: spec.instance, http: this.discordHttp, redactor: maskKnownSecrets, ...(this.files ? { files: this.files } : {}), ...(gateway === undefined ? {} : { gateway }) });
     } catch {
       throw new InboundSetupError('BAD_CONFIG');
     }

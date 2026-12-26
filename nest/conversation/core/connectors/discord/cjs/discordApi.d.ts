@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { HttpClient, HttpErrorCode, HttpResponse } from '../../core/cjs/index.js';
+import type { HttpClient, HttpErrorCode, HttpResponse, MultipartBody } from '../../core/cjs/index.js';
 /** The one host the bot token is ever sent to (API v10). */
 export declare const API_BASE = "https://discord.com/api/v10";
 /** Discord asks bots for `DiscordBot ($url, $versionNumber)`; the host gives its own URL. */
@@ -14,7 +14,7 @@ export declare const USER_AGENT_SHAPE: RegExp;
 export declare const DEFAULT_USER_AGENT = "DiscordBot (https://vx-conversation-core.invalid, 0.1.0)";
 export declare function isBotToken(token: unknown): token is string;
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages are spaced together, acknowledgements apart. */
-export type DiscordLane = 'send' | 'answer';
+export type DiscordLane = 'send' | 'answer' | 'gateway' | 'file';
 /** What a failed call was, chosen from fixed codes (`code` of Discord's JSON error, the status); the text is dropped. */
 export type DiscordFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CANNOT_DM_USER' | 'MISSING_ACCESS' | 'NO_PERMISSION' | 'FORBIDDEN' | 'CHANNEL_NOT_FOUND' | 'MESSAGE_GONE' | 'USER_NOT_FOUND' | 'INTERACTION_EXPIRED' | 'NOT_FOUND' | 'NO_TEXT' | 'BAD_PAYLOAD' | 'BAD_RECIPIENT' | 'MESSAGE_LOCKED' | 'UNAVAILABLE' | 'OTHER';
 export interface DiscordFailure {
@@ -40,6 +40,17 @@ export declare class DiscordApi {
     #private;
     constructor(token: string, application: string, http: HttpClient, userAgent: string);
     createMessage(channel: string, payload: Readonly<Record<string, unknown>>): Promise<DiscordOutcome>;
+    /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
+    createMessageWithFiles(channel: string, multipart: MultipartBody, timeoutMs: number): Promise<DiscordOutcome>;
+    /** One message of a channel the bot is in (the fresh, signed addresses of its files are only there). */
+    message(channel: string, message: string, timeoutMs: number): Promise<DiscordOutcome>;
+    /**
+     * Where to open the Gateway, and how many Identify calls are left today (`session_start_limit`). Asked once, never retried by the HTTP client: the poll has its
+     * own backoff, and a client that slept a long `Retry-After` here would outlive the host's lease on the line.
+     */
+    gatewayBot(): Promise<DiscordOutcome>;
+    /** The first answer of an interaction that came through the Gateway (no HTTP request to answer): no bot token, the interaction's own is in the path. */
+    answerInteraction(interaction: string, interactionToken: string, payload: Readonly<Record<string, unknown>>, timeoutMs: number): Promise<DiscordOutcome>;
     editMessage(channel: string, message: string, payload: Readonly<Record<string, unknown>>): Promise<DiscordOutcome>;
     deleteMessage(channel: string, message: string): Promise<DiscordOutcome>;
     /** Opens (or returns the existing) direct message channel with a user. */

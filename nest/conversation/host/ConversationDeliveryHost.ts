@@ -50,7 +50,7 @@ interface HandleBinding {
   expiresAt: number;
 }
 
-type TraceCode = 'IN_FLIGHT' | 'ALREADY_DELIVERED' | 'NO_TARGET' | 'NOT_SENT' | 'KEPT_UNCERTAIN' | 'DUPLICATE_SENT' | 'NO_PRESS_RULE' | 'REPLY_REFS_FAILED';
+type TraceCode = 'IN_FLIGHT' | 'ALREADY_DELIVERED' | 'NO_TARGET' | 'NOT_SENT' | 'KEPT_UNCERTAIN' | 'DUPLICATE_SENT' | 'NO_PRESS_RULE' | 'REPLY_REFS_FAILED' | 'ROW_GONE';
 
 /**
  * Transient codes after which the message MAY have left although the result says failed: the request was made and its answer is unknown
@@ -128,8 +128,11 @@ export class ConversationDeliveryHost implements DeliveryHost {
     if (call === undefined) return;
     this.pending.delete(request);
     const sent = record.result.status === 'sent';
-    if (call.reservation !== null) await this.settleReservation(request, call.reservation, record, sent);
-    else if (sent && request.edit && call.deliveredId !== null) await this.updateRefs(call.deliveredId, this.storedRefs(request.channel, record.sent));
+    // The row gone meanwhile: the account was unlinked (or erased) while the message was on its way. Its buttons and replies must not come back to life.
+    let kept = true;
+    if (call.reservation !== null) kept = await this.settleReservation(request, call.reservation, record, sent);
+    else if (sent && request.edit && call.deliveredId !== null) kept = await this.updateRefs(call.deliveredId, this.storedRefs(request.channel, record.sent));
+    if (!kept) return;
     if (sent) await this.storeHandles(request, call, record);
     if (sent) await this.storeReplyRefs(request, call, record);
   }
@@ -160,20 +163,26 @@ export class ConversationDeliveryHost implements DeliveryHost {
     return row !== null && row.state === 'reserved' && row.owner === owner ? row.id : null;
   }
 
-  private async settleReservation(request: DeliverRequest, held: { id: string; owner: string }, record: DeliveryRecord, sent: boolean): Promise<void> {
+  /** False when the delivery's row is gone (nothing more may be stored for it). */
+  private async settleReservation(request: DeliverRequest, held: { id: string; owner: string }, record: DeliveryRecord, sent: boolean): Promise<boolean> {
     if (!sent && isUncertainResult(record.result)) {
       this.trace(request, 'info', 'KEPT_UNCERTAIN', record.result.status);
-      return;
+      return true;
     }
     if (!sent) {
       await this.deliveries.delete({ id: held.id, owner: held.owner, state: 'reserved' });
       this.trace(request, 'info', 'NOT_SENT', record.result.status);
-      return;
+      return true;
     }
     const done = await this.deliveries.update({ id: held.id, owner: held.owner, state: 'reserved' }, { state: 'delivered', sentRefs: JSON.stringify(this.storedRefs(request.channel, record.sent)), updatedAt: Date.now() });
+    if (done.affected !== 1 && !(await this.deliveries.existsBy({ id: held.id }))) {
+      this.trace(request, 'info', 'ROW_GONE', 'sent');
+      return false;
+    }
     if (done.affected === 1) this.trace(request, 'ok', undefined, 'sent');
     // The reservation was taken over (the lease ran out during a slow send): the message went out, and so may have a second one.
     else this.trace(request, 'violation', 'DUPLICATE_SENT', 'sent');
+    return true;
   }
 
   /** The ids a delivery row keeps: the connector's own, or none when the channel's rule says they are personal data (`PressBindingRule.keepsSentIds`). */
@@ -181,8 +190,8 @@ export class ConversationDeliveryHost implements DeliveryHost {
     return this.bindings.ruleOf(channel)?.keepsSentIds === false ? [] : sent;
   }
 
-  private async updateRefs(id: string, refs: readonly string[]): Promise<void> {
-    await this.deliveries.update({ id, state: 'delivered' }, { sentRefs: JSON.stringify(refs), updatedAt: Date.now() });
+  private async updateRefs(id: string, refs: readonly string[]): Promise<boolean> {
+    return (await this.deliveries.update({ id, state: 'delivered' }, { sentRefs: JSON.stringify(refs), updatedAt: Date.now() })).affected === 1;
   }
 
   private async storeHandles(request: DeliverRequest, call: Pending, record: DeliveryRecord): Promise<void> {
@@ -198,12 +207,13 @@ export class ConversationDeliveryHost implements DeliveryHost {
     // comes back through THAT connector. Falls back on the one the resolver named.
     const instance = record.instance ?? call.instance;
     const chat = call.resolved.target.address;
+    const place = rule.sentPlace?.(call.resolved.account, chat, record.sent) ?? { account: call.resolved.account, chat };
     const base: HandleBinding = {
       channel,
       instance,
       userId: call.resolved.userId,
-      accountRef: hasher.ref(channel, call.resolved.account),
-      chatRef: hasher.ref(channel, chat),
+      accountRef: hasher.ref(channel, rule.accountRawId?.(place.account) ?? place.account),
+      chatRef: hasher.ref(channel, place.chat),
       messageRefs: JSON.stringify(record.sent.map((sent) => hasher.ref(channel, rule.sentRawId(instance, chat, sent)))),
       expiresAt: call.resolved.buttonsExpireAt,
     };

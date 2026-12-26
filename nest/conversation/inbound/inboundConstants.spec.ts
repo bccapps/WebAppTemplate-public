@@ -40,9 +40,11 @@ describe('webhook channel constants', () => {
     expect(isInstanceOf('slack', 't0123abc')).toBe(false);
     expect(isInstanceOf('email', 'mail')).toBe(true);
     expect(isInstanceOf('email', '../mail')).toBe(false);
-    // Lot C9.3: Discord's one route (its Interactions Endpoint URL), its application id a snowflake.
-    expect(routeOf('discord', undefined)).toBe('interactions');
-    expect(routeOf('discord', 'events')).toBeNull();
+    // Discord is polled (its Gateway): no route; its application id is a snowflake.
+    expect(INBOUND_ROUTES.discord).toEqual([]);
+    expect(routeOf('discord', undefined)).toBeNull();
+    expect(routeOf('discord', 'interactions')).toBeNull();
+    expect(REDELIVERY_DEDUPED_CHANNELS.has('discord')).toBe(true);
     expect(isInstanceOf('discord', '100000000000000001')).toBe(true);
     expect(isInstanceOf('discord', '1234')).toBe(false);
     expect(isInstanceOf('discord', '100000000000000001/x')).toBe(false);
@@ -57,6 +59,9 @@ describe('webhook channel constants', () => {
     expect(DISCORD_PRESS_RULE.sentRawId('100000000000000001', 'user:100000000000000002', '100000000000000003:100000000000000004')).toBe(discordMessageRawId('100000000000000003', '100000000000000004'));
     expect(DISCORD_PRESS_RULE.messageRawId('100000000000000001', '100000000000000003', '100000000000000004')).toBe(discordMessageRawId('100000000000000003', '100000000000000004'));
     expect(DISCORD_PRESS_RULE).toMatchObject({ accountFact: 'user', chatFact: 'channel', messageFact: 'message' });
+    // Where a press on a sent card comes from: the bare user id, the channel of the sent ref; with no readable ref, the delivery's own address.
+    expect(DISCORD_PRESS_RULE.sentPlace?.('user:100000000000000002', 'user:100000000000000002', ['odd', '100000000000000003:100000000000000004'])).toEqual({ account: '100000000000000002', chat: '100000000000000003' });
+    expect(DISCORD_PRESS_RULE.sentPlace?.('channel:100000000000000003', 'channel:100000000000000003', [])).toEqual({ account: 'channel:100000000000000003', chat: 'channel:100000000000000003' });
   });
 
   it('Signal (lot C9.6): polled (no route, no HTTP method accepted), a label for an instance never a phone number, replays deduped by the host', () => {

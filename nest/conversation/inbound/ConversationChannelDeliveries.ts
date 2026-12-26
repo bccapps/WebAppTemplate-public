@@ -8,11 +8,12 @@
  */
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import type { DeliveryResult, RenderPlan } from '../core/connectors/core/cjs';
+import type { DeliveryResult, RenderAttachment, RenderButton, RenderPlan } from '../core/connectors/core/cjs';
 import type { MatrixTarget } from '../core/connectors/matrix/cjs';
 import { userRawId as signalUserRawId } from '../core/connectors/signal/cjs';
 import { OUTSIDE_WINDOW, userRawId } from '../core/connectors/whatsapp/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
+import type { ActionStyle } from '../core/types';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { withChannelDelivery } from '../host/channelDeliveryContext';
@@ -24,6 +25,7 @@ import { isLinkRefusalCode } from '../links/linkListeners';
 import { isOpaqueSubject } from '../links/ConversationMessageRefs';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationDirectory, type ConversationLog, type ResolvedDelivery } from '../ports';
 import { sameRef, traceChannel, type InboundChannel } from './inboundConstants';
+import { DiscordFleet } from './DiscordFleet';
 import { InboundInstances } from './InboundInstances';
 import { MatrixFleet } from './MatrixFleet';
 import { WhatsAppWindows, windowOpen } from './whatsappWindows';
@@ -71,6 +73,40 @@ export interface ChannelTextSend {
   replyRefs?: { subject?: string };
   /** The instance to prefer (a reply leaves through the instance that received the message); default: the person's oldest link on a running instance. */
   instance?: string;
+  /** One of the person's OWN linked addresses, exactly (the chat she wrote from, when she linked several accounts): never another one, `NO_LINK` when it is no longer hers. */
+  address?: string;
+  /** Files the app's file port reads (`inbound.files`): sent by the channels that upload (Discord), left out by the others (`ATTACHMENTS_SKIPPED`). */
+  attachments?: readonly RenderAttachment[];
+}
+
+/** The channels a card with buttons may be sent on: its connector signs and reads presses, and its press rule says where a press must come from. */
+export type CardChannel = Extract<DeliveringChannel, 'discord'>;
+
+export interface ChannelCardButton {
+  label: string;
+  style?: ActionStyle;
+  /** The row it is on, from 0 (default: one button per row). More rows than the channel holds are laid out again, the order kept. */
+  row?: number;
+}
+
+/** A card with signed buttons to one person, or its redraw (`edit`). */
+export interface ChannelCardSend {
+  userId: number;
+  channel: CardChannel;
+  /** The card's own conversation (an opaque id of the app): the delivery key too, so a card is sent once and an `edit` finds the messages it went out as. */
+  conversationId: string;
+  /** The opaque id a press and a reply hand back (`ResolvedCard.card`, `MessageRefHit.subject`). */
+  messageId: string;
+  text: string;
+  /** In order: a press comes back with the index of its button in this list. Empty = none (a closed card). */
+  buttons: readonly ChannelCardButton[];
+  /** Host ms after which the buttons stop working. */
+  expiresAt: number;
+  edit: boolean;
+  /** The instance, exactly (never another one the person is linked on: a card is edited where it was sent); absent, with a first send: her oldest live link. */
+  instance?: string;
+  /** One of her own linked addresses, exactly (see `ChannelTextSend.address`). */
+  address?: string;
 }
 
 export interface ChannelSendResult extends DeliveryResult {
@@ -78,8 +114,32 @@ export interface ChannelSendResult extends DeliveryResult {
   instance: string | null;
 }
 
+/** Discord's keyboard: 5 rows of 5 buttons (the connector refuses more: `BAD_BUTTONS`). */
+const CARD_ROWS = 5;
+const CARD_ROW_BUTTONS = 5;
+
+/**
+ * The rows of a card's buttons within Discord's limits: as asked when they fit, else spread evenly in order (12 rows of one become 4 rows of 3). The
+ * connector starts a row at each CHANGE of number, so a number that comes back later is one more row. Pure.
+ */
+export function cardRowsOf(buttons: readonly ChannelCardButton[]): number[] {
+  const asked = buttons.map((button, index) => button.row ?? index);
+  const lengths: number[] = [];
+  asked.forEach((row, index) => (index > 0 && asked[index - 1] === row ? (lengths[lengths.length - 1] += 1) : lengths.push(1)));
+  if (lengths.length <= CARD_ROWS && lengths.every((length) => length <= CARD_ROW_BUTTONS)) return asked;
+  const perRow = Math.max(1, Math.ceil(buttons.length / CARD_ROWS));
+  return buttons.map((_, index) => Math.floor(index / perRow));
+}
+
+/** A card's plan: its text, then its buttons, each the action of index `i` of part 0 (what a press names). Pure. */
+export function cardTextPlan(text: string, buttons: readonly ChannelCardButton[], limits: TextLimits): RenderPlan {
+  const rows = cardRowsOf(buttons);
+  const rendered: RenderButton[] = buttons.map((button, index) => ({ id: `a${index}`, label: button.label, style: button.style ?? 'neutral', row: rows[index], source: { type: 'part', index: 0 }, index }));
+  return { ...plainTextPlan(text, limits), buttons: rendered };
+}
+
 /** A plain-text plan within a channel's limits (default Slack's: chunks of 3000 units at most, three at most; the last one cut with `…`). Pure. */
-export function plainTextPlan(text: string, limits: TextLimits = TEXT_LIMITS.slack): RenderPlan {
+export function plainTextPlan(text: string, limits: TextLimits = TEXT_LIMITS.slack, attachments: readonly RenderAttachment[] = []): RenderPlan {
   const { chunkMax, chunksMax } = limits;
   const chunks: string[] = [];
   let rest = text.trim();
@@ -97,7 +157,20 @@ export function plainTextPlan(text: string, limits: TextLimits = TEXT_LIMITS.sla
     chunks.push(rest.slice(0, cut).trimEnd());
     rest = rest.slice(cut).trimStart();
   }
-  return { markup: 'plain', chunks, buttons: [], fallbackReplies: [], attachments: [] };
+  return { markup: 'plain', chunks, buttons: [], fallbackReplies: [], attachments: [...attachments] };
+}
+
+/** What one send is, whatever it carries. */
+interface Sending {
+  userId: number;
+  channel: DeliveringChannel;
+  key: string;
+  plan: RenderPlan;
+  edit: boolean;
+  conversationId: string;
+  messageId?: string;
+  buttonsExpireAt: number;
+  replyRefs?: { subject?: string };
 }
 
 let requestCounter = 0;
@@ -130,7 +203,15 @@ export class ConversationChannelDeliveries {
      * here, at most once a day per link. Absent: nothing reported. Never awaited, never able to fail the send.
      */
     @Optional() private readonly refusals?: ConversationLinkRefusals,
+    /** Discord's shared poll health: a send with the token of ANOTHER application is refused. Absent: no such guard. */
+    @Optional() private readonly discordFleet?: DiscordFleet,
   ) {}
+
+  /** The code of an account the poll found to be the wrong one: nothing may leave under it (Matrix, Discord), or null. */
+  private async accountRefusal(channel: DeliveringChannel, instance: string): Promise<string | null> {
+    if (channel === 'matrix') return (await this.matrixFleet?.sendRefusal(instance)) ?? null;
+    return channel === 'discord' ? ((await this.discordFleet?.sendRefusal(instance)) ?? null) : null;
+  }
 
   /** Whether the person has a link on a running instance of `channel` (a channel « ready » for her). */
   async reachable(userId: number, channel: InboundChannel): Promise<boolean> {
@@ -143,8 +224,18 @@ export class ConversationChannelDeliveries {
     return link === null ? null : { instance: link.instance, address: link.address };
   }
 
-  private async liveLink(userId: number, channel: InboundChannel, preferred?: string): Promise<ConvChannelLinkEntity | null> {
-    const live = (await this.links.linksOf(userId, channel)).filter((link) => this.instances.get(channel, link.instance) !== undefined);
+  /** Every address the person linked on a running instance, the oldest link first. */
+  async addressesOf(userId: number, channel: InboundChannel): Promise<Array<{ instance: string; address: string }>> {
+    return (await this.liveLinks(userId, channel)).map(({ instance, address }) => ({ instance, address }));
+  }
+
+  private async liveLinks(userId: number, channel: InboundChannel): Promise<ConvChannelLinkEntity[]> {
+    return (await this.links.linksOf(userId, channel)).filter((link) => this.instances.get(channel, link.instance) !== undefined);
+  }
+
+  /** The link a send goes to: the instance preferred, else the oldest; an `address` given is exact (hers, or nothing). */
+  private async liveLink(userId: number, channel: InboundChannel, preferred?: string, address?: string): Promise<ConvChannelLinkEntity | null> {
+    const live = (await this.liveLinks(userId, channel)).filter((link) => address === undefined || link.address === address);
     return live.find((candidate) => candidate.instance === preferred) ?? live[0] ?? null;
   }
 
@@ -211,14 +302,51 @@ export class ConversationChannelDeliveries {
 
   async sendText(input: ChannelTextSend): Promise<ChannelSendResult> {
     const { channel, userId, key } = input;
+    const sending: Sending = {
+      userId,
+      channel,
+      key,
+      plan: plainTextPlan(input.text, TEXT_LIMITS[channel], input.attachments),
+      edit: false,
+      conversationId: input.conversationId ?? `ch:${key}`.slice(0, 128),
+      buttonsExpireAt: Date.now() + TEXT_TTL_MS,
+      ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
+    };
+    return this.send(sending, () => this.liveLink(userId, channel, input.instance, input.address));
+  }
+
+  /**
+   * A card with signed buttons to a person (or its redraw): the same doors as a text (an active account, her own code link on a running instance, the wrong-account
+   * guard), its buttons bound by the module to the account, the conversation and the messages it went out as (`conv_card_handle`), its messages remembered for the replies.
+   */
+  async sendCard(input: ChannelCardSend): Promise<ChannelSendResult> {
+    const { channel, userId, conversationId, messageId, instance } = input;
+    const sending: Sending = {
+      userId,
+      channel,
+      key: conversationId,
+      plan: cardTextPlan(input.text, input.buttons, TEXT_LIMITS[channel]),
+      edit: input.edit,
+      conversationId,
+      messageId,
+      buttonsExpireAt: input.expiresAt,
+      replyRefs: { subject: messageId },
+    };
+    return this.send(sending, async () => {
+      const link = await this.liveLink(userId, channel, instance, input.address);
+      return instance === undefined || link?.instance === instance ? link : null;
+    });
+  }
+
+  private async send(input: Sending, linkOf: () => Promise<ConvChannelLinkEntity | null>): Promise<ChannelSendResult> {
+    const { channel, userId, key, plan } = input;
     if (input.replyRefs?.subject !== undefined && !isOpaqueSubject(input.replyRefs.subject)) return this.done(channel, null, { status: 'failed', failure: 'permanent', code: 'SUBJECT_NOT_OPAQUE' });
     if (!(await this.directory.isActive(userId))) return this.done(channel, null, { status: 'skipped', code: 'INACTIVE' });
-    const link = await this.liveLink(userId, channel, input.instance);
+    const link = await linkOf();
     if (link === null) return this.done(channel, null, { status: 'skipped', code: 'NO_LINK' });
     const target = { instance: link.instance, address: link.address };
-    const plan = plainTextPlan(input.text, TEXT_LIMITS[channel]);
-    if (plan.chunks.length === 0) return this.done(channel, target.instance, { status: 'skipped', code: 'NOTHING_TO_SEND' });
-    const refused = channel === 'matrix' ? ((await this.matrixFleet?.sendRefusal(target.instance)) ?? null) : null;
+    if (plan.chunks.length === 0 && plan.attachments.length === 0) return this.done(channel, target.instance, { status: 'skipped', code: 'NOTHING_TO_SEND' });
+    const refused = await this.accountRefusal(channel, target.instance);
     if (refused !== null) return this.done(channel, target.instance, { status: 'failed', failure: 'unauthorized', code: refused });
     // Matrix: fail CLOSED. No verified peer, no send (never a send without the connector's check of who the room's other member is).
     const peer = channel === 'matrix' ? this.verifiedPeerOf(link) : undefined;
@@ -227,7 +355,7 @@ export class ConversationChannelDeliveries {
     if (gated !== null) return this.refusedOn(link, input, gated);
     const recipient = this.runtime.participants.idOf(userId);
     requestCounter += 1;
-    const request = { requestId: requestCounter, channel, recipient, key, edit: false, plan } as DeliverRequest;
+    const request = { requestId: requestCounter, channel, recipient, key, edit: input.edit, plan } as DeliverRequest;
     const delivery = this.deliveryOf(input, target, peer);
     try {
       const result = await withChannelDelivery({ channel, recipient, key, delivery }, () => this.connectors.registry.deliver(request));
@@ -238,14 +366,14 @@ export class ConversationChannelDeliveries {
   }
 
   /** Where one send goes: the link's room (and, for Matrix, the verified peer the connector re-checks), the conversation, the instance. */
-  private deliveryOf(input: ChannelTextSend, target: { instance: string; address: string }, peer: string | undefined): ResolvedDelivery {
-    const conversationId = input.conversationId ?? `ch:${input.key}`.slice(0, 128);
+  private deliveryOf(input: Sending, target: { instance: string; address: string }, peer: string | undefined): ResolvedDelivery {
+    const { conversationId, messageId } = input;
     const place: MatrixTarget = { address: target.address, ...(peer === undefined ? {} : { peer }) };
     return {
       target: place,
       conversationId,
-      cards: { conversationId },
-      buttonsExpireAt: Date.now() + TEXT_TTL_MS,
+      cards: { conversationId, ...(messageId === undefined ? {} : { messageId }) },
+      buttonsExpireAt: input.buttonsExpireAt,
       instance: target.instance,
       userId: input.userId,
       account: input.channel === 'whatsapp' ? userRawId(target.instance, target.address) : input.channel === 'signal' ? signalUserRawId(target.instance, target.address) : target.address,
@@ -257,7 +385,7 @@ export class ConversationChannelDeliveries {
    * The result of a send to `link`'s person (`done`), and, when the peer no longer matches the link (`PEER_MISMATCH`, `PEER_UNVERIFIED`), the link reported to
    * `ConversationLinkRefusals` (fire and forget: the notice is the host's, deduped per link per day, and a failing hook never changes this result).
    */
-  private refusedOn(link: ConvChannelLinkEntity, input: ChannelTextSend, result: DeliveryResult): ChannelSendResult {
+  private refusedOn(link: ConvChannelLinkEntity, input: Pick<Sending, 'userId' | 'channel'>, result: DeliveryResult): ChannelSendResult {
     if (result.status === 'failed' && isLinkRefusalCode(result.code)) void this.refusals?.report({ userId: input.userId, channel: input.channel, linkId: link.id, code: result.code }).catch(() => undefined);
     return this.done(input.channel, link.instance, result);
   }

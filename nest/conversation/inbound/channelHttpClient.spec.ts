@@ -33,7 +33,7 @@ function recording(status: number): HttpClient & { urls: string[] } {
 describe('discordHttpClient', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('calls https://discord.com only: another host, plain http or credentials in the URL are refused before anything is sent', async () => {
+  it('calls https://discord.com for the API: another host, plain http or credentials in the URL are refused before anything is sent', async () => {
     const inner = recording(200);
     const client = discordHttpClient({ client: inner, spacingMs: 0 });
     expect(DISCORD_API_HOST).toBe('discord.com');
@@ -45,6 +45,18 @@ describe('discordHttpClient', () => {
     // The default port written out is still the default port (the parser drops it: `port` is empty); any other port is refused.
     expect((await client.request(call('https://discord.com:443/api/v10/channels/2/messages'))).status).toBe(200);
     expect(inner.urls).toEqual(['https://discord.com/api/v10/channels/1/messages', 'https://discord.com:443/api/v10/channels/2/messages']);
+  });
+
+  it('also reads Discord\'s two file hosts, over https only, and no other host', async () => {
+    const inner = recording(200);
+    const client = discordHttpClient({ client: inner, spacingMs: 0 });
+    const files = ['https://cdn.discordapp.com/attachments/1/2/voice.ogg', 'https://media.discordapp.net/attachments/1/2/photo.png'];
+    for (const url of files) expect((await client.request(call(url, { method: 'GET', body: undefined }))).status).toBe(200);
+    expect(inner.urls).toEqual(files);
+    for (const url of ['http://cdn.discordapp.com/attachments/1/2/x', 'http://media.discordapp.net/attachments/1/2/x', 'https://images-ext-1.discordapp.net/x', 'https://cdn.discordapp.com.evil.example/x']) {
+      expect((await client.request(call(url, { method: 'GET', body: undefined }))).error).toBe('INVALID_URL');
+    }
+    expect(inner.urls).toEqual(files);
   });
 
   it('goes through the network guard by default: a name resolving to a private address is refused (ADDRESS_REFUSED), nothing sent', async () => {

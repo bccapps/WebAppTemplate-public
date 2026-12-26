@@ -20,7 +20,7 @@ export interface InboundMeta {
     readonly senderLabel?: string;
     /**
      * `true` when the channel says this message was FORWARDED (Telegram `forward_origin`, an automatic forward, or one posted
-     * through an inline bot, `via_bot`: not authored by the sender): its author and time are not the sender's now, so a host's « who spoke, when » guard (a voice note that authorises an action) must not trust it. Absent = the
+     * through an inline bot, `via_bot`: not authored by the sender; Discord: an audio file that is not a voice message recorded there): its author and time are not the sender's now, so a host's « who spoke, when » guard (a voice note that authorises an action) must not trust it. Absent = the
      * channel did not say so (never `false`: a connector that cannot tell leaves it out, which a host must read as « unknown »).
      */
     readonly forwarded?: true;

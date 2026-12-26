@@ -12,6 +12,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { pressOriginOf } from '../core/connectors/core/cjs';
 import { DeliveryInFlightError } from '../host/ConversationDeliveryHost';
+import { userRawId as discordUserRawId } from '../core/connectors/discord/cjs';
+import { DISCORD_PRESS_RULE } from '../inbound/inboundConstants';
 import { ConvCardHandleEntity } from '../entities/ConvCardHandleEntity';
 import { ConvDeliveryEntity } from '../entities/ConvDeliveryEntity';
 import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
@@ -206,6 +208,40 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       expect(await resolver.resolve('XXXXXXXXXXXX', 0, origin({}))).toBeUndefined();
       expect(await rig.resolver.forChannel('test', 'bot2').resolve(handle, 0, origin({}))).toBeUndefined();
       expect(await rig.resolver.forChannel('other', 'bot1').resolve(handle, 0, origin({}))).toBeUndefined();
+    });
+
+    it('Discord: a card sent to `user:<id>` is pressed by that person, from the direct message the connector reported it sent to, and from nowhere else', async () => {
+      const [user, dm, message, other] = ['100000000000000002', '100000000000000003', '100000000000000004', '100000000000000009'];
+      const connector = new FakeConnector({ channel: 'discord', onExecute: async () => ({ result: { status: 'sent' }, sent: [`${dm}:${message}`] }) });
+      rig = buildDeliveryRig(db, { connector });
+      rig.bindings.register('discord', DISCORD_PRESS_RULE);
+      rig.targets.set('discord', 'u1', { account: `user:${user}`, userId: 7 });
+      expect((await rig.registry.deliver(deliverRequest({ channel: 'discord', buttons: true }))).status).toBe('sent');
+      const [{ handle, accountRef }] = await handles();
+      // The reference of her LINK (`parseIngest`'s sender): what unlinking revokes the cards by.
+      expect(accountRef).toBe(rig.keys.refHasher().ref('discord', discordUserRawId(user)));
+      const press = (facts: Record<string, string> = {}) => rig.resolver.forChannel('discord', 'bot1').resolve(handle, 0, pressOriginOf({ user, channel: dm, message, ...facts }));
+      expect(await press()).toMatchObject({ card: { cardRef: 'ticket-1' } });
+      for (const wrong of [{ channel: other }, { user: other }, { message: other }]) expect(await press(wrong)).toBeUndefined();
+    });
+
+    it('the account is unlinked while its card is on the way: neither buttons nor reply references come back, for a first send and for an edit', async () => {
+      const unlinked = async () => void (await db.dataSource.getRepository(ConvDeliveryEntity).clear());
+      let during: () => Promise<void> = unlinked;
+      const send = async (): Promise<{ result: { status: 'sent' }; sent: string[] }> => (await during(), { result: { status: 'sent' }, sent: ['m1'] });
+      const connector = new FakeConnector({ onExecute: send });
+      (connector as unknown as { edit: unknown }).edit = send;
+      rig = buildDeliveryRig(db, { connector });
+      rig.targets.set('test', 'u1', { account: '4242', target: { address: '9001' }, userId: 7, replyRefs: { subject: 'x1' } });
+      const refs = () => db.dataSource.getRepository(ConvMessageRefEntity).find();
+      expect((await rig.registry.deliver(deliverRequest({ buttons: true }))).status).toBe('sent');
+      expect([await rows(), await handles(), await refs()]).toEqual([[], [], []]);
+      during = async () => undefined;
+      await rig.registry.deliver(deliverRequest({ buttons: true }));
+      await db.dataSource.getRepository(ConvCardHandleEntity).clear();
+      during = unlinked;
+      expect((await rig.registry.deliver(deliverRequest({ buttons: true, edit: true }))).status).toBe('sent');
+      expect([await rows(), await handles()]).toEqual([[], []]);
     });
 
     it('delivers through the instance the resolver names, or the channel default when it names none, and stores the card handle under the instance that served', async () => {

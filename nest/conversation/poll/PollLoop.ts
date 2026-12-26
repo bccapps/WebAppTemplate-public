@@ -139,7 +139,7 @@ export class PollLoop<S extends PollSlot, O extends { delayMs: number }> {
   }
 
   /** Waits (at most `capMs`) for the cycle in flight of an instance that was told to stop: it sees `stopped` at its next step. */
-  private async settle(slot: S, capMs: number): Promise<void> {
+  async settle(slot: S, capMs: number): Promise<void> {
     if (slot.inflight === null) return;
     let timer: NodeJS.Timeout | undefined;
     const cap = new Promise<void>((resolve) => {

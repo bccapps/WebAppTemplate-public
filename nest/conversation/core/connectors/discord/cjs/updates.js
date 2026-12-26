@@ -1,6 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = void 0;
+exports.ignored = exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = void 0;
+Object.defineProperty(exports, "isRecord", { enumerable: true, get: function () { return isRecord; } });
+Object.defineProperty(exports, "envelopeOf", { enumerable: true, get: function () { return envelopeOf; } });
+Object.defineProperty(exports, "labelOf", { enumerable: true, get: function () { return labelOf; } });
 Object.defineProperty(exports, "parseDiscordBody", { enumerable: true, get: function () { return parseDiscordBody; } });
 const index_js_1 = require("../../core/cjs/index.js");
 const ids_js_1 = require("./ids.js");
@@ -31,6 +34,7 @@ function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 const ignored = (code, updateRef) => (updateRef === undefined ? { type: 'ignored', code } : { type: 'ignored', code, updateRef });
+Object.defineProperty(exports, "ignored", { enumerable: true, get: function () { return ignored; } });
 function envelopeOf(site, context, updateRef, user) {
     return {
         t: context.t, channel: site.channel, surface: site.profile, trust: 'untrusted',
@@ -101,23 +105,23 @@ function labelOf(user) {
  */
 function commandUpdate(body, site, context) {
     if (!(0, ids_js_1.isSnowflake)(body.id) || !isRecord(body.data))
-        return ignored('MALFORMED_COMMAND');
+        return (0, exports.ignored)('MALFORMED_COMMAND');
     const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, `i:${body.id}`);
     if (body.application_id !== site.instance)
-        return ignored('OTHER_APP', updateRef);
+        return (0, exports.ignored)('OTHER_APP', updateRef);
     const { data } = body;
     if (data.type !== undefined && data.type !== CHAT_INPUT)
-        return ignored('UNSUPPORTED_COMMAND', updateRef);
+        return (0, exports.ignored)('UNSUPPORTED_COMMAND', updateRef);
     if (typeof data.name !== 'string' || !COMMAND_NAME.test(data.name))
-        return ignored('MALFORMED_COMMAND', updateRef);
+        return (0, exports.ignored)('MALFORMED_COMMAND', updateRef);
     const user = userOf(body);
     const channel = channelOf(body);
     if (user === null)
-        return ignored('NO_SENDER', updateRef);
+        return (0, exports.ignored)('NO_SENDER', updateRef);
     if (channel === null)
-        return ignored('MALFORMED_COMMAND', updateRef);
+        return (0, exports.ignored)('MALFORMED_COMMAND', updateRef);
     if (!isDirect(body))
-        return ignored('NOT_DIRECT', updateRef);
+        return (0, exports.ignored)('NOT_DIRECT', updateRef);
     const lang = (0, index_js_1.normalizeLang)(body.locale);
     const input = { type: 'command', name: data.name.toLowerCase(), args: boundedArgs(data.options) };
     const inbound = { ...envelopeOf(site, context, updateRef, String(user.id)), input };
@@ -133,21 +137,21 @@ function originOf(site, ids, token) {
 /** A pressed button of a message. The signed `custom_id` stays in `data`; the origin names the application, conversation, user and message. */
 function pressUpdate(body, site, context) {
     if (!(0, ids_js_1.isSnowflake)(body.id) || !(0, ids_js_1.isInteractionToken)(body.token))
-        return ignored('MALFORMED_PRESS');
+        return (0, exports.ignored)('MALFORMED_PRESS');
     const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, `i:${body.id}`);
     if (body.application_id !== site.instance)
-        return ignored('OTHER_APP', updateRef);
+        return (0, exports.ignored)('OTHER_APP', updateRef);
     const user = userOf(body);
     const channel = channelOf(body);
     const message = isRecord(body.message) ? body.message.id : undefined;
     if (user === null)
-        return ignored('NO_SENDER', updateRef);
+        return (0, exports.ignored)('NO_SENDER', updateRef);
     if (channel === null || !(0, ids_js_1.isSnowflake)(message))
-        return ignored('MALFORMED_PRESS', updateRef);
+        return (0, exports.ignored)('MALFORMED_PRESS', updateRef);
     const { data } = body;
     const customId = isRecord(data) && data.component_type === BUTTON ? data.custom_id : undefined;
     if (typeof customId !== 'string' || !CUSTOM_ID.test(customId))
-        return ignored('NO_DATA', updateRef);
+        return (0, exports.ignored)('NO_DATA', updateRef);
     const userId = String(user.id);
     const origin = originOf(site, { channel, user: userId, message, interaction: body.id }, body.token);
     return { type: 'press', envelope: envelopeOf(site, context, updateRef, userId), data: customId, origin, reply: { address: channel } };
@@ -157,11 +161,11 @@ function pressUpdate(body, site, context) {
  */
 function parseDiscordBody(body, site, context) {
     if (!isRecord(body))
-        return [ignored('MALFORMED_BODY')];
+        return [(0, exports.ignored)('MALFORMED_BODY')];
     switch (body.type) {
         case PING: return [{ type: 'handshake', response: exports.PONG_BODY, contentType: 'application/json' }];
         case APPLICATION_COMMAND: return [commandUpdate(body, site, context)];
         case MESSAGE_COMPONENT: return [pressUpdate(body, site, context)];
-        default: return [ignored('UNSUPPORTED_INTERACTION')];
+        default: return [(0, exports.ignored)('UNSUPPORTED_INTERACTION')];
     }
 }

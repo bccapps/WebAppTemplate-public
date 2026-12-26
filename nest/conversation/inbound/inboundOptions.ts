@@ -8,7 +8,8 @@
  */
 
 import type { Type } from '@nestjs/common';
-import type { HttpClient } from '../core/connectors/core/cjs';
+import type { FilePort, HttpClient } from '../core/connectors/core/cjs';
+import type { GatewaySocket } from '../core/connectors/discord/cjs';
 import type { SignalTransport, SocketOptions } from '../core/connectors/signal/cjs';
 
 /** Where the app keeps one secret: a reference its store opens (`ConversationSecretStore.reveal`), and its exact owner (`null` = the operator's). */
@@ -52,22 +53,18 @@ export interface EmailInstanceSpec {
 }
 
 /**
- * A Discord application (lot C9.3): its application id (a snowflake) is the instance, its « Interactions Endpoint URL » is
- * `/api/v1/conversation/raw-webhooks/discord/<applicationId>` (HTTP interactions only, no Gateway: slash commands typed in a direct message with the bot,
- * and button presses). Every interaction is verified with the application's public key (Ed25519) before anything is read.
+ * A Discord application and its bot (lot C9.3; on the Gateway since 2026-12-26): POLLED (`DiscordFleet`), not a webhook. The application id (a snowflake) is the instance.
+ * People write to the bot in direct messages, which only its Gateway connection carries: on Discord's side the application's « Interactions Endpoint URL » must stay EMPTY (an
+ * address there turns the Gateway's buttons off) and each person must share a server with the bot (Discord refuses a direct message otherwise).
  */
 export interface DiscordInstanceSpec {
   channel: 'discord';
-  /** The application id (a snowflake, 17 to 20 digits): the connector's instance, the webhook path's second segment. */
+  /** The application id (a snowflake, 17 to 20 digits): the connector's instance. */
   instance: string;
   /** The bot token, read by reference (`discord.botToken`). */
   botToken: InboundSecretRef;
-  /** The application's public key (64 hex characters), read by reference (`discord.publicKey`): not a secret, kept with the token. */
-  publicKey: InboundSecretRef;
   /** A public name shown on the linking screen (the bot's), or null. */
   label?: string | null;
-  /** The language of the ephemeral answers when an interaction names none (an ignored one carries no `locale`): `en` (default) or `fr`. */
-  lang?: string | null;
 }
 
 /**
@@ -187,6 +184,11 @@ export interface SignalTransportFactory {
   connect(endpoint: string, options: SocketOptions): SignalTransport & { close?(): void };
 }
 
+/** Opens the socket of a line to Discord's Gateway (default: Node's own `WebSocket`, `wss` to a Discord host only: the connector builds the address). A spec injects an in-process fake. */
+export interface DiscordSocketFactory {
+  open(url: string): GatewaySocket;
+}
+
 /** The Graph API version the module speaks when the spec names none. A versioned call to an expired version is upgraded by Meta to the oldest one still served; to confirm at each deployment. */
 export const WHATSAPP_API_VERSION = 'v23.0';
 
@@ -203,8 +205,15 @@ export interface ConversationInboundOptions {
   instances?: Type<InboundInstanceSource>;
   /** The HTTP client of Slack's API (default: `slackHttpClient()`: https to `slack.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   slackHttp?: Type<HttpClient>;
-  /** The HTTP client of Discord's API (default: `discordHttpClient()`: https to `discord.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
+  /** The HTTP client of Discord's API (default: `discordHttpClient()`: https to `discord.com` and Discord's two file hosts only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   discordHttp?: Type<HttpClient>;
+  /** How the line to Discord's Gateway is opened (default: Node's `WebSocket`). Specs inject an in-process fake Gateway. */
+  discordSocket?: Type<DiscordSocketFactory>;
+  /**
+   * The app's door to the bytes of a delivery's attachments (`RenderAttachment.ref`), for the channels whose connector uploads files (Discord). Without it a text goes
+   * alone (`ATTACHMENTS_SKIPPED`). The class may be the one given to `telegram.files`.
+   */
+  files?: Type<FilePort>;
   /** The HTTP client of WhatsApp's Cloud API (default: `whatsappHttpClient()`: https to `graph.facebook.com` only, network guard, spacing through `throttledFetch`). Specs inject a fake. */
   whatsappHttp?: Type<HttpClient>;
   /**
@@ -247,6 +256,9 @@ export interface InboundRuntimeOptions {
   /** Signal (lot C9.6): the poll lease of the account, and the wait of a worker that does not hold it. */
   signalLeaseMs: number;
   signalIdleMs: number;
+  /** Discord (2026-12-26): the lease of an application's Gateway connection, and the wait of a worker that does not hold it. */
+  discordLeaseMs: number;
+  discordIdleMs: number;
 }
 
 export const INBOUND_DEFAULTS = Object.freeze({
@@ -263,6 +275,10 @@ export const INBOUND_DEFAULTS = Object.freeze({
   signalLeaseMs: 120_000,
   /** How long a worker that does not hold a Signal account's lease waits before asking again. */
   signalIdleMs: 30_000,
+  /** Discord's Gateway lease: renewed after each poll and before each update; must outlast a long poll (20 s) and one handler (30 s). */
+  discordLeaseMs: 120_000,
+  /** How long a worker that does not hold a Discord application's lease waits before asking again. */
+  discordIdleMs: 30_000,
 });
 
 /** The webhook budget a minute (`perMinute`, default 300); anything but a positive integer is a setup error, thrown at `forRoot`. */
@@ -285,6 +301,8 @@ export function resolveInboundOptions(options: ConversationInboundOptions = {}, 
     matrixIdleMs: INBOUND_DEFAULTS.matrixIdleMs,
     signalLeaseMs: INBOUND_DEFAULTS.signalLeaseMs,
     signalIdleMs: INBOUND_DEFAULTS.signalIdleMs,
+    discordLeaseMs: INBOUND_DEFAULTS.discordLeaseMs,
+    discordIdleMs: INBOUND_DEFAULTS.discordIdleMs,
   };
 }
 
@@ -295,6 +313,10 @@ export const CONVERSATION_INBOUND_SOURCE = Symbol('CONVERSATION_INBOUND_SOURCE')
 export const CONVERSATION_SLACK_HTTP = Symbol('CONVERSATION_SLACK_HTTP');
 /** The `HttpClient` Discord's connectors speak through. */
 export const CONVERSATION_DISCORD_HTTP = Symbol('CONVERSATION_DISCORD_HTTP');
+/** How the line to Discord's Gateway is opened. */
+export const CONVERSATION_DISCORD_SOCKET = Symbol('CONVERSATION_DISCORD_SOCKET');
+/** The app's `FilePort` of the webhook and polled channels, or null (`inbound.files`). */
+export const CONVERSATION_INBOUND_FILES = Symbol('CONVERSATION_INBOUND_FILES');
 /** The `HttpClient` WhatsApp's connectors speak through. */
 export const CONVERSATION_WHATSAPP_HTTP = Symbol('CONVERSATION_WHATSAPP_HTTP');
 /** The app's `SignalHostSource`, when it gave one (lot C9.6): null = no Signal at all. */

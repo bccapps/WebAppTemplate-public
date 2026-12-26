@@ -59,11 +59,6 @@ export const CONVERSATION_SECRET_KINDS = {
   /** The bot token of a Discord application (lot C9.3): sent in the `Authorization: Bot …` header of the bot's calls only. */
   discordBotToken: 'discord.botToken',
   /**
-   * The public key of a Discord application (lot C9.3, 64 hex characters): verifies the Ed25519 signature of every interaction before anything is read.
-   * Not a secret, but kept in the same store as the token (one place for the application's credentials, read by reference the same way).
-   */
-  discordPublicKey: 'discord.publicKey',
-  /**
    * The access token of the bot account of a Matrix homeserver (lot C9.4): sent in the `Authorization: Bearer …` header of the account's calls only, never in
    * a URL, a body or a trace. It belongs to ONE account on ONE homeserver (the instance).
    */

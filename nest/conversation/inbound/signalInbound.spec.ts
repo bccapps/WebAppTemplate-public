@@ -53,7 +53,7 @@ function rig() {
     redeem: async (input: RedeemInput) => (world.redeemed.push(input), 'linked'),
     linksOf: async () => world.links,
   } as unknown as ConversationLinkService;
-  const refs = { lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`), latestFor: async () => undefined } as unknown as ConversationMessageRefs;
+  const refs = { lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`) } as unknown as ConversationMessageRefs;
   const directory: ConversationDirectory = { isActive: async () => true, isAdmin: async () => false };
   const router = new InboundUpdateRouter(
     new InboundLinkCodeHandler(links, log),

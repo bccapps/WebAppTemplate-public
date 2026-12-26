@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { HttpClient, HttpErrorCode, HttpResponse } from '../../core/cjs/index.js';
+import type { HttpClient, HttpErrorCode, HttpResponse, MultipartBody } from '../../core/cjs/index.js';
 /** A token shaped like the Bot API's (`<bot id>:<secret>`): anything else never reaches a URL. */
 export declare function isBotToken(token: unknown): token is string;
 /** The public bot id of a token (the part before the colon): not secret, the `instance` of the connector. */
@@ -48,11 +48,6 @@ export type DownloadOutcome = {
     readonly transport?: HttpErrorCode;
     readonly retryAfterHeader?: string;
 };
-/** One multipart upload: the whole body (built by `uploads.ts`) and the boundary its `Content-Type` names. */
-export interface MultipartBody {
-    readonly boundary: string;
-    readonly bytes: Uint8Array;
-}
 /** The Bot API of one bot. The token is private to the instance (not enumerable, not serialised, not in any error). */
 export declare class BotApi {
     #private;

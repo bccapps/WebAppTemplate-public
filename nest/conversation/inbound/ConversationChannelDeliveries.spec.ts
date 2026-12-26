@@ -24,11 +24,12 @@ import { DEFAULT_PARTICIPANT_RULE } from '../tickets/ticketPorts';
 import { userRawId, WINDOW_MS } from '../core/connectors/whatsapp/cjs';
 import { useTestKeyEnv } from '../testing/conversationHarness';
 import { WA_NUMBER_ID, WA_OTHER, WA_PERSON, waLeaksNumber } from '../testing/whatsappWebhooks.testkit';
-import { ConversationChannelDeliveries, OUTSIDE_WINDOW, PEER_UNVERIFIED, TEXT_LIMITS, plainTextPlan } from './ConversationChannelDeliveries';
+import { ConversationChannelDeliveries, OUTSIDE_WINDOW, PEER_UNVERIFIED, TEXT_LIMITS, cardRowsOf, plainTextPlan, type ChannelCardSend } from './ConversationChannelDeliveries';
+import type { DiscordFleet } from './DiscordFleet';
 import type { InboundInstances } from './InboundInstances';
 import { WhatsAppWindows } from './whatsappWindows';
 
-function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows, refusals?: ConversationLinkRefusals, delivered?: DeliveryResult) {
+function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows, refusals?: ConversationLinkRefusals, delivered?: DeliveryResult, discordFleet?: DiscordFleet) {
   const seen: Array<{ request: DeliverRequest; target: ResolvedDelivery | undefined; other: ResolvedDelivery | undefined }> = [];
   const connectors = {
     registry: {
@@ -43,7 +44,7 @@ function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], 
   const directory: ConversationDirectory = { isActive: async () => !inactive, isAdmin: async () => false };
   const traces: string[] = [];
   const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
-  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows, refusals);
+  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows, refusals, discordFleet);
   return { deliveries, seen, traces };
 }
 
@@ -83,6 +84,16 @@ describe('ConversationChannelDeliveries', () => {
     for (const chunk of long.chunks) expect(chunk.length).toBeLessThanOrEqual(2000);
   });
 
+  it('Discord: a token of ANOTHER application (the poll\'s finding) sends nothing: nothing reaches the delivery host', async () => {
+    const asked: string[] = [];
+    const fleet = { sendRefusal: async (instance: string) => (asked.push(instance), 'OTHER_APP') } as unknown as DiscordFleet;
+    const { deliveries, seen, traces } = build([{ instance: '100000000000000001', address: 'user:100000000000000002' }], ['100000000000000001'], false, undefined, undefined, undefined, undefined, fleet);
+    expect(await deliveries.sendText({ userId: 7, channel: 'discord', key: 'k', text: 'x' })).toEqual({ status: 'failed', failure: 'unauthorized', code: 'OTHER_APP', instance: '100000000000000001' });
+    expect(asked).toEqual(['100000000000000001']);
+    expect(seen).toHaveLength(0);
+    expect(traces).toEqual([expect.stringContaining('"code":"OTHER_APP"')]);
+  });
+
   it('cuts a long text into Slack\'s chunks (3000 units, 3 at most, the last one marked)', () => {
     expect(plainTextPlan('  court  ')).toMatchObject({ markup: 'plain', chunks: ['court'] });
     expect(plainTextPlan('   ').chunks).toEqual([]);
@@ -91,6 +102,81 @@ describe('ConversationChannelDeliveries', () => {
     for (const chunk of long.chunks) expect(chunk.length).toBeLessThanOrEqual(3000);
     expect(long.chunks[0]).toBe('a'.repeat(2500));
     expect(long.chunks[2].endsWith('…')).toBe(true);
+  });
+});
+
+describe('ConversationChannelDeliveries — cards, attachments and a chosen address', () => {
+  const APP = '100000000000000001';
+  const SECOND_APP = '100000000000000009';
+  const HERS = 'user:100000000000000002';
+  const ALSO_HERS = 'user:100000000000000005';
+  const link = (address: string, instance = APP) => ({ instance, address });
+  const card: ChannelCardSend = { userId: 7, channel: 'discord', conversationId: 'q:card:1', messageId: 'card-1', text: 'Choose', buttons: [{ label: 'Yes', style: 'primary' }, { label: 'No' }], expiresAt: 1_900_000_000_000, edit: false };
+  const text = { userId: 7, channel: 'discord' as const, key: 'k', text: 'x' };
+  const buttons = (count: number, row?: (at: number) => number) => Array.from({ length: count }, (_, at) => ({ label: `b${at}`, ...(row ? { row: row(at) } : {}) }));
+
+  it('keeps the rows asked when Discord holds them (5 rows of 5), else spreads the buttons evenly, in order', () => {
+    expect(cardRowsOf(buttons(3, (at) => (at < 2 ? 0 : 1)))).toEqual([0, 0, 1]);
+    expect(cardRowsOf(buttons(3))).toEqual([0, 1, 2]);
+    expect(cardRowsOf(buttons(25, (at) => Math.floor(at / 5)))).toEqual(buttons(25).map((_, at) => Math.floor(at / 5)));
+    expect(cardRowsOf(buttons(12))).toEqual([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3]);
+    expect(cardRowsOf(buttons(6, () => 0))).toEqual([0, 0, 1, 1, 2, 2]);
+    // A row number that comes back is one more row for the connector: six rows here, not two.
+    expect(cardRowsOf(buttons(6, (at) => at % 2))).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it('sends a card under its conversation: the signed buttons by index, the card and its expiry to the delivery host, the replies bound to its message id', async () => {
+    const { deliveries, seen } = build([link(HERS)], [APP]);
+    expect(await deliveries.sendCard({ ...card, edit: true })).toEqual({ status: 'sent', instance: APP });
+    expect(seen[0].request).toMatchObject({ channel: 'discord', recipient: 'u:7', key: 'q:card:1', edit: true });
+    const part = { source: { type: 'part', index: 0 } };
+    expect(seen[0].request.plan).toMatchObject({ chunks: ['Choose'], buttons: [{ ...part, id: 'a0', label: 'Yes', style: 'primary', row: 0, index: 0 }, { ...part, id: 'a1', label: 'No', style: 'neutral', row: 1, index: 1 }] });
+    expect(seen[0].target).toMatchObject({ conversationId: 'q:card:1', cards: { conversationId: 'q:card:1', messageId: 'card-1' }, buttonsExpireAt: card.expiresAt, replyRefs: { subject: 'card-1' }, userId: 7, account: HERS, instance: APP });
+  });
+
+  it('a card goes through the same doors as a text: nothing for an inactive account, or with a message id that is not opaque', async () => {
+    const inactive = build([link(HERS)], [APP], true);
+    expect(await inactive.deliveries.sendCard(card)).toMatchObject({ status: 'skipped', code: 'INACTIVE' });
+    const open = build([link(HERS)], [APP]);
+    expect(await open.deliveries.sendCard({ ...card, messageId: 'Ana <a@b>' })).toMatchObject({ status: 'failed', code: 'SUBJECT_NOT_OPAQUE' });
+    expect([...inactive.seen, ...open.seen]).toHaveLength(0);
+  });
+
+  it('a card\'s instance is exact (it is edited where it was sent), where a text\'s is only preferred', async () => {
+    const both = build([link(HERS), link(HERS, SECOND_APP)], [APP, SECOND_APP]);
+    expect((await both.deliveries.sendCard(card)).instance).toBe(APP);
+    expect((await both.deliveries.sendCard({ ...card, instance: SECOND_APP })).instance).toBe(SECOND_APP);
+    const one = build([link(HERS)], [APP, SECOND_APP]);
+    expect(await one.deliveries.sendCard({ ...card, instance: SECOND_APP })).toEqual({ status: 'skipped', code: 'NO_LINK', instance: null });
+    expect(one.seen).toHaveLength(0);
+    expect((await one.deliveries.sendText({ ...text, instance: SECOND_APP })).instance).toBe(APP);
+  });
+
+  it('an `address` names one of the person\'s OWN linked addresses exactly, for a text and for a card: any other is NO_LINK', async () => {
+    const own = build([link(HERS), link(ALSO_HERS)], [APP]);
+    await own.deliveries.sendText({ ...text, address: ALSO_HERS });
+    await own.deliveries.sendCard({ ...card, address: ALSO_HERS });
+    expect(own.seen.map((one) => one.target?.target)).toEqual([{ address: ALSO_HERS }, { address: ALSO_HERS }]);
+    const stranger = 'user:100000000000000007';
+    const refused = build([link(HERS), link(stranger, 'stopped')], [APP]);
+    expect(await refused.deliveries.sendText({ ...text, address: stranger })).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
+    expect(await refused.deliveries.sendCard({ ...card, address: ALSO_HERS })).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
+    expect(refused.seen).toHaveLength(0);
+  });
+
+  it('lists every address linked on a running instance, the oldest link first', async () => {
+    const { deliveries } = build([link(HERS), link('user:100000000000000008', 'stopped'), link(ALSO_HERS, SECOND_APP)], [APP, SECOND_APP]);
+    expect(await deliveries.addressesOf(7, 'discord')).toEqual([{ instance: APP, address: HERS }, { instance: SECOND_APP, address: ALSO_HERS }]);
+  });
+
+  it('a text carries its attachments, and a file with no text is still sent; neither is nothing to send', async () => {
+    const file = { ref: 'file-1', mime: 'text/plain', name: 'a.txt', size: 2 };
+    const { deliveries, seen } = build([link(HERS)], [APP]);
+    await deliveries.sendText({ ...text, attachments: [file] });
+    expect((await deliveries.sendText({ ...text, key: 'k2', text: '  ', attachments: [file] })).status).toBe('sent');
+    expect(seen.map((one) => [one.request.plan?.chunks, one.request.plan?.attachments])).toEqual([[['x'], [file]], [[], [file]]]);
+    expect(await deliveries.sendText({ ...text, key: 'k3', text: '  ' })).toMatchObject({ status: 'skipped', code: 'NOTHING_TO_SEND' });
+    expect(seen).toHaveLength(2);
   });
 });
 

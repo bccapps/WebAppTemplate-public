@@ -8,6 +8,7 @@
  */
 
 import { defaultAddressGuard, guardedHttpClient, httpFailure, isRetryableRequest, safeHttpClient, type AddressGuard, type HttpClient, type HttpRequest, type HttpResponse } from '../core/connectors/core/cjs';
+import { FILE_HOSTS } from '../core/connectors/discord/cjs';
 import { throttledFetchJson } from '../../common/utils/throttledFetch';
 
 export interface ChannelHttpOptions {
@@ -69,15 +70,15 @@ export function channelHttpClient(defaults: ChannelHttpDefaults, options: Channe
   };
 }
 
-/** The only host Discord's API is called on (the connector's `API_BASE`, `https://discord.com/api/v10`). */
+/** The host Discord's API is called on (the connector's `API_BASE`, `https://discord.com/api/v10`). The connector also downloads the files people send from Discord's own file hosts (`FILE_HOSTS`), without its token. */
 export const DISCORD_API_HOST = 'discord.com';
 /**
- * The spacing of one `sourceId` (`discord:<application>:<lane>`, lanes `send` and `answer`): 4 calls a second at most, well under Discord's global 50 a
+ * The spacing of one `sourceId` (`discord:<application>:<lane>`, lanes `send`, `answer`, `gateway` and `file`): 4 calls a second at most, well under Discord's global 50 a
  * second and its 5 messages per 5 s and channel for a three-chunk message; a 429 is the connector's `rateLimited` (the core relaunches it).
  */
 export const DISCORD_SPACING_MS = 250;
 
-/** The `HttpClient` of the Discord connectors (lot C9.3): `https://discord.com` only, the network guard, spaced by `throttledFetch`. */
+/** The `HttpClient` of the Discord connectors (lot C9.3): `https://discord.com` and Discord's file hosts only, the network guard, spaced by `throttledFetch`. */
 export function discordHttpClient(options: ChannelHttpOptions = {}): HttpClient {
-  return channelHttpClient({ host: DISCORD_API_HOST, spacingMs: DISCORD_SPACING_MS }, options);
+  return channelHttpClient({ host: DISCORD_API_HOST, spacingMs: DISCORD_SPACING_MS }, { ...options, hosts: options.hosts === undefined ? [DISCORD_API_HOST, ...FILE_HOSTS] : options.hosts });
 }

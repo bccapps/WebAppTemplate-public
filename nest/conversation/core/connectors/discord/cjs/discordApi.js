@@ -19,7 +19,7 @@ function isBotToken(token) {
 const CODE_KINDS = new Map([
     [10003, 'CHANNEL_NOT_FOUND'], [10008, 'MESSAGE_GONE'], [10013, 'USER_NOT_FOUND'], [10015, 'INTERACTION_EXPIRED'],
     [10062, 'INTERACTION_EXPIRED'], [50001, 'MISSING_ACCESS'], [50005, 'MESSAGE_LOCKED'], [50006, 'NO_TEXT'],
-    [50007, 'CANNOT_DM_USER'], [50013, 'NO_PERMISSION'], [50027, 'INTERACTION_EXPIRED'], [50033, 'BAD_RECIPIENT'],
+    [50007, 'CANNOT_DM_USER'], [50278, 'CANNOT_DM_USER'], [50013, 'NO_PERMISSION'], [50027, 'INTERACTION_EXPIRED'], [50033, 'BAD_RECIPIENT'],
     [50035, 'BAD_PAYLOAD'], [130000, 'UNAVAILABLE'],
 ]);
 function isRecord(value) {
@@ -86,6 +86,27 @@ class DiscordApi {
     createMessage(channel, payload) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, payload, lane: 'send', idempotent: false, bot: true });
     }
+    /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
+    createMessageWithFiles(channel, multipart, timeoutMs) {
+        return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, multipart, lane: 'send', idempotent: false, bot: true, timeoutMs });
+    }
+    /** One message of a channel the bot is in (the fresh, signed addresses of its files are only there). */
+    message(channel, message, timeoutMs) {
+        return this.#call({ method: 'GET', path: `/channels/${channel}/messages/${message}`, lane: 'file', idempotent: true, bot: true, timeoutMs });
+    }
+    /**
+     * Where to open the Gateway, and how many Identify calls are left today (`session_start_limit`). Asked once, never retried by the HTTP client: the poll has its
+     * own backoff, and a client that slept a long `Retry-After` here would outlive the host's lease on the line.
+     */
+    gatewayBot() {
+        return this.#call({ method: 'GET', path: '/gateway/bot', lane: 'gateway', idempotent: false, bot: true });
+    }
+    /** The first answer of an interaction that came through the Gateway (no HTTP request to answer): no bot token, the interaction's own is in the path. */
+    answerInteraction(interaction, interactionToken, payload, timeoutMs) {
+        if (!(0, ids_js_1.isInteractionToken)(interactionToken) || !(0, ids_js_1.isSnowflake)(interaction))
+            throw new Error('DiscordConnector: not an interaction');
+        return this.#call({ method: 'POST', path: `/interactions/${interaction}/${interactionToken}/callback`, payload, lane: 'answer', idempotent: false, bot: false, timeoutMs }, true);
+    }
     editMessage(channel, message, payload) {
         return this.#call({ method: 'PATCH', path: `/channels/${channel}/messages/${message}`, payload, lane: 'send', idempotent: true, bot: true });
     }
@@ -106,11 +127,14 @@ class DiscordApi {
         const headers = { accept: 'application/json', 'user-agent': this.#userAgent };
         if (call.payload !== undefined)
             headers['content-type'] = 'application/json; charset=utf-8';
+        if (call.multipart !== undefined)
+            headers['content-type'] = `multipart/form-data; boundary=${call.multipart.boundary}`;
         if (call.bot)
             headers.authorization = `Bot ${this.#token}`;
         const response = await this.#http.request({
             method: call.method, url: `${exports.API_BASE}${call.path}`, headers,
             ...(call.payload === undefined ? {} : { body: JSON.stringify(call.payload) }),
+            ...(call.multipart === undefined ? {} : { bodyBytes: call.multipart.bytes }),
             timeoutMs: call.timeoutMs ?? 15_000, sourceId: `discord:${this.#application}:${call.lane}`, idempotent: call.idempotent,
         });
         return outcomeOf(response, followup);

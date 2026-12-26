@@ -128,24 +128,10 @@ class TelegramFiles {
             return 'TOO_MANY_ATTACHMENTS';
         return attachments.some((attachment) => !(attachment.size <= this.#maxUpload())) ? 'FILE_TOO_LARGE' : null;
     }
-    /**
-     * Reads the plan's attachments through the port, ALL of them and BEFORE anything is sent: a port failure then fails the whole
-     * plan with nothing sent, so a retry never sends the text twice. Each read is given `min(declared size, cap)`; a file that is
-     * not bytes, is empty, is larger than the cap or larger than the plan declared (`FILE_SIZE_MISMATCH`: the port is the host's,
-     * its answer is checked, not trusted) is refused here. Returns the files in order, or the failure.
-     */
+    /** The plan's files read through the port, all of them before anything is sent (`readPlanFiles`); none without a port. */
     async readAttachments(attachments) {
-        const port = this.#options.files;
-        const files = [];
-        if (port === undefined)
-            return files;
-        for (const attachment of attachments) {
-            const file = await this.#read(port, attachment);
-            if (!('bytes' in file))
-                return file;
-            files.push(file);
-        }
-        return files;
+        const { files: port } = this.#options;
+        return port === undefined ? [] : (0, index_js_1.readPlanFiles)(port, attachments, this.#maxUpload());
     }
     /** Sends files already read (`readAttachments`), in order, to `target` (each a photo or a document); the refs sent so far come back with a failure. */
     async sendFiles(target, files) {
@@ -157,28 +143,6 @@ class TelegramFiles {
                 return { result: outcome.result, sent };
         }
         return { result: (0, index_js_1.sentResult)(), sent };
-    }
-    async #read(port, attachment) {
-        const cap = this.#maxUpload();
-        let found;
-        try {
-            found = await port.read(attachment.ref, { maxBytes: Math.max(0, Math.min(attachment.size, cap)) });
-        }
-        catch {
-            return (0, index_js_1.failedResult)('transient', 'FILE_READ_FAILED');
-        }
-        if (found === undefined)
-            return (0, index_js_1.failedResult)('permanent', 'FILE_NOT_FOUND');
-        const { bytes } = found;
-        if (!(bytes instanceof Uint8Array))
-            return (0, index_js_1.failedResult)('permanent', 'BAD_FILE');
-        if (bytes.length > attachment.size)
-            return (0, index_js_1.failedResult)('permanent', 'FILE_SIZE_MISMATCH');
-        if (bytes.length > cap)
-            return (0, index_js_1.failedResult)('permanent', 'FILE_TOO_LARGE');
-        if (bytes.length === 0)
-            return (0, index_js_1.failedResult)('permanent', 'FILE_EMPTY');
-        return { bytes, name: attachment.name, mime: attachment.mime };
     }
 }
 Object.defineProperty(exports, "TelegramFiles", { enumerable: true, get: function () { return TelegramFiles; } });

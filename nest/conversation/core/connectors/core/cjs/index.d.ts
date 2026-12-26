@@ -37,6 +37,8 @@ export type { AddressGuard, NetGuardCode, UrlVerdict } from './netGuard.js';
 export { HTTP_ERROR_CODES, defaultAddressGuard, fetchHttpClient, guardedHttpClient, guardedLookup, httpFailure, isHttpErrorCode, isRetryableRequest, safeHttpClient } from './http.js';
 export type { HttpClient, HttpErrorCode, HttpMethod, HttpRequest, HttpResponse } from './http.js';
 export { classifyHttp, failedResult, isDeliveryCode, isSafeCode, retryAfterMsOf, sanitizeResult, sentResult } from './delivery.js';
+export { fileNameOf, mimeOf, multipartBody, readPlanFiles } from './upload.js';
+export type { FilePort, MultipartBody, MultipartFile, UploadFile } from './upload.js';
 export { ConnectorRegistry, DEFAULT_MAX_INSTANCES_PER_CHANNEL } from './registry.js';
 export type { DeliverPort, DeliveryHost, DeliveryRecord, DeliveryTarget, RegisterOptions, RegistryOptions } from './registry.js';
 export type * from './types.js';

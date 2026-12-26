@@ -157,6 +157,15 @@ describe('InboundWebhooks', () => {
     expect(webhooks.receive({ ...call('slack', TEAM, 'events', body, headers), rawBody: body })).toBe(REFUSED);
   });
 
+  it('takes no Discord call, the application listed or not: it is polled (`UNKNOWN_ROUTE`, like Matrix)', async () => {
+    const { webhooks, dispatched, traces } = rig();
+    const body = '{"type":1}';
+    for (const route of [undefined, 'interactions']) expect(webhooks.receive(call('discord', '100000000000000001', route, body, { 'content-type': 'application/json' }))).toBe(REFUSED);
+    await webhooks.idle();
+    expect(dispatched).toHaveLength(0);
+    expect(traces.filter((trace) => trace.check === 'conversation.channel.discord.refused').map((trace) => trace.fields.code)).toEqual(['UNKNOWN_ROUTE', 'UNKNOWN_ROUTE']);
+  });
+
   it('reads a Slack form on the route the host declares only: a signed event replayed with a form Content-Type on `commands` is refused', () => {
     const { webhooks } = rig();
     const body = dm('&command=/x&');

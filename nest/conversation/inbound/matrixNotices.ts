@@ -8,7 +8,11 @@
  */
 
 import type { MatrixNotices } from '../core/connectors/matrix/cjs';
-import type { NoticeTranslator } from './discordAnswers';
+
+/** What reads a translation (`LocaleService.translate`): the key itself when there is none (a missing translation shows). */
+export interface NoticeTranslator {
+  translate(key: string, lang: string): Promise<string>;
+}
 
 /** The module's two sentences a Matrix bot posts when it refuses a room (`locales/conversation.{en,fr}.json`). Fixed words: no data of the person, no name. */
 export const MATRIX_NOTICE_KEYS = Object.freeze({ encrypted: 'conversation_matrix_encrypted', notDirect: 'conversation_matrix_notDirect' });

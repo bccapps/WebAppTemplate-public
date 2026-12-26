@@ -18,9 +18,12 @@ import { discordHttpClient } from './channelHttpClient';
 import { whatsappHttpClient } from './whatsappHttpClient';
 import { DiscordChannelProvider, EmailChannelProvider, MatrixChannelProvider, SignalChannelProvider, SlackChannelProvider, WhatsAppChannelProvider } from './InboundChannelProviders';
 import { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, MATRIX_PRESS_RULE, signalPressRule, SLACK_PRESS_RULE, WHATSAPP_PRESS_RULE } from './inboundConstants';
+import { DiscordFleet } from './DiscordFleet';
 import { InboundInstances } from './InboundInstances';
 import {
   CONVERSATION_DISCORD_HTTP,
+  CONVERSATION_DISCORD_SOCKET,
+  CONVERSATION_INBOUND_FILES,
   CONVERSATION_INBOUND_OPTIONS,
   CONVERSATION_INBOUND_SOURCE,
   CONVERSATION_SIGNAL_HOST,
@@ -43,7 +46,7 @@ import { WhatsAppWindows } from './whatsappWindows';
 /**
  * At start-up: the press and reply conventions of Slack, Discord, Matrix, WhatsApp, Signal (lot C9.6: over the running accounts' ACI) and e-mail (`PressBindings`: the sent references of the notifier's mails need the e-mail rule
  * even without inbound instances), the channels' entries of `GET /me/channels` (when the app lists instances), then the first reading of the list and the start
- * of the Matrix and Signal poll loops (`MatrixFleet.begin`, `SignalFleet.begin`).
+ * of the Matrix, Signal and Discord poll loops (`MatrixFleet.begin`, `SignalFleet.begin`, `DiscordFleet.begin`).
  */
 @Injectable()
 export class InboundRegistration implements OnApplicationBootstrap {
@@ -59,6 +62,7 @@ export class InboundRegistration implements OnApplicationBootstrap {
     private readonly instances: InboundInstances,
     private readonly fleet: MatrixFleet,
     private readonly signalFleet: SignalFleet,
+    private readonly discordFleet: DiscordFleet,
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
   ) {}
 
@@ -79,6 +83,7 @@ export class InboundRegistration implements OnApplicationBootstrap {
     await this.instances.start();
     await this.fleet.begin();
     await this.signalFleet.begin();
+    await this.discordFleet.begin();
   }
 }
 
@@ -98,6 +103,8 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     ...optionalPort(CONVERSATION_INBOUND_SOURCE, options.instances),
     ...optionalPort(CONVERSATION_SIGNAL_HOST, options.signal),
     ...optionalPort(CONVERSATION_SIGNAL_TRANSPORT, options.signalTransport),
+    ...optionalPort(CONVERSATION_DISCORD_SOCKET, options.discordSocket),
+    ...optionalPort(CONVERSATION_INBOUND_FILES, options.files),
     options.slackHttp === undefined ? { provide: CONVERSATION_SLACK_HTTP, useFactory: () => slackHttpClient() } : { provide: CONVERSATION_SLACK_HTTP, useClass: options.slackHttp },
     options.discordHttp === undefined ? { provide: CONVERSATION_DISCORD_HTTP, useFactory: () => discordHttpClient() } : { provide: CONVERSATION_DISCORD_HTTP, useClass: options.discordHttp },
     options.whatsappHttp === undefined ? { provide: CONVERSATION_WHATSAPP_HTTP, useFactory: () => whatsappHttpClient() } : { provide: CONVERSATION_WHATSAPP_HTTP, useClass: options.whatsappHttp },
@@ -117,12 +124,13 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     MatrixFleet,
     SignalChallenges,
     SignalFleet,
+    DiscordFleet,
     InboundRegistration,
   ];
 }
 
 /** What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. */
-export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet, SignalChallenges];
+export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet, SignalChallenges, DiscordFleet];
 
 /**
  * The webhook controller, only when the app declares webhook channels (`inbound`): a module that receives nothing exposes no public route. Its budget is

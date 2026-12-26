@@ -54,6 +54,7 @@
           "NOT_SENT",
           "KEPT_UNCERTAIN",
           "DUPLICATE_SENT",
+          "ROW_GONE",
           "NO_PRESS_RULE",
           "REPLY_REFS_FAILED"
         ]
@@ -1274,9 +1275,9 @@
     {
       "id": "conversation.channel.discord.refused",
       "module": "conversation",
-      "title": "Une interaction Discord n'est lue qu'après la vérification de sa signature Ed25519",
-      "description": "InboundWebhooks.receive (lot C9.3, RB3 a) : rien n'a été lu avant nous (corps déjà analysé par un parseur = violation READ_BEFORE_VERIFIED, refus), canal, route (interactions) et application connus, puis le connecteur vérifie la signature Ed25519 (X-Signature-Ed25519 sur X-Signature-Timestamp + les OCTETS BRUTS, clé publique de l'application lue par référence), puis seulement la fraîcheur (5 min), et alors le corps est analysé (ingestWebhook du cadre). Tout refus reçoit la même réponse (401 REFUSED, celle que Discord exige d'une mauvaise signature) ; trace info avec le code (BAD_SIGNATURE, MISSING_SIGNATURE, STALE_TIMESTAMP, BAD_METHOD, UNKNOWN_INSTANCE, UNKNOWN_ROUTE, NO_RAW_BODY, NOT_JSON, TOO_LARGE, BUSY, INSTANCE_<code> pour une application que le port de secrets refuse). Jamais un en-tête, une signature, un corps, un jeton ni un identifiant d'utilisateur.",
-      "scenario": "Discord appelle l'URL des interactions (PING à l'enregistrement de l'URL, sonde à mauvaise signature, commande, bouton) ; un inconnu appelle avec une mauvaise signature, un vieil horodatage ou une application inconnue ; l'administrateur change la clé ou le jeton.",
+      "title": "Un compte Discord n'est lancé que si son jeton se lit par sa référence ; il ne reçoit aucun appel",
+      "description": "InboundInstances : le compte est construit avec le jeton du robot lu par sa référence (discord.botToken). Jeton refusé par le port de secrets ou mal formé : l'instance reste en erreur, sans connecteur (info INSTANCE_<code> : NOT_FOUND, BAD_CONFIG, SETUP_FAILED). Discord est relevé par sa Gateway : rien n'arrive par une URL. Tout appel de webhook du canal discord est refusé comme un canal sans route (info UNKNOWN_ROUTE, même réponse 401) ; violation READ_BEFORE_VERIFIED si un parseur a lu le corps avant nous. Jamais un jeton, un corps ni un identifiant de personne.",
+      "scenario": "L'administrateur configure le robot Discord du hub ou change son jeton ; le port de secrets refuse la référence ; un inconnu appelle une URL de webhook du canal discord.",
       "expect": {
         "traces": [
           "conversation.channel.discord.refused"
@@ -1296,9 +1297,9 @@
     {
       "id": "conversation.channel.discord.inbound",
       "module": "conversation",
-      "title": "Une interaction Discord vérifiée a sa réponse aussitôt, puis va aux gestionnaires ; expéditeur identifié par l'hôte",
-      "description": "InboundWebhooks + InboundUpdateRouter (lot C9.3) : la réponse HTTP part aussitôt, formulée AVANT toute mise en file (crochet answer de l'instance : PONG, {\"type\":6}, message éphémère « reçu » ou « pas ici », dans la langue de l'interaction ; un crochet qui lève retombe sur la réponse par défaut : violation ANSWER_HOOK_FAILED, jamais un 500) ; ensuite seulement les mises à jour sont remises dans l'ordre : le gestionnaire de liaison du module d'abord (/vx link code:<code> en message direct, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT, DISPATCH_FAILED). L'identité est une liaison par code de CETTE application, jamais un identifiant déclaré (DP-1). info : IGNORED_<code du connecteur> (NOT_DIRECT : commande hors messagerie directe, OTHER_APP, UNSUPPORTED_INTERACTION…), UNHANDLED, PRESS_<refus>, INSTANCE_READY ; ok : PRESS. Jamais un texte, un jeton d'interaction, un identifiant d'utilisateur ni un compte.",
-      "scenario": "Une personne tape /vx link code:<code> ou /vx reply text:<…> en message direct avec le robot du hub, appuie sur un bouton, ou tape une commande dans un serveur.",
+      "title": "Un message Discord relevé sur la Gateway va aux gestionnaires une fois ; l'hôte identifie l'expéditeur",
+      "description": "DiscordFleet + InboundUpdateRouter : les messages directs et les boutons relevés sont remis dans l'ordre, avec le connecteur qui envoie. Le connecteur accuse réception d'un bouton dès son arrivée. La liaison du module passe d'abord (link <code> tapé au robot en message direct, jamais tracé), puis les gestionnaires de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). Une réponse par « Répondre » désigne le message. L'identité est une liaison par code de CE robot, jamais un identifiant déclaré (DP-1). Une mise à jour remise deux fois ne s'exécute pas deux fois (info DUPLICATE_UPDATE). info : IGNORED_<code> (NOT_DIRECT, EMPTY… ; les messages du robot lui-même ne sont pas tracés), UNHANDLED, PRESS_<refus>, INSTANCE_READY ; ok : PRESS. Jamais un texte, un jeton d'interaction ni un identifiant de personne.",
+      "scenario": "Une personne écrit au robot du hub en message direct (link <code>, un texte, une réponse) ou appuie sur un de ses boutons ; quelqu'un écrit au robot dans un serveur.",
       "expect": {
         "traces": [
           "conversation.channel.discord.inbound"
@@ -1320,7 +1321,7 @@
       "id": "conversation.channel.discord.delivered",
       "module": "conversation",
       "title": "Une livraison à une personne sur Discord part vers SA liaison, réservée une fois",
-      "description": "ConversationChannelDeliveries.sendText (lot C9.3) : l'adresse est la liaison par code de la personne sur une application en marche (user:<id> : le connecteur ouvre la messagerie directe ; jamais une adresse donnée par l'application ou par une mise à jour), morceaux de 2000 unités, trois au plus ; la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (une commande /vx reply répond au dernier). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CANNOT_DM_USER, QUEUE_FULL…).",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.3) : l'adresse est la liaison par code de la personne sur un robot en marche (user:<id> : le connecteur ouvre la messagerie directe ; jamais une adresse donnée par l'application ou par une mise à jour), morceaux de 2000 unités, trois au plus ; la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (le « Répondre » de Discord les désigne). Jeton d'une AUTRE application trouvé par la relève : rien ne part (OTHER_APP). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CANNOT_DM_USER, QUEUE_FULL, OTHER_APP…).",
       "scenario": "Une notification d'une personne liée à Discord part (règle qui nomme Discord) ; la personne teste son canal.",
       "expect": {
         "traces": [
@@ -1728,6 +1729,35 @@
       },
       "mustNotHappen": [
         "conversation.signal.poll:violation"
+      ]
+    },
+    {
+      "id": "conversation.discord.poll-single",
+      "module": "conversation",
+      "title": "Chaque robot Discord est relevé par un seul processus, sur une seule connexion à la Gateway",
+      "description": "DiscordFleet : un bail en base fait tenir la connexion de chaque application par un processus à la fois ; les autres n'en ouvrent aucune. La position de reprise est rangée après chaque mise à jour remise, par le seul détenteur : un nouveau détenteur reprend la session à partir de là. Bail perdu pendant un lot : LEASE_LOST (violation), rien de plus n'est remis, la connexion est fermée. Échec = code fixe, attente doublée jusqu'à 15 min. TOKEN_INVALID, GATEWAY_REFUSED, INTENT_REFUSED et OTHER_APP ferment la connexion 15 min. Violations : OTHER_APP (le jeton est celui d'une autre application, envois arrêtés) et IDENTIFY_BUDGET (trop peu d'ouvertures de session restantes pour la journée). Jamais un jeton, une session, un texte ni un identifiant de personne.",
+      "scenario": "Le robot Discord du hub tourne sur un ou plusieurs processus ; des personnes lui écrivent ; un processus redémarre ; Discord coupe la connexion ; l'administrateur change le jeton ou retire le robot.",
+      "expect": {
+        "traces": [
+          "conversation.discord.poll"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-26",
+      "fields": {
+        "instance": "string",
+        "code": "string",
+        "failures": "number",
+        "handled": "number",
+        "unhandled": "number",
+        "failed": "number",
+        "ignored": "number",
+        "updates": "number",
+        "dropped": "number"
+      },
+      "mustNotHappen": [
+        "conversation.discord.poll:violation"
       ]
     },
     {

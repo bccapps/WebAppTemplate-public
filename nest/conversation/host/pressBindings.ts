@@ -27,6 +27,16 @@ export interface PressBindingRule {
   /** The raw id of a message the connector reported sent to `chat` (`ExecuteOutcome.sent` entry), the same convention. */
   sentRawId(instance: string, chat: string, sent: string): string;
   /**
+   * Who and where a press on the sent card will name, when the delivery's own address is not that (Discord: a card goes to `user:<id>`, its press names the bare user id
+   * and the channel of the direct message, which only the sent refs tell). Default: the delivery's account and address, as they are.
+   */
+  /**
+   * The raw id the channel's connector hashes for a SENDER (a link's `sender_ref`), from the account a press names, when it is not that account as written:
+   * a card is then kept under the very reference unlinking revokes by. Applied to the account of a press and to `sentPlace`'s alike.
+   */
+  accountRawId?(account: string): string;
+  sentPlace?(account: string, chat: string, sent: readonly string[]): { readonly account: string; readonly chat: string };
+  /**
    * Whether `conv_delivery.sent_refs` may keep the connector's own ids of what it sent (default: yes, they serve an `edit`). `false` for a channel whose
    * message ids embed personal data (WhatsApp: a `wamid` carries the recipient's phone number in base64) and which cannot edit a message: the row then keeps
    * `[]` (it still says « delivered », so a resend is a duplicate), and the reply routing rests on the KEYED references of `conv_message_ref` alone.
