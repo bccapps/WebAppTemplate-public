@@ -109,6 +109,14 @@ describe('ConversationNotifyPrefsView', () => {
     expect(renderPrefs({ hideChannels: true })).not.toContain('role="switch"');
     expect(renderPrefs()).toContain('[conversation.notify.prefs.channels]');
   });
+
+  it('an app that has its own time zone setting leaves the zone out, nothing else', () => {
+    const html = renderPrefs({ hideTimeZone: true });
+    expect(html).not.toContain('name="timezone"');
+    expect(html).not.toContain('[conversation.notify.prefs.timezone]');
+    expect(html).toContain('[conversation.notify.prefs.channels]');
+    expect(renderPrefs()).toContain('name="timezone"');
+  });
 });
 
 const renderPush = (props: Partial<ConversationWebPushViewProps> = {}) =>

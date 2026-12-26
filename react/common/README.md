@@ -968,3 +968,13 @@ Migration d'un projet consommateur, **dans cet ordre** :
 
 Les locales d'un module vivent dans `<module>/locales/locales.{en,fr}.json` et sont livrées
 avec lui : un module doit être autosuffisant, sans dépendre des clés d'un module voisin.
+
+## Fuseau horaire de l'app (`core/appTimeZone.ts`)
+
+Pour une app où la personne choisit son fuseau. Sans appel à `installAppTimeZone()`, rien ne change : tout reste à l'heure de l'appareil.
+
+- `installAppTimeZone()` (une fois, avant le premier rendu) puis `setAppTimeZone(fuseau | null)` : `Date#toLocale…String` et `Intl.DateTimeFormat` prennent ce
+  fuseau par défaut, dans l'app comme dans les modules partagés ; un `timeZone` donné par l'appelant l'emporte.
+- `zonedParts`, `zonedDate`, `dayKeyOf`, `sameZonedDay`, `zoneOffsetMinutes`, `toDateTimeInput`, `fromDateTimeInput` : à utiliser à la place des champs locaux de
+  `Date` (`getHours`, `new Date(y, m, d)`), qui restent ceux de l'appareil.
+- `deviceTimeZone()` : le fuseau de l'appareil, quel que soit le choix. `onAppTimeZone(écouteur)` : prévenu à chaque changement.
