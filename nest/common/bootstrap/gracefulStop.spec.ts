@@ -52,6 +52,7 @@ describe('installGracefulStop', () => {
   let app: INestApplication;
   let port: number;
   let exited: Promise<number>;
+  let timers: ReturnType<typeof setTimeout>[];
   const clients: Socket[] = [];
 
   /** The signal as the system would send it. */
@@ -81,6 +82,13 @@ describe('installGracefulStop', () => {
   beforeEach(() => {
     steps.length = 0;
     onDestroy = async () => undefined;
+    timers = [];
+    const realSetTimeout = globalThis.setTimeout;
+    jest.spyOn(globalThis, 'setTimeout').mockImplementation(((...args: Parameters<typeof setTimeout>) => {
+      const timer = realSetTimeout(...args);
+      timers.push(timer);
+      return timer;
+    }) as typeof setTimeout);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     exited = new Promise((resolve) => {
@@ -92,6 +100,8 @@ describe('installGracefulStop', () => {
     for (const name of STOP_SIGNALS) process.removeAllListeners(name);
     process.removeAllListeners('exit');
     await app.close().catch(() => undefined);
+    // The process does not really exit here: left running, the budget's timer would end the Jest worker in the middle of a later file.
+    for (const timer of timers) clearTimeout(timer);
     jest.restoreAllMocks();
   });
 

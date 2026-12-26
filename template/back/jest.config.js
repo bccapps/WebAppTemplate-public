@@ -36,10 +36,10 @@ module.exports = async () => {
     moduleFileExtensions: ['js', 'json', 'ts'],
     rootDir: path.join(stackDir, 'src'),
     testRegex: '.*\\.spec\\.ts$',
-    // Type errors of vx-private files are not reported by ts-jest: TypeScript resolves their relative
-    // imports of public modules (`../../common/...`) from the real path, where they do not exist
-    // (jest-resolver.cjs fixes the runtime side; `nest build` type-checks the sources through the links).
-    transform: { '^.+\\.(t|j)s$': ['ts-jest', { diagnostics: { exclude: ['**/.libs/vx-private/**'] } }] },
+    // ts-jest only transpiles (`isolatedModules`, laid over the project's tsconfig.json); `npm run typecheck:specs` checks the types.
+    // Type-checking here made every worker load the whole program (1.7 GB for one small file), pass `workerIdleMemoryLimit` below and be
+    // restarted after EACH file: 47 min instead of 4.5 for 1,853 files, same results (AgentHub, 2026-12-26).
+    transform: { '^.+\\.(t|j)s$': ['ts-jest', { tsconfig: { isolatedModules: true } }] },
     // Not transformed: node_modules (Jest's default) and the `.js` of the vendored releases of the shared modules (`<module>/core/`:
     // llm-client's ESM `core/vendor/`, voice-live's and conversation's compiled `core/`), which ts-jest's `^.+\.(t|j)s$` rule would
     // rewrite to CommonJS (`ReferenceError: exports is not defined`). Jest compares the real path (`.libs/<lib>/{nest,react}/<module>/core/`),

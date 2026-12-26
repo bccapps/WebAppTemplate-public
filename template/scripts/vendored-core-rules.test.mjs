@@ -37,6 +37,13 @@ async function jestConfig() {
   try { return await mod.exports(); } finally { process.chdir(before); }
 }
 
+test('jest: ts-jest only transpiles (a type check in each worker restarts it after every file), with no deprecated option', async () => {
+  const [transformer, options] = (await jestConfig()).transform['^.+\\.(t|j)s$'];
+  assert.equal(transformer, 'ts-jest');
+  assert.equal(options.tsconfig.isolatedModules, true);
+  assert.equal(options.isolatedModules, undefined);
+});
+
 test('jest: the .js of a vendored release is not transformed, at its real path and at its linked path, whatever the module', async () => {
   const ignored = (await jestConfig()).transformIgnorePatterns.map((pattern) => new RegExp(pattern));
   const skipped = (file) => ignored.some((re) => re.test(file));

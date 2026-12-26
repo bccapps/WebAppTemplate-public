@@ -549,7 +549,10 @@ when they drift by more than ~2×:
 Memory (2026-10-23: a full back run with Jest's default 13 workers on a 14-core, 36 GB Mac grew to ~25 GB, next to a browser and IDEs,
 and the machine froze until a watchdog panic): `back/jest.config.js` and `createVitestConfig()` cap the workers at half the cores
 (`maxWorkers: '50%'`) and Jest restarts a worker whose heap passed 1 GB between two files (`workerIdleMemoryLimit`; with
-`--experimental-vm-modules` Node keeps every test file's context alive in its worker). A project overrides them only downwards
+`--experimental-vm-modules` Node keeps every test file's context alive in its worker). That limit only works while a worker stays
+light: ts-jest transpiles without checking types (`isolatedModules` in the shared config; an override of `transform` must keep it),
+otherwise each worker loads the whole TypeScript program and is restarted after every file. `npm run typecheck:specs` checks the
+types. A project overrides the caps only downwards
 (`--maxWorkers=2` for an agent's targeted run). Run a full suite or a build through `scripts/guarded_run.sh` (rules, limits and exit
 codes: its header): several heavy commands may run together as long as available memory covers what each one is expected
 to need, which the guard learns from past runs. A full back suite can need more than the default limit: raise `--max-rss-mb` to its measured
