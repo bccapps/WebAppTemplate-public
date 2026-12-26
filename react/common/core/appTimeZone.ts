@@ -1,22 +1,10 @@
 /**
- * VX Framework — Proprietary Software
+ * VXFramework
  *
- * Copyright © 2025–2026 Stéphane VAXELAIRE.
- * All rights reserved.
+ * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
+ * SPDX-License-Identifier: MIT
  *
- * This source file is part of VX Framework and is protected by
- * French Intellectual Property Law (Code de la propriété intellectuelle,
- * Articles L.111-1 et seq.) and applicable international treaties.
- *
- * Use, reproduction, modification, distribution, sublicensing or disclosure
- * of this file is permitted only under the terms of a valid VX Framework
- * License Agreement executed with the copyright holder.
- *
- * Unauthorized use or distribution is prohibited.
- *
- * @author     Stéphane VAXELAIRE
- * @license    Proprietary — See LICENSE.md
- * @version    1.0.0
+ * Licensed under the MIT License. See LICENSE in the project root.
  */
 
 // The time zone an app shows and reads its hours in, when the person chose another one than their device's. `installAppTimeZone()` (once, before the
