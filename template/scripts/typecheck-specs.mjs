@@ -16,6 +16,9 @@
  * through a generated config (`node_modules/.tmp/tsconfig.spec.json`, extending the stack's tsconfig.spec.json);
  * without any, tsconfig.spec.json is used as it is.
  *
+ * The compiler gets HEAP_MB: a large back needs 5 GB, more than Node's own limit (about 4 GB), where it dies with « heap out of
+ * memory ». The flag is given to node itself: the `node-options` line of `back/.npmrc` replaces any NODE_OPTIONS under npm / npx.
+ *
  * Invocation — from the STACK directory (back/ or front/):
  *     node .libs/apptemplate/scripts/typecheck-specs.mjs <stack>
  */
@@ -24,9 +27,13 @@ import { spawnSync } from 'child_process';
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'fs';
 import path from 'path';
 import process from 'process';
+import { createRequire } from 'module';
 import { fileURLToPath } from 'url';
 
 const OTHER = { back: 'front', front: 'back' };
+
+/** A ceiling, not a reservation; under the default limit of guarded_run.sh (6144 MB for the whole process tree). */
+export const HEAP_MB = 5632;
 
 /** Relative paths (from the stack dir, posix) of the links under `src/` whose target is inside the other stack. */
 export function crossStackLinks(stackDir, stack) {
@@ -78,6 +85,13 @@ export function generatedSpecConfig(base, links) {
   };
 }
 
+/** Arguments of `node` for the compiler of the stack; a heap limit already in NODE_OPTIONS is the caller's choice and stays. */
+export function compilerArgs(stackDir, project, nodeOptions = process.env.NODE_OPTIONS ?? '') {
+  const tsc = createRequire(path.join(stackDir, 'package.json')).resolve('typescript/bin/tsc');
+  const heap = /--max[-_]old[-_]space[-_]size/.test(nodeOptions) ? [] : [`--max-old-space-size=${HEAP_MB}`];
+  return [...heap, tsc, '-p', project];
+}
+
 function main() {
   const stackDir = process.cwd();
   const stack = process.argv[2] || path.basename(stackDir);
@@ -90,7 +104,7 @@ function main() {
     writeFileSync(project, `${JSON.stringify(generatedSpecConfig(readSpecConfig(stackDir), links), null, 2)}\n`);
     console.log(`[typecheck-specs] ${stack}: left to the ${OTHER[stack]} run (links into it): ${links.join(', ')}`);
   }
-  const result = spawnSync('npx', ['tsc', '-p', project], { cwd: stackDir, stdio: 'inherit' });
+  const result = spawnSync(process.execPath, compilerArgs(stackDir, project), { cwd: stackDir, stdio: 'inherit' });
   process.exitCode = result.status ?? 1;
 }
 

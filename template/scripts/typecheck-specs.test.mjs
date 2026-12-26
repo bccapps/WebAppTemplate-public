@@ -9,10 +9,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import path from 'path';
-import { crossStackLinks, generatedSpecConfig, readSpecConfig } from './typecheck-specs.mjs';
+import { HEAP_MB, compilerArgs, crossStackLinks, generatedSpecConfig, readSpecConfig } from './typecheck-specs.mjs';
 
 function project() {
   const root = mkdtempSync(path.join(tmpdir(), 'tcs-'));
@@ -45,5 +45,17 @@ test('generated config: base include/exclude rebased on node_modules/.tmp, cross
     include: ['../../src'],
     exclude: ['../../src/sw.ts', '../../src/modules/engine/core/**'],
   });
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('compilerArgs: the TypeScript of the stack, with the heap limit unless NODE_OPTIONS already sets one', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'tcs-'));
+  const bin = path.join(root, 'node_modules/typescript/bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, 'tsc'), '');
+  const tsc = realpathSync(path.join(bin, 'tsc'));
+  assert.deepEqual(compilerArgs(root, 'p.json', '--experimental-vm-modules'), [`--max-old-space-size=${HEAP_MB}`, tsc, '-p', 'p.json']);
+  assert.deepEqual(compilerArgs(root, 'p.json', '--max-old-space-size=8192'), [tsc, '-p', 'p.json']);
+  assert.deepEqual(compilerArgs(root, 'p.json', '--max_old_space_size=8192'), [tsc, '-p', 'p.json']);
   rmSync(root, { recursive: true, force: true });
 });
