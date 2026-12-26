@@ -40,7 +40,7 @@ describe('ConversationChannelLinksView', () => {
     expect(channelLabelKey('xmpp', 'links')).toBe('conversation.channels.slack.links');
     // Lot C9.3: Discord has its words and its slash command (HTTP interactions: a plain direct message never reaches the hub).
     expect(channelLabelKey('discord', 'links')).toBe('conversation.channels.discord.links');
-    expect(linkMessageOf('discord', CODE)).toBe(`/vx link code:${CODE}`);
+    expect(linkMessageOf('discord', CODE)).toBe(`link ${CODE}`);
     // Lot C9.4: Matrix has its words and the connector's `!start <code>` command (Element keeps `/…` for itself).
     expect(channelLabelKey('matrix', 'links')).toBe('conversation.channels.matrix.links');
     expect(linkMessageOf('matrix', CODE)).toBe(`!start ${CODE}`);
@@ -89,7 +89,7 @@ describe('ConversationChannelLinksView', () => {
     const html = render({ name: 'discord', channel: discord, code: { value, linksAtRequest: 0 }, onCopy: () => undefined });
     expect(html).toContain('Hub bot');
     expect(html).toContain('[conversation.channels.discord.link]');
-    expect(html).toContain(`/vx link code:${CODE}`);
+    expect(html).toContain(`link ${CODE}`);
     expect(html).toContain('[conversation.channels.discord.codeHelp]');
     expect(html).toContain('[conversation.channels.discord.copy]');
     expect(render({ name: 'discord', channel: null })).toContain('[conversation.channels.discord.unavailable]');
