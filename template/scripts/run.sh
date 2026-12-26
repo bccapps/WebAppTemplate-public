@@ -394,9 +394,9 @@ cmd_dev() {
         kill -TERM ${pid} 2>/dev/null || true
       fi
     done
-    # Wait up to 6s for graceful exit, then SIGKILL
+    # Wait up to 10s for graceful exit (the back takes 8s at most, gracefulStop.ts), then SIGKILL
     local _elapsed=0
-    while [[ ${_elapsed} -lt 6 ]]; do
+    while [[ ${_elapsed} -lt 10 ]]; do
       local _alive=0
       for pid in ${back_pid} ${front_pid} ${extra_pid}; do
         [[ ${pid} -gt 0 ]] && kill -0 ${pid} 2>/dev/null && _alive=1

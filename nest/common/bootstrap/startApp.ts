@@ -17,6 +17,7 @@ import { ConfigurationService } from '../services/ConfigurationService';
 import { ProwlService } from '../services/ProwlService';
 import { DEFAULT_GZIP_THRESHOLD, lazyCompression } from './compressionMiddleware';
 import { configureHttpApp, HttpAppOptions, resolveListenHost } from './configureHttpApp';
+import { installGracefulStop } from './gracefulStop';
 import { resolveFrontDir, serveFrontend } from './serveFrontend';
 import { resolveSwaggerEnabled } from './swaggerEnabled';
 import { exitWhenParentGone } from './watchParentProcess';
@@ -37,7 +38,7 @@ export interface StartAppOptions {
   early?: RequestHandler[];
   /** Runs first, before the app is created (may be async): file logging, a schema guard. Replaces nothing of the common steps. */
   beforeCreate?: () => void | Promise<void>;
-  /** Runs right after the app is created, before any middleware: shutdown hooks, Express settings, process handlers. */
+  /** Runs right after the app is created, before any middleware: Express settings, process handlers (the orderly stop is `installGracefulStop`'s). */
   afterCreate?: (app: INestApplication) => void;
   /** Runs once the app listens (and the shell watch is armed): a project post-start step. */
   afterListen?: (app: INestApplication) => void | Promise<void>;
@@ -108,6 +109,8 @@ async function bootstrap(options: StartAppOptions): Promise<void> {
 
   // Bootstrap lifecycle hooks (OnApplicationBootstrap): seeds config to the DB.
   await app.init();
+  // From here a stop signal frees what the hooks above took; before, it ends the process at once, as it always did.
+  installGracefulStop(app);
 
   const port = process.env.NODE_PORT;
   if (!port) throw new Error('NODE_PORT is not set: check your .env file.');

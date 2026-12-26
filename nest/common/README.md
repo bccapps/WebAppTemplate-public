@@ -16,6 +16,7 @@ Fournit l'infrastructure transversale du backend : configuration applicative, in
 | Démarrage HTTP | `bootstrap/configureHttpApp.ts` : `configureHttpApp(app, options?)` applique le durcissement commun (voir « Démarrage HTTP » plus bas). |
 | Service du front | `bootstrap/serveFrontend.ts` : `serveFrontend(app, dir)`, option activée par `SERVE_FRONT_DIR` (voir « Servir le front » plus bas). |
 | Démarrage complet | `bootstrap/startApp.ts` : `startApp({ appModule, swagger, http?, early?, beforeCreate?, beforeInit? })` enchaîne toutes les étapes communes dans le bon ordre (voir « Démarrage de l'app » plus bas). |
+| Arrêt propre | `bootstrap/gracefulStop.ts` : `installGracefulStop(app)`, appelée par `startApp` (voir « Arrêt propre » plus bas). |
 | Arrêt avec le parent | `bootstrap/watchParentProcess.ts` : `exitWhenParentGone()`, active si `DESKTOP_PARENT_PID` est défini (voir « Arrêt si le parent disparaît » plus bas). |
 | Santé | `HealthController` : `GET /api/v1/health` public, agrège les contributeurs `HEALTH_CONTRIBUTORS` et ceux de `HealthContributorRegistry` (un module de plus s'y enregistre). |
 | Limiteur de débit | `throttle/` : garde globale `CommonThrottlerGuard`, toujours active, stockage Redis à échec ouvert. Voir « Limiteur de débit » plus bas. |
@@ -540,7 +541,7 @@ Exemples :
 | `http` | Options de `configureHttpApp` : `jsonLimit`, `validation: false`, `extraCorsHeaders`, `publicCorsPaths`, `corsOriginPolicy`... |
 | `early` | Middlewares posés avant tout le reste (réécriture d'URL). |
 | `beforeCreate` | Avant la création de l'app (peut être asynchrone) : journalisation fichier (`installFileLogging`), garde de schéma. |
-| `afterCreate` | Juste après la création, avant tout middleware : `enableShutdownHooks`, réglages Express, handlers de processus. |
+| `afterCreate` | Juste après la création, avant tout middleware : réglages Express, handlers de processus (pas `enableShutdownHooks` : `startApp` pose l'arrêt propre après `init()`, voir plus bas). |
 | `afterListen` | Une fois l'app à l'écoute : étape propre au projet (par exemple couper les crons d'une instance API). |
 | `beforeInit` | Après les middlewares communs, avant `init()` : middleware ou route propres au projet. |
 
@@ -603,6 +604,16 @@ Option pour un déploiement même origine (bureau, conteneur unique) : URL d'API
 - Hors périmètre : la CSP (posée par le front ou nginx), la compression des fichiers statiques (`compression` de `main.ts`).
 
 Tests : `bootstrap/serveFrontend.spec.ts` (dossier temporaire, supertest).
+
+### Arrêt propre (`installGracefulStop`)
+
+Posé par `startApp` une fois l'app initialisée, pour toutes les apps. À `SIGTERM` (`docker stop`, redémarrage) ou `SIGINT` (Ctrl+C) : plus aucune connexion acceptée, puis les crochets de Nest (`onModuleDestroy`, `beforeApplicationShutdown`, `onApplicationShutdown` : baux rendus, tampons écrits, base fermée), puis la sortie. Les requêtes et flux encore ouverts ont `CONNECTION_GRACE_MS` (3 s) ; l'arrêt entier a `STOP_BUDGET_MS` (8 s, sous les 10 s de Docker), au-delà le processus sort avec le code 1. Un second signal ne change rien.
+
+- **Un crochet d'arrêt tourne donc en production** : il doit être bref, borné, et ne rien écrire qui laisse croire à un échec.
+- Avant la fin de l'initialisation, un signal coupe le processus tout de suite.
+- `run.sh` attend 10 s avant de tuer le processus, la version bureau 6 s (`desktop/README.md`, « Shutdown ») : assez pour un arrêt normal (3 s au plus quand un flux reste ouvert).
+- Journal : `[Stop] SIGTERM received`, puis `[Stop] stopped in <n> ms`, ou `[Stop] not finished after 8000 ms`.
+- Une app qui appelle déjà `enableShutdownHooks` dans `afterCreate` garde ses propres écouteurs (Nest ne les pose pas deux fois) : l'arrêt reste propre, mais il finit par un signal renvoyé au processus, qu'un conteneur ignore. L'appel est à retirer.
 
 ### Arrêt si le parent disparaît (`DESKTOP_PARENT_PID`)
 
