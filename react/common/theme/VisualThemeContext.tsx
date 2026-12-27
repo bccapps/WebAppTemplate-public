@@ -8,8 +8,10 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { ThemeDefinition } from './types'
 import { visualThemeService } from './VisualThemeService'
+import { canCrossFade } from './themeTransition'
 import { themeRegistry } from './themes'
 import { VisualThemeContext, type VisualThemeContextValue } from './useVisualThemeContext'
 
@@ -24,12 +26,14 @@ export function VisualThemeProvider({ children }: { children: React.ReactNode })
   const isEnabled = visualThemeService.isEnabled()
 
   useEffect(() => {
-    return visualThemeService.subscribe((theme) => setActive(theme))
+    return visualThemeService.subscribe((theme) => {
+      // In a cross-fade the new page must be drawn before the listener returns: the browser takes its picture right after.
+      if (canCrossFade()) flushSync(() => setActive(theme))
+      else setActive(theme)
+    })
   }, [])
 
-  const setTheme = useCallback((id: string) => {
-    visualThemeService.setTheme(id)
-  }, [])
+  const setTheme = useCallback((id: string) => visualThemeService.setTheme(id), [])
 
   const value = useMemo<VisualThemeContextValue>(
     () => ({

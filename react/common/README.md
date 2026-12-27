@@ -639,7 +639,8 @@ common/theme/                      # Infrastructure partagée
   discoverThemes.ts               # Scan des deux sources + enregistrement
   tokens.css                      # Contrat de jetons = valeurs du thème `default` (:where(:root[data-theme='default']), jamais prioritaires)
   themeImages.ts                  # Registry d'images : clés → URL avec fallback
-  VisualThemeService.ts           # Service singleton : applique data-theme, persiste en localStorage
+  VisualThemeService.ts           # Service singleton : applique data-theme, charge les fichiers d'un thème, persiste en localStorage, mène l'essai d'un thème
+  themeTransition.ts              # Fondu entre deux thèmes (View Transitions), absent si le navigateur ne sait pas ou si la personne limite les animations
   VisualThemeContext.tsx          # VisualThemeProvider
   useVisualThemeContext.ts        # React context + useVisualThemeContext()
   ThemeSlot.tsx                   # Région qu'un thème peut disposer à sa façon (voir « Emplacements »)
@@ -647,6 +648,7 @@ common/theme/                      # Infrastructure partagée
   hooks/
     useVisualTheme.ts             # { activeTheme, availableThemes, setTheme, isEnabled }
     useThemeImage.ts              # useThemeImage(key) → URL résolue (thème → app → défaut)
+    useThemeTrial.ts              # useThemeTrial() → { theme, previous } pendant un essai, sinon null
   commands/
     CommandRegistry.ts            # Parse et dispatch les commandes texte (/route, action)
     CommandHistory.ts             # Historique ↑↓ persisté en localStorage
@@ -657,6 +659,9 @@ common/theme/                      # Infrastructure partagée
     ThemeAction.tsx               # Action sémantique (bouton en standard, hint commande en CLI)
     ThemeNav.tsx                  # Navigation sémantique (sidebar en standard, barre hints en CLI)
     UserAdminThemes.tsx           # Sélecteur de thème utilisateur (retourne null si désactivé)
+    ThemeGallery.tsx              # Galerie : une vignette par thème (`preview`), à poser dans la page de réglages de l'app
+    ThemeThumbnail.tsx            # La vignette seule (SVG peint avec les couleurs du thème, qui n'a pas besoin d'être chargé)
+    ThemeTrialBar.tsx             # Barre « à l'essai » : garder, ou revenir au thème précédent
 common/themes/default/            # Thème partagé par défaut (il charge le contrat de jetons `theme/tokens.css`)
 common/styles/                    # Feuilles partagées : app_shell.css, shared_ui.css, theme_default.css (voir « Feuilles partagées »)
 front/src/themes/<id>/            # Thèmes privés de l'app
@@ -753,7 +758,29 @@ const monTheme: ThemeDefinition = {
 export default monTheme
 ```
 
+**Champs facultatifs de la définition** (une app qui n'en pose aucun ne change pas) :
+
+| Champ | Effet |
+|---|---|
+| `load` | Tout ce qu'il faut au thème avant d'être montré (`() => Promise.all([import('./sheets'), import('./slots/MonCadre')])`). Un thème qui n'est pas choisi ne coûte alors que sa définition ; ses feuilles ne sont donc **pas** importées par `index.ts`. Le thème s'applique quand tout est là ; si le chargement échoue, le thème en place reste. L'app attend `visualThemeService.whenReady()` avant son premier rendu. |
+| `mui` | Couche MUI du thème : `(base) => createTheme(base, …)`. L'app l'appelle là où elle construit son thème MUI (`themeRegistry.get(id)?.mui`). |
+| `chromeColor` | Couleur de la barre du navigateur (`<meta name="theme-color">`) en sombre et en clair ; sans elle, celle de `index.html` revient. |
+| `preview` | Vignette de `ThemeGallery` : six couleurs par mode et une esquisse en blocs, dans un cadre de 160 × 100. |
+
 **4. Ajouter les clés i18n** dans `<module>/locales/locales.{en,fr}.json` du module (voir « Locales d'un module » ci-dessous) — jamais dans les `common.*.json` partagés.
+
+### Galerie et essai d'un thème
+
+`ThemeGallery` montre une vignette par thème ; un clic appelle `visualThemeService.tryTheme(id)` : le thème est porté par toute l'app **sans être enregistré**, un rechargement ramène le précédent. `ThemeTrialBar`, montée une fois hors du shell (un changement de thème le remonte), propose de le garder ou de revenir : `endTrial(true | false)`, puis `onEnd(gardé, thème)` pour l'app qui enregistre le choix sur le compte.
+
+```tsx
+<ThemeGallery themes={availableThemes} activeId={activeTheme.id} scheme={mode} loadingId={enCours} onChoose={essayer} labelOf={nom} descriptionOf={phrase} ariaLabel="…" />
+<ThemeTrialBar labelOf={nom} onEnd={(garde, theme) => garde && enregistrer(theme.id)} />
+```
+
+- `setTheme` et `tryTheme` rendent une promesse : tenue quand la page porte le thème, rejetée quand ses fichiers n'ont pas pu être chargés (rien n'a changé). Le dernier thème demandé gagne, même si un autre finit de charger après lui.
+- Place de la barre : `--vx-theme-trial-bottom` (au-dessus d'une barre de l'app au pied de l'écran) et `--vx-theme-trial-layer`.
+- Le fond et le texte de la page suivent le thème sans rechargement : `ThemeModeProvider` pose les jetons `--color-bg` et `--color-text` eux-mêmes, pas leur valeur du moment.
 
 ### Emplacements : un thème qui dispose l'app autrement
 

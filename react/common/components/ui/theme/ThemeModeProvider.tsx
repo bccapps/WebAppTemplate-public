@@ -92,8 +92,10 @@ export function ThemeModeProvider({ children }: { children: React.ReactNode }) {
       components: {
         MuiCssBaseline: {
           styleOverrides: {
+            // The tokens themselves, not their values: this theme is built again for light / dark only, and the page must also follow a change of visual theme.
             body: {
-              backgroundColor: getCssVar('--color-bg', isDark ? FALLBACK_BG.dark : FALLBACK_BG.light),
+              backgroundColor: `var(--color-bg, ${isDark ? FALLBACK_BG.dark : FALLBACK_BG.light})`,
+              ...(getCssVar('--color-text', '') && { color: 'var(--color-text)' }),
             },
           },
         },

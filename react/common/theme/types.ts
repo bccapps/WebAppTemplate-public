@@ -8,6 +8,7 @@
  */
 
 import type { ComponentType } from 'react'
+import type { Theme } from '@mui/material/styles'
 
 /** Which shell component wraps the app layout. */
 export type ShellType = 'standard' | 'terminal' | 'amstrad'
@@ -52,6 +53,40 @@ export type ThemeFontDefinition = {
   url?: string
 }
 
+export type ThemeScheme = 'dark' | 'light'
+
+/** The colours a thumbnail of the theme is painted with (plain CSS colours: the thumbnail shows themes that are not loaded). */
+export type ThemeSwatch = {
+  /** The navigation, whatever surrounds the page. */
+  chrome: string
+  /** The page. */
+  page: string
+  /** What is laid on the page: a card, a panel. */
+  surface: string
+  text: string
+  accent: string
+  /** A second colour, for the one mark that makes the theme recognisable. */
+  mark: string
+}
+
+/**
+ * One block of the thumbnail, in a 160 x 100 box: `tone` is the colour of the swatch it takes. Left out of a definition, `shape` is a rectangle.
+ * A `line` is a hairline of `h` (or `w`) units; a `disc` fills the largest circle of its box, a `ring` draws its outline.
+ */
+export type ThemePreviewShape = {
+  x: number
+  y: number
+  w: number
+  h: number
+  tone: keyof ThemeSwatch
+  shape?: 'rect' | 'disc' | 'ring'
+  radius?: number
+  opacity?: number
+}
+
+/** What the theme picker shows of a theme before it is loaded: its colours and a sketch of how it lays the app out (`ThemeGallery`). */
+export type ThemePreview = Record<ThemeScheme, ThemeSwatch> & { layout: readonly ThemePreviewShape[] }
+
 /**
  * A theme definition registered in the ThemeRegistry.
  * - `id` must be unique (kebab-case).
@@ -77,6 +112,18 @@ export type ThemeDefinition = {
   commands?: Record<string, ThemeCommand>
   /** Regions this theme lays out its own way (`ThemeSlot`); every other region keeps the standard version. */
   slots?: ThemeSlots
+  /**
+   * Everything the theme needs on screen before it is shown (its sheets, the first component of its frame), as dynamic imports: a theme that is
+   * not chosen then costs only its definition. The theme is applied once it resolves; if it rejects, the theme in use stays. Without it, the
+   * sheets are imported by the definition itself and the theme applies at once.
+   */
+  load?: () => Promise<unknown>
+  /** The theme's MUI layer, on top of the palette the app read from the tokens. The app calls it where it builds its MUI theme. */
+  mui?: (base: Theme) => Theme
+  /** Colour of the browser's own bar (`<meta name="theme-color">`) while the theme is on, by light / dark. */
+  chromeColor?: Record<ThemeScheme, string>
+  /** Its thumbnail in the theme picker (`ThemeGallery`). */
+  preview?: ThemePreview
   /** Whether this theme can be deleted by users. Built-in themes are protected. */
   builtIn?: boolean
   /**

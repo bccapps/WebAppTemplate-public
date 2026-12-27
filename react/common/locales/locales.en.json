@@ -97,5 +97,11 @@
   "common.donations.admin.saveSuccess": "Donation settings saved.",
   "common.donations.admin.save": "Save",
   "common.theme.default.name": "Default",
-  "common.theme.default.description": "The standard look of the application."
+  "common.theme.default.description": "The standard look of the application.",
+  "common.theme.trial.label": "Theme on trial",
+  "common.theme.trial.tag": "On trial",
+  "common.theme.trial.on": "On trial: {0}",
+  "common.theme.trial.keep": "Keep this theme",
+  "common.theme.trial.back": "Back to {0}",
+  "common.theme.loadFailed": "This theme could not be loaded. The look has not changed: check your connection, then try again."
 }

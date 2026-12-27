@@ -13,7 +13,8 @@ import type { ThemeDefinition } from './types'
 export type VisualThemeContextValue = {
   activeTheme: ThemeDefinition
   availableThemes: ThemeDefinition[]
-  setTheme: (id: string) => void
+  /** Applies a theme and keeps it. The provider's one resolves once the page wears the theme (`VisualThemeService.setTheme`). */
+  setTheme: (id: string) => void | Promise<void>
   isEnabled: boolean
 }
 

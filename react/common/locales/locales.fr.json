@@ -97,5 +97,11 @@
   "common.donations.admin.saveSuccess": "Réglages de don enregistrés.",
   "common.donations.admin.save": "Enregistrer",
   "common.theme.default.name": "Par défaut",
-  "common.theme.default.description": "L'apparence standard de l'application."
+  "common.theme.default.description": "L'apparence standard de l'application.",
+  "common.theme.trial.label": "Thème à l'essai",
+  "common.theme.trial.tag": "À l'essai",
+  "common.theme.trial.on": "À l'essai : {0}",
+  "common.theme.trial.keep": "Garder ce thème",
+  "common.theme.trial.back": "Revenir à {0}",
+  "common.theme.loadFailed": "Ce thème n'a pas pu être chargé. L'apparence n'a pas changé : vérifiez votre connexion, puis réessayez."
 }
