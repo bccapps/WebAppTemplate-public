@@ -60,9 +60,9 @@ DI_BUILDER_CONTEXT=""
 DI_LAST_REF=""
 DI_LAST_DIGEST=""
 
-# Variables the caller's environment (Ansible, Agent Hub, a shell) may set and that back/.env, sourced by deploy-full.sh,
-# must NOT silently override: snapshot before the source, restore after.
-DI_CALLER_VARS="DEPLOY_REGISTRY DEPLOY_REGISTRY_PUSH DEPLOY_BUILDER DEPLOY_BUILDER_HOST DEPLOY_BUILDER_SSH_PORT DEPLOY_BUILDER_SSH_KEY_FILE DEPLOY_IMAGE_TAG DEPLOY_PLATFORM DEPLOY_BACK_HOSTS DEPLOY_FRONT_HOSTS DEPLOY_MANAGE_UFW"
+# Variables the caller's environment (Ansible, Agent Hub, a shell) may set and that back/.env, loaded by deploy-full.sh,
+# must NOT silently override: snapshot before the load, restore after. (DEPLOY_GIT_REF and the like are never taken from the file: lib/env-file.mjs.)
+DI_CALLER_VARS="DEPLOY_FROM_MAIN DEPLOY_FROM_MAIN_COPY DEPLOY_REGISTRY DEPLOY_REGISTRY_PUSH DEPLOY_BUILDER DEPLOY_BUILDER_HOST DEPLOY_BUILDER_SSH_PORT DEPLOY_BUILDER_SSH_KEY_FILE DEPLOY_IMAGE_TAG DEPLOY_PLATFORM DEPLOY_BACK_HOSTS DEPLOY_FRONT_HOSTS DEPLOY_MANAGE_UFW"
 
 di_snapshot_caller_env() {
   local v

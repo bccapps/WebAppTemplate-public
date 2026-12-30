@@ -63,7 +63,8 @@ if [ ! -f "$DUMP_FILE" ]; then echo "Dump file not found: $DUMP_FILE" >&2; exit 
 
 # Load env from back/.env
 if [ -f ./back/.env ]; then
-  set -a; . ./back/.env; set +a
+  source "${SCRIPT_DIR}/lib/env-file.sh"
+  load_env_file ./back/.env || exit 1
 fi
 
 DB_NAME="${DB_NAME:-${DB_NAME:-postgres}}"

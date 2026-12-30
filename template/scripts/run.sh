@@ -83,6 +83,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
 cd "${PROJECT_ROOT}"
 
@@ -109,10 +110,7 @@ require_env_file() {
 load_env() {
   local env_file="$1"
   require_env_file "${env_file}"
-  set -a
-  # shellcheck disable=SC1090
-  source "${env_file}"
-  set +a
+  load_env_file "${env_file}"
 }
 
 wait_for_postgres() {

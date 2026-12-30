@@ -21,9 +21,9 @@
  * This script reads the modules a stack links (`shared-modules.json`, resolved through lib-roots.mjs, as build-package.mjs does),
  * collects their `requiredEnv`, and checks that every variable has a non-blank value in the given env file(s) or, unless
  * `--no-process-env`, in the process environment. A file that defines the variable wins over the process environment (env-cmd and
- * `source` behave so). `--no-process-env` is for a deploy: the env file is what ships to the host, the deploying shell's environment does not.
- * A required value written in a file with `${` or `$(` outside single quotes is refused too: docker compose interpolates `${VAR}` and
- * the scripts that `source` the file run `$(...)`, so the app would get another value than the one written (single quotes keep it literal).
+ * `load_env_file` behave so). `--no-process-env` is for a deploy: the env file is what ships to the host, the deploying shell's environment does not.
+ * A required value written in a file with `${` or `$(` outside single quotes is refused too: docker compose interpolates `${VAR}`,
+ * and the scripts refuse `$(...)` (`lib/env-file.mjs`), so the app would get another value than the one written (single quotes keep it literal).
  *
  * Usage (run from anywhere, `--root` defaults to the current directory = the project root):
  *     node scripts/check-required-env.mjs back [--root <projectRoot>] [--no-process-env] <envFile...>

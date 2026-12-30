@@ -35,9 +35,8 @@ if [[ ! -f ./back/.env ]]; then
   exit 1
 fi
 
-set -a
-source ./back/.env
-set +a
+source "${SCRIPT_DIR}/lib/env-file.sh"
+load_env_file ./back/.env || exit 1
 
 REMOTE_USER="${REMOTE_USER:?REMOTE_USER is required}"
 REMOTE_SSH_PORT="${REMOTE_SSH_PORT:?REMOTE_SSH_PORT is required}"

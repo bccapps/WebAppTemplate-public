@@ -49,13 +49,15 @@
 #   resolve_compose_override_path       sets COMPOSE_OVERRIDE_PATH ("" = none); exits 1 on a missing explicit file, a path
 #                                       outside the project, or an environment COMPOSE_FILE (it would replace the file list
 #                                       Compose builds, override included). Call it before anything is built or started.
-#   override_preflight <back env file>  run.sh: resolve_compose_override_path with that env file sourced (in a subshell), so
+#   override_preflight <back env file>  run.sh: resolve_compose_override_path with that env file read (in a subshell), so
 #                                       a missing explicit file stops BEFORE the library sync, like harden_preflight.
 #   stage_compose_override <context>    copies the override (rewritten) to <context>/docker-compose.override.yml and sets
 #                                       STAGED_COMPOSE_OVERRIDE (its path, "" = none); removes a stale one.
 # =============================================================================
 
 HARDENED_COMPOSE_FILE="scripts/docker-compose-hardened.yml"
+
+declare -F load_env_file >/dev/null || source "$(dirname "${BASH_SOURCE[0]}")/env-file.sh"
 
 cf_harden_requested() {
   local raw
@@ -166,8 +168,7 @@ override_preflight() {
   local file="${1:-}"
   (
     if [[ -n "${file}" && -f "${file}" ]]; then
-      # shellcheck disable=SC1090 # the env file of the deployment, sourced as deploy-full.sh does
-      source "${file}" >/dev/null 2>&1 || true
+      load_env_file "${file}" || exit 1
     fi
     resolve_compose_override_path
   ) || exit 1
