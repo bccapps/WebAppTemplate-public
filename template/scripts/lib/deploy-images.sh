@@ -172,10 +172,11 @@ di_ref() { printf '%s/%s/%s:%s' "$1" "${PROJECT_NAME}" "$2" "$3"; }
 di_load_compose_model() {
   DI_CONFIG_JSON="${BUILD_CONTEXT_DIR}/.compose-model.json"
   local raw="${BUILD_CONTEXT_DIR}/.compose-config.err"
-  # `compose config` inlines env_file values: only the build model (build / image / profiles per service) is kept, never the
-  # environment of the services, which carries the secrets.
+  # `compose config` inlines the env_file values, which carry the secrets, and wants the file of EVERY service, also of the side a
+  # `--target` run does not stage (front/.env with --target=back): `--no-env-resolution` leaves these files alone. Only the build
+  # model (build / image / profiles per service) is kept, never the environment of the services.
   if ! docker compose --project-directory "${BUILD_CONTEXT_DIR}" --project-name "${COMPOSE_PROJECT_NAME}" \
-      config --format json 2>"${raw}" \
+      config --no-env-resolution --format json 2>"${raw}" \
     | python3 -c '
 import json, sys
 cfg = json.load(sys.stdin)

@@ -75,6 +75,12 @@ case "$cmd" in
     echo "COMPOSE_ENV[$sub]: BACK_NODE_ROLE=\${BACK_NODE_ROLE:-}" >> "$STUB_LOG"
     case "$sub" in
       config)
+        # like Compose: the env_file of every service must exist, unless told not to read them
+        case "$*" in *--no-env-resolution*) ;; *)
+          for side in back front; do
+            [ -f "$dir/$side/.env" ] || { echo "env file $dir/$side/.env not found: no such file or directory" >&2; exit 1; }
+          done ;;
+        esac
         # the staged compose project as \`docker compose config --format json\` prints it (env_file values inlined = secrets)
         printf '{"services":{"back":{"build":{"context":"%s/back","dockerfile":"Dockerfile","args":{"APP_RUNTIME_DIR":"shared"}},"image":"testapp_back:latest","environment":{"JWT_SECRET":"s3cret-do-not-keep"}},"back-worker":{"image":"testapp_back:latest"},"front":{"build":{"context":"%s/front","dockerfile":"Dockerfile","args":{"NODE_PORT":"9741"}}},"voice-engine":{"profiles":["voice"],"build":{"context":"%s/voice-engine"}},"db":{"image":"postgres:17-alpine"}}}' "$dir" "$dir" "$dir" \
           | { if [ -n "\${STUB_WORKER_BUILD:-}" ]; then sed 's#"back-worker":{"image":"testapp_back:latest"}#"back-worker":{"image":"testapp_worker:latest","build":{"context":"/tmp/worker","dockerfile":"Dockerfile.worker"}}#'; else cat; fi; }

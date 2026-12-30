@@ -253,6 +253,17 @@ test('the compose model kept on disk never holds the secrets that `compose confi
   } finally { p.cleanup(); }
 });
 
+test('--target=back works without the env file of the front, which it does not stage', () => {
+  const p = registryProject();
+  try {
+    const r = p.run(['prod', '--no-update-common', '--target=back', '--build'], { KEEP_BUILD_CONTEXT: '1' });
+    assert.equal(r.status, 0, r.out);
+    assert.doesNotMatch(r.out, /docker compose config failed/);
+    const ctxDir = readdirSync(p.root).find((d) => d.startsWith('testapp-build-context.'));
+    assert.equal(existsSync(path.join(p.root, ctxDir, 'front/.env')), false);
+  } finally { p.cleanup(); }
+});
+
 test('an image context that is neither a whitelist nor excludes .env is refused for a registry', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'di-ign-'));
   try {
