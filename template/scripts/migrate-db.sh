@@ -58,6 +58,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
 cd "${PROJECT_ROOT}"
 
@@ -94,7 +95,7 @@ fi
 # Load env for remote settings (remote host, ssh, context). Defaults to
 # back/.env; pass BACK_ENV_FILE=./back/.env.preprod (etc.) to target a
 # different environment than production — see run.sh's cmd_preprod/cmd_prod.
-source "${BACK_ENV_FILE}"
+load_env_file "${BACK_ENV_FILE}" --no-export || exit 1
 
 # ---------------------------------------------------------------------------
 # DB_ENGINE: determines compose file and self-hosted DB behaviour

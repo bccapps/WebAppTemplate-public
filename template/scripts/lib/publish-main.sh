@@ -50,8 +50,8 @@ pm_confirm() {
 
 pm_publish_sync() {
   local from_main head branch missing publishable=0 core there here
-  # shellcheck disable=SC1090 # the env file of the deployment, sourced as deploy-full.sh does
-  from_main="$(set +eu; source "$1" >/dev/null 2>&1; printf '%s' "${DEPLOY_FROM_MAIN:-}" | tr '[:upper:]' '[:lower:]')"
+  # A refused env file: the deploy itself stops on it, and says why.
+  from_main="$(load_env_file "$1" >/dev/null 2>&1 || true; printf '%s' "${DEPLOY_FROM_MAIN:-}" | tr '[:upper:]' '[:lower:]')"
   [[ "${from_main}" =~ ^(1|true|on|yes)$ ]] || return 0
   git fetch -q origin main 2>/dev/null || return 0   # no network: the deploy itself says it
   head="$(git rev-parse HEAD)"

@@ -42,19 +42,12 @@ warn()  { printf "${YELLOW}==> %s${NC}\n" "$*"; }
 err()   { printf "${RED}==> %s${NC}\n" "$*" >&2; }
 
 # ---------- Load env ----------
-load_env_file() {
-  local f="$1"
-  if [[ -f "${f}" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "${f}"
-    set +a
-  fi
-}
+source "${SCRIPT_DIR}/lib/env-file.sh"
 
 # Load env files that might contain R2 credentials
-load_env_file "${PROJECT_ROOT}/front/.env"
-load_env_file "${PROJECT_ROOT}/back/.env"
+for env_file in "${PROJECT_ROOT}/front/.env" "${PROJECT_ROOT}/back/.env"; do
+  if [[ -f "${env_file}" ]]; then load_env_file "${env_file}" || exit 1; fi
+done
 
 # ---------- Validate required vars ----------
 ACCOUNT_ID="${CLOUDFLARE_ACCOUNT_ID:-${R2_ACCOUNT_ID:-}}"

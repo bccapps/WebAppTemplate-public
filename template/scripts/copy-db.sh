@@ -25,10 +25,8 @@ cd "${PROJECT_ROOT}"
 # Auto-load back/.env if present so DB_SSL* vars are available
 ENV_FILE="./back/.env"
 if [[ -f "${ENV_FILE}" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "${ENV_FILE}"
-  set +a
+  source "${SCRIPT_DIR}/lib/env-file.sh"
+  load_env_file "${ENV_FILE}" || exit 1
 fi
 
 usage() {

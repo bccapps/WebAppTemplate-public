@@ -66,6 +66,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPT_PATH="${SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 cd "${PROJECT_ROOT}"
 
 # ---------- Colours ----------
@@ -116,10 +117,7 @@ fi
 [[ ! -f "$ENV_FILE" ]] && err "Env file not found: $ENV_FILE"
 
 # ---------- Load env ----------
-set -a
-# shellcheck disable=SC1090
-source "$ENV_FILE"
-set +a
+load_env_file "$ENV_FILE" || exit 1
 
 info "Loaded env from $ENV_FILE"
 resolve_db_engine

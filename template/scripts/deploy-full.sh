@@ -90,6 +90,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Physical template root (scripts/ is a symlink into front/.libs/apptemplate): back|front/Dockerfile.prebuilt live there.
 TEMPLATE_ROOT="$(dirname "$(dirname "$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${BASH_SOURCE[0]}")")")"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
 source "${SCRIPT_DIR}/lib/deploy-images.sh"
 cd "${PROJECT_ROOT}"
@@ -134,7 +135,7 @@ fi
 # Everything defaults to OFF so projects that set none of these get byte-for-byte
 # today's behavior: the hook is never called, no new failure mode exists.
 #   RUNNER_PROVISION=1            master switch (also settable per-project in back/.env,
-#                                 which this script sources with `set -a` above).
+#                                 which this script loads below).
 #   RUNNER_PROVISION_HOOK=...     project-owned executable receiving its context via
 #                                 RUNNER_* env (see the call site at the end of
 #                                 deploy_back_host). Missing/non-executable = skip with info.
@@ -170,7 +171,7 @@ BACK_BUILD_HOOK="${BACK_BUILD_HOOK:-./scripts-local/stage-runner-dist.sh}"
 # none; an explicit path that is not an executable file stops the deploy. Never run for a rollback (it builds nothing).
 # The hook may also set variables for the rest of the deploy: it appends `NAME=value` lines (plain values, no quotes, `$` or backticks) to
 # the file named by $PRE_DEPLOY_ENV_FILE, which are exported once it succeeded (e.g. VOICE_ENGINE_VERSION=main).
-# (resolved where it runs, below: back/.env, sourced after this point, may set PRE_DEPLOY_HOOK)
+# (resolved where it runs, below: back/.env, loaded after this point, may set PRE_DEPLOY_HOOK: a relative path, inside the project)
 
 # ======================
 # LOGGING
@@ -201,11 +202,10 @@ BACK_ENV_FILE="${BACK_ENV_FILE:-./back/.env}"
 FRONT_ENV_FILE="${FRONT_ENV_FILE:-./front/.env}"
 
 # Export all vars from back env so compose interpolation works without a root .env
-# (a DEPLOY_* value given by the caller — Ansible, Agent Hub, a shell — is kept over the one of the file: lib/deploy-images.sh)
+# (a DEPLOY_* value given by the caller — Ansible, Agent Hub, a shell — is kept over the one of the file: lib/deploy-images.sh).
+# The file is read as data (lib/env-file.sh): it sets values, it never runs a command nor chooses another git ref to deploy.
 di_snapshot_caller_env
-set -a
-source "${BACK_ENV_FILE}"
-set +a
+load_env_file "${BACK_ENV_FILE}" || exit 1
 di_restore_caller_env
 COMPOSE_PROJECT_NAME="${PROJECT_NAME:?PROJECT_NAME is required}"
 
@@ -240,12 +240,24 @@ if [[ "${ROLLBACK_MODE}" != "1" && -z "${DEPLOY_FROM_MAIN_TREE:-}" ]] \
   dfm_run "$@"
 fi
 
+# In the tree of a recorded commit, a program or a compose file named by the env file must be one that commit holds, as it holds it: the tree also
+# has files copied from the working copy (env files, keys, packages), which anyone working there can write.
+assert_recorded() {          # <variable> <path>
+  [[ -n "${DEPLOY_FROM_MAIN_TREE:-}" && -e "$2" ]] || return 0
+  local dir name
+  dir="$(cd "$(dirname -- "$2")" && pwd -P)" && name="$(basename -- "$2")" \
+    && git -C "${dir}" ls-files --error-unmatch -- "${name}" >/dev/null 2>&1 && git -C "${dir}" diff --quiet HEAD -- "${name}" 2>/dev/null && return 0
+  err "$1: $2 is not a file of the commit being deployed. Commit and push it first. Nothing was deployed."
+  exit 1
+}
+
 # ── Pre-deploy hook (PRE_DEPLOY_HOOK above): after the DEPLOY_FROM_MAIN clone, before anything is resolved, built or uploaded ──
 PRE_DEPLOY_HOOK_EXPLICIT=0
 [[ -z "${PRE_DEPLOY_HOOK+x}" ]] || PRE_DEPLOY_HOOK_EXPLICIT=1
 PRE_DEPLOY_HOOK="${PRE_DEPLOY_HOOK-./scripts-local/pre-deploy.sh}"
 if [[ "${ROLLBACK_MODE}" != "1" && -n "${PRE_DEPLOY_HOOK}" ]]; then
   if [[ -f "${PRE_DEPLOY_HOOK}" && -x "${PRE_DEPLOY_HOOK}" ]]; then
+    assert_recorded PRE_DEPLOY_HOOK "${PRE_DEPLOY_HOOK}"
     PRE_DEPLOY_ENV_FILE="$(mktemp "${TMPDIR:-/tmp}/${COMPOSE_PROJECT_NAME}-pre-deploy-env.XXXXXX")"
     export PRE_DEPLOY_ENV_FILE
     info "[LOCAL] Pre-deploy hook ${PRE_DEPLOY_HOOK}"
@@ -496,8 +508,13 @@ NO_CACHE_FLAG=""
 [[ "${FORCE_REBUILD}" == "1" ]] && NO_CACHE_FLAG="--no-cache"
 resolve_db_engine
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
+assert_recorded COMPOSE_FILE_NAME "${COMPOSE_FILE_PATH}"
 assert_compose_matches_db_engine "${COMPOSE_FILE_PATH}"
 resolve_compose_override_path
+[[ -z "${COMPOSE_OVERRIDE_PATH}" ]] || assert_recorded COMPOSE_OVERRIDE_FILE "${COMPOSE_OVERRIDE_PATH}"
+# Now, not at the end of the build: nothing is built for a deploy that would stop there.
+[[ -z "${BACK_BUILD_HOOK:-}" ]] || assert_recorded BACK_BUILD_HOOK "${BACK_BUILD_HOOK}"
+[[ "${RUNNER_PROVISION:-0}" != "1" ]] || assert_recorded RUNNER_PROVISION_HOOK "${RUNNER_PROVISION_HOOK}"
 if [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${VOICE_ENGINE_FROM_MAIN}" -eq 1 && "${DEPLOY_TARGET}" != "front" && -z "${COMPOSE_OVERRIDE_PATH}" ]]; then
   err "VOICE_ENGINE_VERSION=main needs a project compose override (COMPOSE_OVERRIDE_FILE, default scripts-local/docker-compose.override.yml) that gives voice-engine its build context: none is in use. Nothing was deployed."
   exit 1
@@ -592,7 +609,7 @@ if [[ "${IS_SQLITE_DB}" -eq 1 && "${DEPLOY_TARGET}" != "front" ]]; then
     echo "Error: DB_ENGINE=sqlite supports a single back host (BACK_HOSTS='${BACK_HOSTS_RAW}')." >&2
     exit 1
   fi
-  [[ "${BACK_REPLICAS:-1}" -gt 1 ]] && echo "Warning: DB_ENGINE=sqlite with BACK_REPLICAS=${BACK_REPLICAS}: replicas share one SQLite file (writes are serialized); prefer BACK_REPLICAS=1." >&2
+  [[ "${BACK_REPLICAS:-1}" =~ ^[0-9]+$ && "${BACK_REPLICAS:-1}" -gt 1 ]] && echo "Warning: DB_ENGINE=sqlite with BACK_REPLICAS=${BACK_REPLICAS}: replicas share one SQLite file (writes are serialized); prefer BACK_REPLICAS=1." >&2
 fi
 
 # VOICE_ENGINE=on, checked here (compose file and hosts are known) and before any host is touched: the engine's models and
@@ -2567,9 +2584,7 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
 
   # Load front env to pick up CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_PAGES_BRANCH
   if [[ -f "${FRONT_ENV_FILE}" ]]; then
-    set -a
-    source "${FRONT_ENV_FILE}"
-    set +a
+    load_env_file "${FRONT_ENV_FILE}" || exit 1
   fi
 
   # Use per-project Cloudflare credentials if set (avoids relying on global wrangler login)

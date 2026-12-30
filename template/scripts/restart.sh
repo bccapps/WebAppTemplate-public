@@ -37,6 +37,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
 cd "${PROJECT_ROOT}"
 
@@ -68,7 +69,7 @@ done
 load_env() {
   local file="$1"
   [[ -f "${file}" ]] || err "Env file not found: ${file}"
-  set -a; source "${file}"; set +a
+  load_env_file "${file}" || exit 1
 }
 
 # ---------- SSH helper ----------
@@ -193,12 +194,12 @@ case "${ENV}" in
   preprod)
     _front_env="./front/.env.preprod"
     [[ ! -f "${_front_env}" ]] && _front_env="./front/.env"
-    [[ -f "${_front_env}" ]] && { set -a; source "${_front_env}"; set +a; }
+    [[ -f "${_front_env}" ]] && { load_env_file "${_front_env}" || exit 1; }
     restart_remote "./back/.env.preprod" back back-worker back-lb front
     ;;
 
   prod)
-    [[ -f "./front/.env" ]] && { set -a; source "./front/.env"; set +a; }
+    [[ -f "./front/.env" ]] && { load_env_file "./front/.env" || exit 1; }
     restart_remote "./back/.env" back back-worker back-lb front
     ;;
 

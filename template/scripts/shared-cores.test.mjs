@@ -26,7 +26,7 @@ const REPO = path.resolve(path.dirname(realpathSync(fileURLToPath(import.meta.ur
 const PUBLIC_FILES = [
   'template/scripts/update_common.sh', 'template/scripts/lib/git-paths.sh', 'template/scripts/lib/shared-cores.sh',
   'nest/conversation/scripts/vendor-core.mjs',
-  'template/scripts/run.sh', 'template/scripts/lib/db-engine.sh', 'template/scripts/lib/compose-file.sh', 'template/scripts/lib/publish-main.sh',
+  'template/scripts/run.sh', 'template/scripts/lib/db-engine.sh', 'template/scripts/lib/env-file.sh', 'template/scripts/lib/env-file.mjs', 'template/scripts/lib/compose-file.sh', 'template/scripts/lib/publish-main.sh',
 ];
 const NO_TOOLS = ['bash', 'git', 'tar'].some((t) => spawnSync(t, ['--version']).error) ? 'bash, git or tar not installed' : false;
 
