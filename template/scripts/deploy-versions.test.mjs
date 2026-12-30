@@ -683,6 +683,9 @@ test('cloud database (sync): dumped from this machine by backup-db.sh before the
     const state = JSON.parse(lines.find((l) => l.startsWith('STATE_JSON: ')).slice('STATE_JSON: '.length));
     assert.equal(state.dbBackup, '', 'no server-side backup recorded for a rollback --restore-db');
 
+    // the folder may be a link to the project's one (deploy from a clean clone, lib/deploy-from-main.sh)
+    renameSync(dir, `${dir}.real`);
+    symlinkSync(`${dir}.real`, dir);
     writeFileSync(p.log, '');
     r = p.run(['prod', '--no-update-common', '--target=back']);
     assert.equal(r.status, 0, r.out);
