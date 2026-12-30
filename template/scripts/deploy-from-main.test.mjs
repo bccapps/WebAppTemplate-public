@@ -107,6 +107,7 @@ rec="$FAKE_RECORD"
 } > "$rec"
 mkdir -p "$rec.tree" && /bin/cp -RP . "$rec.tree/" && rm -rf "$rec.tree/.git"
 git submodule status --recursive > "$rec.subs"
+if [ -n "\${FAKE_DUMP:-}" ]; then ls ./backups/deploy-prod > "$rec.dumps" 2>/dev/null; mkdir -p "$(dirname "$FAKE_DUMP")" && echo dump > "$FAKE_DUMP"; fi
 if [ -n "\${FAKE_SLEEP:-}" ]; then echo ready > "$rec.ready"; sleep "$FAKE_SLEEP"; fi
 exit "\${FAKE_RC:-0}"
 `;
@@ -116,7 +117,7 @@ exit "\${FAKE_RC:-0}"
  * changes, a stash entry, ignored inputs, node_modules, a library mount moved past what main records, an unpushed local
  * main commit, and a newer origin/main pushed from elsewhere (the working copy's origin/main is stale).
  */
-function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '' } = {}) {
+function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '', tracked = {} } = {}) {
   const base = realpathSync(mkdtempSync(path.join(tmpdir(), 'dfm-')));
   const env = makeEnv(base);
   const R = path.join(base, 'remotes');
@@ -140,6 +141,7 @@ function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '' } = {
   const app = path.join(base, 'seed-app');
   git(base, ['init', '-q', app], env);
   write(path.join(app, '.gitignore'), 'node_modules\ndist\n.env*\n!.env.example\n/backups/\nmodules_shared\n*.tgz\nkeys/\ncerts/\n');
+  for (const [f, c] of Object.entries(tracked)) write(path.join(app, f), c);
   write(path.join(app, 'back/src/main.ts'), 'export const where = "main";\n');
   write(path.join(app, 'back/package.json'), '{"name":"back"}\n');
   write(path.join(app, 'back/package-lock.json'), '{"lockfileVersion":3,"v":"main"}\n');
@@ -161,6 +163,7 @@ function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '' } = {
     }
   }
   git(app, ['add', '-A'], env);
+  if (Object.keys(tracked).length) git(app, ['add', '-f', ...Object.keys(tracked)], env);
   git(app, ['submodule', 'add', '-q', path.join(R, 'lib.git'), 'back/.libs/vx-lib'], env);
   git(app, ['submodule', 'update', '--init', '--recursive', '-q'], env);
   git(app, ['commit', '-qm', 'app main 1'], env);
@@ -526,6 +529,45 @@ dfmTest('OFF: DEPLOY_FROM_MAIN unset deploys the working copy as before (no fetc
     const log = readFileSync(s.env.STUB_LOG, 'utf8');
     assert.match(log, /HOOK_MAIN_TS=export const where = "dev";/, 'the working copy is what gets built');
     assert.match(log, /HOOK_FILES=.*agent-new\.ts/, 'including its untracked files, as before');
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+// The dump of a cloud database is written by the deploy itself into ./backups/deploy-<env>: it is the only copy.
+for (const [label, engine, tracked] of [
+  ['cloud database', 'supabase', {}],
+  ['cloud database, main tracks other files in backups/', 'supabase', { 'backups/graphs/a.txt': 'tracked\n' }],
+  ['sqlite, main tracks other files in backups/', 'sqlite', { 'backups/graphs/a.txt': 'tracked\n' }],
+]) {
+  dfmTest(`backups: ${label}: what the deploy writes in ./backups/deploy-prod outlives the temporary tree`, () => {
+    const s = makeScenario({ engine, tracked });
+    const dir = path.join(s.wc, 'backups/deploy-prod');
+    write(path.join(dir, 'testapp_pre-old.sql.gz'), 'previous dump\n');
+    const r = runDeploy(s, ['--target=back'], { FAKE_DUMP: './backups/deploy-prod/testapp_pre-new.sql.gz' });
+    try {
+      assert.equal(r.status, 0, r.out);
+      assert.deepEqual(tmpEntries(s), [], 'temporary tree removed');
+      assert.deepEqual(readdirSync(dir).sort(), ['testapp_pre-new.sql.gz', 'testapp_pre-old.sql.gz']);
+      assert.equal(readFileSync(`${s.record}.dumps`, 'utf8').trim(), 'testapp_pre-old.sql.gz', 'the deploy sees the dumps already there');
+      for (const [f, c] of Object.entries(tracked)) {
+        assert.equal(readFileSync(path.join(`${s.record}.tree`, f), 'utf8'), c, 'tracked file of main shipped');
+        assert.equal(readFileSync(path.join(s.wc, f), 'utf8'), c, 'and untouched in the working copy');
+      }
+    } finally { rmSync(s.base, { recursive: true, force: true }); }
+  });
+}
+
+dfmTest('backups: main tracks the dump folder itself: stops before the deploy; no link when no dump is written', () => {
+  const s = makeScenario({ engine: 'supabase', tracked: { 'backups/deploy-prod/old.txt': 'tracked\n' } });
+  try {
+    const r = runDeploy(s, ['--target=back']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /tracks backups\/deploy-prod\/: .*nothing was deployed/);
+    assert.ok(!existsSync(s.record), 'the deploy never started');
+    for (const [args, env] of [[['--target=front'], {}], [['--target=back'], { DEPLOY_CLOUD_DB_BACKUP: '0' }]]) {
+      assert.equal(runDeploy(s, args, env).status, 0);
+      assert.ok(!lstatSync(path.join(`${s.record}.tree`, 'backups/deploy-prod')).isSymbolicLink());
+      rmSync(`${s.record}.tree`, { recursive: true, force: true });
+    }
   } finally { rmSync(s.base, { recursive: true, force: true }); }
 });
 

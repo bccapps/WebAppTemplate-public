@@ -300,7 +300,8 @@ dv_recent_cloud_dump() {
   local dir="$1" min_age
   min_age="$(dv_int_setting DEPLOY_DB_BACKUP_MIN_AGE_HOURS 72)"
   [[ "${min_age}" -gt 0 && -d "${dir}" ]] || return 0
-  find "${dir}" -maxdepth 1 -name "${PROJECT_NAME}_pre-*.sql.gz" -mmin -$((min_age * 60)) -exec ls -1t {} + 2>/dev/null \
+  # -H: the folder is a link to the project's in a deploy from a clean clone (dfm_link_backups)
+  find -H "${dir}" -maxdepth 1 -name "${PROJECT_NAME}_pre-*.sql.gz" -mmin -$((min_age * 60)) -exec ls -1t {} + 2>/dev/null \
     | head -n 1 || true
 }
 
@@ -531,7 +532,7 @@ dv_download_backups() {
       continue
     fi
     if ! dv_backup_forced && [[ "${min_age}" -gt 0 ]]; then
-      recent="$(find "${dir}" -maxdepth 1 -name "${pattern}" ! -name '*.part' -mmin -$((min_age * 60)) 2>/dev/null | head -n 1)"
+      recent="$(find -H "${dir}" -maxdepth 1 -name "${pattern}" ! -name '*.part' -mmin -$((min_age * 60)) 2>/dev/null | head -n 1)"
       if [[ -n "${recent}" ]]; then
         echo "==> [BACK:${DV_HOST}] A local backup copy younger than ${min_age} h exists (${recent}) — not copied again"
         continue

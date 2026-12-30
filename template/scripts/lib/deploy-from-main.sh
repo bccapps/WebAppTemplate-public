@@ -322,19 +322,25 @@ dfm_provide_node_modules() {
   warn "[main] ${stack}: could not reuse the working copy's node_modules — npm install into the clean tree"
 }
 
-# 3d. The local copies of the database backups (./backups/deploy-<env>/, lib/deploy-versions.sh) must outlive the tree,
-# and the deploy must see the copies already there (age and count rules): ./backups of the tree links to the project's.
-# Only for an engine that has them (SQLite, self-hosted Postgres) and when the back is deployed.
+# 3d. The local database backups (./backups/deploy-<env>/, lib/deploy-versions.sh) must outlive the tree, and the deploy
+# must see those already there (age and count rules): the tree links to the project's folder. That is ./backups as a
+# whole, or only ./backups/deploy-<env> when the ref tracks other files in backups/. Nothing to link when the back is not
+# deployed or no local backup is written: a copy of the server's one (SQLite, self-hosted Postgres) unless
+# DEPLOY_DB_BACKUP_DOWNLOAD=0, the dump itself (cloud database: its ONLY copy) unless DEPLOY_CLOUD_DB_BACKUP=0.
 dfm_link_backups() {
   local rel
-  [[ "${DEPLOY_DB_BACKUP_DOWNLOAD:-1}" != "0" && "${DEPLOY_TARGET:-all}" != "front" ]] || return 0
-  [[ "${IS_SQLITE_DB:-0}" -eq 1 || "${IS_SELF_HOSTED_DB:-0}" -eq 1 ]] || return 0
+  [[ "${DEPLOY_TARGET:-all}" != "front" ]] || return 0
+  if [[ "${IS_SQLITE_DB:-0}" -eq 1 || "${IS_SELF_HOSTED_DB:-0}" -eq 1 ]]; then
+    [[ "${DEPLOY_DB_BACKUP_DOWNLOAD:-1}" != "0" ]] || return 0
+  else
+    [[ "${DEPLOY_CLOUD_DB_BACKUP:-1}" != "0" ]] || return 0
+  fi
   rel="$(dv_local_backup_dir)"
   rel="${rel#./}"
-  rel="${rel%%/*}"
+  [[ -e "${DFM_ROOT}/${rel%%/*}" || -L "${DFM_ROOT}/${rel%%/*}" ]] || rel="${rel%%/*}"
   if [[ -e "${DFM_ROOT}/${rel}" || -L "${DFM_ROOT}/${rel}" ]]; then
-    warn "main tracks ${rel}/: the local database backup copies of this deploy stay in the temporary tree"
-    return 0
+    err "${DFM_LABEL} tracks ${rel}/: the database backups of this deploy would be deleted with the temporary tree. Untrack that folder; nothing was deployed."
+    return 1
   fi
   mkdir -p "${PROJECT_ROOT}/${rel}" || return 1
   ln -s "$(cd "${PROJECT_ROOT}/${rel}" && pwd -P)" "${DFM_ROOT}/${rel}"
