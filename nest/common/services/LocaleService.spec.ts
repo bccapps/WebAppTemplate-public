@@ -9,6 +9,8 @@
 
 import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { LocaleService } from './LocaleService';
 
 describe('LocaleService.getAllLocales — memoized, ?lang filter (PERFORMANCE_PLAN.md §1.3)', () => {
@@ -61,6 +63,44 @@ describe('LocaleService.getAllLocales — memoized, ?lang filter (PERFORMANCE_PL
   it('an unknown lang returns an empty object rather than throwing', async () => {
     const result = await service.getAllLocales('zz-not-a-real-lang');
     expect(result).toEqual({});
+  });
+});
+
+describe('LocaleService — many files', () => {
+  let root: string;
+  const build = (files: string[], all: boolean) =>
+    (new LocaleService() as unknown as { buildLocalePayload(paths: string[], all: boolean): Record<string, Record<string, unknown>> }).buildLocalePayload(files, all);
+  const write = (dir: string, name: string, texts: Record<string, string>): string => {
+    fs.mkdirSync(path.join(root, dir), { recursive: true });
+    const file = path.join(root, dir, name);
+    fs.writeFileSync(file, JSON.stringify(texts));
+    return file;
+  };
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'locales-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('merges the files of a language in order, the later one winning, per language or per category', () => {
+    const files = [write('a', 'common.fr.json', { x: 'un', y: 'deux' }), write('b', 'common.fr.json', { y: 'DEUX', z: 'trois' }), write('b', 'other.en.json', { x: 'one' })];
+    expect(build(files, true)).toEqual({ fr: { x: 'un', y: 'DEUX', z: 'trois' }, en: { x: 'one' } });
+    expect(build(files, false)).toEqual({ common: { fr: { x: 'un', y: 'DEUX', z: 'trois' } }, other: { en: { x: 'one' } } });
+  });
+
+  it('fills one dictionary instead of copying it at each file (a copy per file blocked a hub for 4 s)', () => {
+    const files = Array.from({ length: 300 }, (_unused, n) => write(`m${n}`, 'mod.fr.json', Object.fromEntries(Array.from({ length: 100 }, (_key, k) => [`m${n}_${k}`, 'texte']))));
+    const assign = jest.spyOn(Object, 'assign');
+    try {
+      const { fr } = build(files, true);
+      expect(Object.keys(fr)).toHaveLength(30_000);
+      expect(new Set(assign.mock.calls.map(([target]) => target)).size).toBe(1);
+    } finally {
+      assign.mockRestore();
+    }
   });
 });
 
