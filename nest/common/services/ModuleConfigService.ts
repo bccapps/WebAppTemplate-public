@@ -15,6 +15,7 @@ import { CryptService } from './CryptService';
 import { FunctionalException } from '../exceptions/FunctionalException';
 import { toBooleanString, validateConfigFieldValue } from '../utils/configValueValidation';
 import {
+  CONFIG_PROOF_FIELD,
   ModuleConfigSchema,
   ModuleConfigWithValues,
   ConfigFieldSchema,
@@ -153,13 +154,18 @@ export class ModuleConfigService {
     return results;
   }
 
-  async updateModuleConfig(moduleId: string, values: Record<string, any>): Promise<ModuleConfigWithValues | null> {
+  /**
+   * Writes the submitted fields of a module, all or none. `request`: the admin request behind it (the public route); a change of a `requiresProof`
+   * field then goes through the registered guard. A caller inside the server, which has checked its own rights, passes none.
+   */
+  async updateModuleConfig(moduleId: string, values: Record<string, any>, request?: unknown): Promise<ModuleConfigWithValues | null> {
     const schema = this.registry.getSchema(moduleId);
     if (!schema) return null;
 
     // Fresh enough cache (reloaded when older than 5 s): "changed" is judged against what is really stored.
     await this.configService.getConfiguration();
     // Unknown keys are ignored; the whole payload is validated before anything is written.
+    const guarded: string[] = [];
     const dtos = Object.entries(values ?? {}).flatMap(([key, value]) => {
       const field = schema.fields.find((f) => f.key === key);
       if (!field) return [];
@@ -167,9 +173,11 @@ export class ModuleConfigService {
       if (field.type === 'secret' && !(value != null && String(value).length > 0)) return [];
       const serialized = this.serializeValue(value, field);
       this.assertValidChange(field, value, serialized);
+      if (field.requiresProof && (field.type === 'secret' || String(this.configService.get(key) ?? '') !== serialized)) guarded.push(key);
       return [{ name: key, value: serialized, description: field.description ?? '' }];
     });
 
+    if (request !== undefined && guarded.length > 0) await this.registry.changeGuard?.assertAllowed(guarded, request, values[CONFIG_PROOF_FIELD]);
     await this.configService.updateAll(dtos);
 
     return this.getModuleConfigWithValues(moduleId);

@@ -64,11 +64,13 @@ Les deux routes d'écriture admin valident ce qu'elles stockent, **uniquement po
 | `CFG_INVALID_JSON` | Champ `json` fourni en chaîne non parsable (un objet/tableau est accepté). |
 | `CFG_VALUE_TOO_LONG` | Valeur de plus de 1 000 000 caractères (`CONFIG_VALUE_MAX_LENGTH`). |
 | `CFG_SECRET_READONLY` | `PUT /configurations` : nouvelle valeur non vide pour un champ `secret` (elle serait stockée en clair ; les secrets passent par `PUT /admin/module-configs/:moduleId`, qui les chiffre). |
+| `CFG_PROOF_REQUIRED` | `PUT /configurations` : nouvelle valeur d'un champ `requiresProof` quand une garde est enregistrée (voir ci-dessous) : ces champs passent par `PUT /admin/module-configs/:moduleId`. |
 
 - Une valeur vide (`''`, `null`) est toujours acceptée (c'est ainsi que les écrans vident un champ) ; sur un champ `secret`, elle **n'écrase pas** le secret stocké (comportement historique conservé sur les deux routes).
 - `PUT /configurations` → `ConfigurationService.updateFromAdmin`. `ConfigurationService.updateAll` reste la primitive **interne** non validée (crée les clés inconnues), utilisée par `ModuleConfigService`, `LlmResolverService` et les modules d'app : ne pas l'exposer sur une route.
 - **Modules retirés** (`constants/retiredConfigModules.ts`, `RETIRED_CONFIG_MODULES` : aujourd'hui `interaction`, remplacé par `conversation` ; le module a été supprimé le 2026-12-01, lot CZ, son entrée reste tant qu'une base garde ses lignes `interaction_*`) : une app qui délie un tel module garde ses lignes `<moduleId>_*` dans `config` (leur suppression va avec celle des tables du module, après sauvegarde et confirmation du propriétaire, jamais par `common`), mais plus son schéma, donc plus la liste de ses `secret`. Tant que le module n'est **pas** enregistré, `ConfigurationService` cache toutes ses lignes de `GET /configurations` (public) et de `GET /admin/configurations` (onglet « Général »), et `PUT /configurations` ne les change jamais : la valeur inchangée renvoyée par une page chargée avant le retrait est ignorée, toute autre est refusée (`CFG_UNKNOWN_KEY`). Lu côté serveur (`get`), rien ne change ; un module listé **encore lié** garde ses lignes exactement comme avant. Les motifs de noms sensibles ne sont **pas** élargis pour autant (y ajouter `token` cacherait des clés non secrètes que des apps publient sous ce nom). Tests : `services/ConfigurationService.spec.ts`.
 - `PUT /admin/module-configs/:moduleId` → `ModuleConfigService.updateModuleConfig` (aussi appelé côté serveur : bascules `data-ingestion`, calibration TradeKong…), même validation par champ ; les clés hors schéma restent ignorées silencieusement. Règles de type : `utils/configValueValidation.ts` (`validateConfigFieldValue`).
+- **Champs `requiresProof`** (réglages qui protègent la connexion ou acheminent ses codes, dont le serveur d'envoi des e-mails) : leur changement par la route admin passe par la garde `ModuleConfigRegistry.changeGuard` (`ConfigChangeGuard`, `types/ModuleConfigSchema.ts`), qui reçoit les clés réellement changées, la requête et le champ `stepUpProof` du corps (`CONFIG_PROOF_FIELD`, jamais une clé de configuration) ; un refus n'écrit rien. Le module `user` enregistre la sienne (`ConfigChangeStepUpGuard`) ; sans garde, ce sont des champs ordinaires. Un appelant serveur (`updateModuleConfig` sans `request`) n'est pas soumis à la garde.
 - Tests : `utils/configValueValidation.spec.ts`, `services/ConfigAdminWrites.spec.ts` (règles + rejeu des payloads réels d'`AdminPage`, `AdminModules`, `AdminFeatures`, `ModuleConfigForm`, `AdminAuth`, `AdminUsertradingplatform`, `AdminLlmChat`, appelants serveur).
 
 ### Session admin (`AdminSessionController`, enregistré par `AuthCoreModule`, pas par `CommonModule`)
@@ -382,6 +384,7 @@ type ConfigFieldSchema = {
   group?: string;        // Groupe pour organiser les champs
   hidden?: boolean;      // Masque le champ dans l'UI générique (géré par une UI dédiée)
   visibleWhen?: { field: string; in: string[] };  // Visibilité conditionnelle — voir ci-dessous
+  requiresProof?: boolean; // Changement soumis à une preuve d'identité récente (« Champs `requiresProof` »)
   revealable?: boolean;  // type 'secret' : l'admin peut relire la valeur (route /secret/:key, bouton 👁). Absent = écriture seule
 };
 

@@ -8,11 +8,13 @@
  */
 
 import { Injectable } from '@nestjs/common';
-import { ModuleConfigSchema } from '../types/ModuleConfigSchema';
+import type { ConfigChangeGuard, ModuleConfigSchema } from '../types/ModuleConfigSchema';
 
 @Injectable()
 export class ModuleConfigRegistry {
   private schemas: Map<string, ModuleConfigSchema> = new Map();
+  /** Guard of the `requiresProof` fields (one at most: the module that owns the accounts); null: these fields are ordinary ones. */
+  changeGuard: ConfigChangeGuard | null = null;
 
   register(schema: ModuleConfigSchema): void {
     const existing = this.schemas.get(schema.moduleId);

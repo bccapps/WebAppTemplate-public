@@ -16,6 +16,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
   fields: [
     {
       key: 'common_email_provider',
+      requiresProof: true,
       label: 'common.email.provider',
       description: 'common.email.provider.description',
       type: 'select',
@@ -30,6 +31,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_fromAddress',
+      requiresProof: true,
       label: 'common.email.fromAddress',
       description: 'common.email.fromAddress.description',
       type: 'string',
@@ -48,6 +50,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_brevoApiKey',
+      requiresProof: true,
       label: 'common.email.brevoApiKey',
       description: 'common.email.brevoApiKey.description',
       type: 'secret',
@@ -57,6 +60,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_brevoUser',
+      requiresProof: true,
       label: 'common.email.brevoUser',
       description: 'common.email.brevoUser.description',
       type: 'string',
@@ -71,6 +75,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
       // remaining-credits lookup need the latter, so it gets its own field
       // rather than reusing the relay password and failing with a 401.
       key: 'common_email_brevoRestApiKey',
+      requiresProof: true,
       label: 'common.email.brevoRestApiKey',
       description: 'common.email.brevoRestApiKey.description',
       type: 'secret',
@@ -80,6 +85,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_mailjetApiKey',
+      requiresProof: true,
       label: 'common.email.mailjetApiKey',
       description: 'common.email.mailjetApiKey.description',
       type: 'string',
@@ -89,6 +95,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_mailjetSecretKey',
+      requiresProof: true,
       label: 'common.email.mailjetSecretKey',
       description: 'common.email.mailjetSecretKey.description',
       type: 'secret',
@@ -98,6 +105,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_smtpHost',
+      requiresProof: true,
       label: 'common.email.smtpHost',
       description: 'common.email.smtpHost.description',
       type: 'string',
@@ -107,6 +115,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_smtpPort',
+      requiresProof: true,
       label: 'common.email.smtpPort',
       description: 'common.email.smtpPort.description',
       type: 'number',
@@ -117,6 +126,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_smtpSecure',
+      requiresProof: true,
       label: 'common.email.smtpSecure',
       description: 'common.email.smtpSecure.description',
       type: 'boolean',
@@ -126,6 +136,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_smtpUser',
+      requiresProof: true,
       label: 'common.email.smtpUser',
       description: 'common.email.smtpUser.description',
       type: 'string',
@@ -135,6 +146,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
     },
     {
       key: 'common_email_smtpPassword',
+      requiresProof: true,
       label: 'common.email.smtpPassword',
       description: 'common.email.smtpPassword.description',
       type: 'secret',
@@ -204,6 +216,7 @@ export const emailConfigSchema: ModuleConfigSchema = {
       // Sits in the public webhook path so only the provider, which was handed
       // the full URL at registration time, can post events to us.
       key: 'common_email_webhookSecret',
+      requiresProof: true,
       label: 'common.email.webhookSecret',
       description: 'common.email.webhookSecret.description',
       type: 'secret',
