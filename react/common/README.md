@@ -69,7 +69,7 @@ never hangs a caller forever).
 ## `utils/csv.ts` — cellules CSV sans formule (2026-12-31)
 
 `csvCell(value)` et `neutralizeFormula(text)`, mêmes règles que `nest/common/utils/csv.ts` : à utiliser pour tout export dont une cellule vient d'un
-formulaire ou d'une requête (un tableur exécuterait `=HYPERLINK(…)`).
+formulaire ou d'une requête (un tableur exécuterait `=HYPERLINK(…)`, en début de cellule comme après un séparateur `;`, `,`, tabulation ou saut de ligne).
 
 ## `utils/preloadReload.ts` — rechargement unique après un déploiement
 

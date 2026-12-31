@@ -17,15 +17,32 @@ const FORMULA_STARTER = '=+\\-@\\t\\r\\n\uff1d\uff0b\uff0d\uff20';
 const FORMULA_CELL = new RegExp(`^[${FORMULA_LEADING_SKIPPABLE}]*[${FORMULA_STARTER}]`);
 const CSV_STRIPPED = new RegExp(`[${String.fromCharCode(0)}\\u2028\\u2029\\u0085]`, 'g');
 
-/** `text` with a `'` in front when a spreadsheet could read it as a formula. For text only: a negative number would get one too. */
-export function neutralizeFormula(text: string): string {
-  return FORMULA_CELL.test(text) ? `'${text}` : text;
+/** A run of separators and skippable characters inside a text, with the formula starter that may follow it. */
+const INNER_RUN = new RegExp(`[${FORMULA_LEADING_SKIPPABLE};,]+[=+\\-@\uff1d\uff0b\uff0d\uff20]?`, 'g');
+const SEPARATOR = /[;,\t\r\n]/;
+
+/** `=` after a separator: a spreadsheet told to split on it would start a cell there. */
+function neutralizeInnerFormulas(text: string): string {
+  return text.replace(INNER_RUN, (run) => {
+    const last = run.slice(-1);
+    return /[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(last) && SEPARATOR.test(run) ? `${run.slice(0, -1)}'${last}` : run;
+  });
 }
 
 /**
- * One CSV cell. EVERY cell is double-quoted (inner quotes doubled), whatever the separator a spreadsheet is told to use
- * (`,` `;` tab depending on the locale): a cell written by somebody else (a form, an unauthenticated request) can then never be split into cells that start with a formula. A cell that could be read as a formula, after
- * any leading whitespace/control characters, gets a `'` prefix. NUL and line/paragraph separators are stripped.
+ * `text` with a `'` before what a spreadsheet could read as a formula: at its start, and after a separator inside it (`,` `;` tab, line
+ * break). For text only: a negative number would get one too.
+ */
+export function neutralizeFormula(text: string): string {
+  const inner = neutralizeInnerFormulas(text);
+  return FORMULA_CELL.test(text) ? `'${inner}` : inner;
+}
+
+/**
+ * One CSV cell, double-quoted (inner quotes doubled). The quotes are not enough for a text written by somebody else (a form, an
+ * unauthenticated request): a spreadsheet that splits on another separator than the file's (`;` in a French one) only honours them at
+ * the start of ITS cells. So `neutralizeFormula` also marks what follows a separator inside the text. NUL and line/paragraph
+ * separators are stripped.
  */
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return '""';
