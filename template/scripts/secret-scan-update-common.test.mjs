@@ -185,14 +185,38 @@ test('update_common.sh (push mode): a refs bump refused by the hook is an error,
     const first = updateCommon(root, sb.env);
     assert.equal(first.status, 0, first.stdout + first.stderr);
     put(root, 'back/.libs/vx-public/LOCAL.txt', 'local\n');
+    // The project's own hook refuses: the library, whose hook passes, is published; its bump is not.
+    writeFileSync(hook(root, 'pre-commit.local'), '#!/bin/sh\nexit 1\n');
+    chmodSync(hook(root, 'pre-commit.local'), 0o755);
     const before = head(sb, root);
-    const r = updateCommon(root, envWithoutGitleaks(sb), 'push');
+    const r = updateCommon(root, sb.env, 'push');
     assert.equal(r.status, 1, r.stdout + r.stderr);
-    assert.match(r.stderr, /gitleaks is not installed/);
     assert.match(r.stderr, /vx-public: refs bump refused/);
     assert.match(r.stdout + r.stderr, /secret-scan hooks NOT installed|CLAUDE\.md|Sync completed with errors/, 'the later steps ran');
     assert.match(r.stdout + r.stderr, /Sync completed with errors/);
     assert.equal(head(sb, root), before, 'nothing committed');
     assert.ok(git(root, sb.env, 'diff', '--cached', '--name-only').split('\n').includes('back/.libs/vx-public'), 'the bump stays staged');
+  } finally { sb.cleanup(); }
+});
+
+test('update_common.sh (push mode): a secret left in a library is refused before its commit, nothing reaches its repository', { skip: NO_GITLEAKS }, () => {
+  const sb = sandbox('uc-secret-');
+  try {
+    const { root, lib } = project(sb, { gitlinks: true });
+    // The library carries its own committed config, like the real ones.
+    const conf = spawnSync('node', [path.join(lib, 'template/scripts/secret-scan.mjs'), 'config', lib], { env: sb.env, encoding: 'utf8' });
+    assert.equal(conf.status, 0, conf.stderr);
+    git(lib, sb.env, 'add', '-A');
+    git(lib, sb.env, 'commit', '-q', '-m', 'gitleaks config');
+    git(lib, sb.env, 'push', '-q', 'origin', 'HEAD:main');
+    const first = updateCommon(root, sb.env);
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    const published = git(lib, sb.env, 'ls-remote', 'origin', 'refs/heads/main');
+    // Built at run time: this file must not hold anything that looks like a key.
+    put(root, 'back/.libs/vx-public/notes.txt', `key = ${['ghp', Array.from({ length: 36 }, (_, i) => 'aB3dE5gH7jK9'[(i * 7) % 12]).join('')].join('_')}\n`);
+    const r = updateCommon(root, sb.env, 'push');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /vx-public \(back\/\.libs\/vx-public\): commit refused/);
+    assert.equal(git(lib, sb.env, 'ls-remote', 'origin', 'refs/heads/main'), published, 'nothing was pushed');
   } finally { sb.cleanup(); }
 });

@@ -264,7 +264,8 @@ test('an image context that is neither a whitelist nor excludes .env is refused 
       return res.status === 0;
     };
     assert.equal(check('*\n!dist\n'), true, 'whitelist (prebuilt)');
-    assert.equal(check('node_modules\n.env\n.env.preprod\n'), true, 'canonical, excludes env files');
+    assert.equal(check(readFileSync(path.join(SCRIPTS_DIR, '../back/.dockerignore'), 'utf8')), true, 'canonical, excludes env files by pattern');
+    assert.equal(check('node_modules\n.env\n.env.preprod\n'), false, 'exact names let the dated copies through');
     assert.equal(check('node_modules\ndist\n'), false, 'no env exclusion');
     assert.equal(check(null), false, 'no .dockerignore at all');
   } finally { rmSync(dir, { recursive: true, force: true }); }

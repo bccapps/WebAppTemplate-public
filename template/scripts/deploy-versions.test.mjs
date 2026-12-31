@@ -1135,3 +1135,24 @@ test('front: scripts-local/nginx-extra-headers.conf is validated at build — an
   assert.equal(none.status, 0, none.out);
   assert.equal(none.built, true, 'front built without the file, as before');
 });
+
+test('a rollback names the variables whose previous value comes back, a secret among them said, never a value', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'dv-env-'));
+  try {
+    const run = (current, previous) => {
+      writeFileSync(path.join(dir, '.env'), current);
+      writeFileSync(path.join(dir, '.env.previous'), previous);
+      const script = `warn() { echo "WARN $*"; }; info() { :; }; err() { :; }; source "${path.join(SCRIPTS_DIR, 'lib/deploy-versions.sh')}"; dv_ssh() { bash -c "$1"; }; dv_tag() { echo BACK:h; }; DV_REMOTE_DIR="${dir}"; dv_restore_env auto`;
+      const res = spawnSync('bash', ['-c', script], { encoding: 'utf8' });
+      assert.equal(res.status, 0, res.stderr);
+      assert.equal(readFileSync(path.join(dir, '.env'), 'utf8'), previous, 'the previous env is back');
+      return res.stdout;
+    };
+    const rotated = run('# note=1\nA=1\nJWT_SECRET=new=value\nexport ADDED=2\n', 'A=1\nJWT_SECRET=old=value\nREMOVED=3\n');
+    assert.match(rotated, /previous value of these variables back: ADDED JWT_SECRET REMOVED/);
+    assert.match(rotated, /the OLD one is in service again/);
+    assert.doesNotMatch(rotated, /new=value|old=value/);
+    assert.doesNotMatch(run('A=1\nLOG_LEVEL=info\n', 'A=1\nLOG_LEVEL=debug\n'), /OLD one/);
+    assert.equal(run('A=1\n', 'A=1\n'), '');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

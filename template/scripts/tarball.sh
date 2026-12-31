@@ -16,7 +16,8 @@ set -euo pipefail
 # ============================================================
 # Produces a .tar.gz containing front/, back/, and scripts/
 # with all symlinks resolved (real files copied, not links).
-# The archive is self-contained and ready to run:
+# Never in it: env files (their .env.example is), logs, dumps. The archive may be uploaded (upload.sh) or handed over.
+# On the target, create back/.env and front/.env from their .env.example, then:
 #   tar xzf <archive>.tar.gz
 #   cd <project>/
 #   ./scripts/run.sh dev
@@ -63,6 +64,11 @@ RSYNC_EXCLUDES=(
   "--exclude=*.bak"
   "--exclude=*.dump"
   "--exclude=*.sql"
+  "--include=.env.example"
+  "--include=.env.example.local"
+  "--exclude=.env*"
+  "--exclude=logs"
+  "--exclude=*.log"
 )
 
 mkdir -p "${STAGING_PROJECT}"
@@ -76,7 +82,7 @@ for dir in front back scripts; do
 done
 
 # Copy root-level config files needed for run.sh
-for f in .env package.json tsconfig.json CLAUDE.md README.md FEATURES.md SCALING.md; do
+for f in package.json tsconfig.json CLAUDE.md README.md FEATURES.md SCALING.md; do
   [[ -f "./${f}" ]] && cp "./${f}" "${STAGING_PROJECT}/${f}" 2>/dev/null || true
 done
 

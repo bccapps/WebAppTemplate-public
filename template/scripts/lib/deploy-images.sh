@@ -274,12 +274,13 @@ di_lib_rev() {
 # Build + push (once per run, before any host is touched)
 # ---------------------------------------------------------------------------
 # An image that goes to a registry must never carry an env file (the staged contexts hold back/.env, front/.env with deploy tokens):
-# the context's .dockerignore must be a whitelist (`*` first, the prebuilt variant) or exclude `.env*` itself.
+# the context's .dockerignore must be a whitelist (`*` first, the prebuilt variant) or exclude `.env*` by PATTERN:
+# a list of exact names lets the dated copies through (.env.bak-<date>).
 di_context_is_safe() {
   local ig="$1/.dockerignore"
   [[ -f "${ig}" ]] || return 1
   grep -Eq '^\*[[:space:]]*$' "${ig}" && return 0
-  grep -Eq '^(\*\*/)?\.env[*.A-Za-z]*[[:space:]]*$' "${ig}"
+  grep -Eq '^(\*\*/)?\.env\*[[:space:]]*$' "${ig}"
 }
 
 di_build_service() {
@@ -287,7 +288,7 @@ di_build_service() {
   ctx="$(di_cfg "${svc}" context)"
   df="$(di_cfg "${svc}" dockerfile)"
   if ! di_context_is_safe "${ctx}"; then
-    err "Refusing to build ${svc} for a registry: ${ctx}/.dockerignore neither whitelists the context nor excludes .env files (the local build fell back to a remote-style build?). Nothing was built."
+    err "Refusing to build ${svc} for a registry: ${ctx}/.dockerignore neither whitelists the context nor excludes env files by pattern (a line **/.env*) (the local build fell back to a remote-style build?). Nothing was built."
     exit 1
   fi
   tag="$(di_tag_for "${svc}")"
