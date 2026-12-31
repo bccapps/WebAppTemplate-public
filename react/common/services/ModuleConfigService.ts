@@ -8,6 +8,7 @@
  */
 
 import { httpService } from '../core/http/HttpService';
+import { withRecentProof } from '../plugins/recentProof';
 import { configurationService } from './ConfigurationService';
 import type { ModuleConfigSchema, ModuleConfigWithValues } from '../types/ModuleConfigSchema';
 
@@ -60,15 +61,19 @@ class ModuleConfigService {
     });
   }
 
+  /** Saves the fields of a module. A setting that protects sign-in asks the administrator to confirm who they are first (`STEP_UP_CANCELLED` when they give up). */
   async updateModuleConfig(moduleId: string, values: Record<string, any>): Promise<ModuleConfigWithValues | null> {
-    return new Promise((resolve, reject) => {
-      httpService
-        .put(this.buildEndpoint(`/${moduleId}`), values)
-        .then((data) => resolve(data ?? null))
-        .fail(reject)
-        .error(reject)
-        .notAuthorized(reject);
-    });
+    return withRecentProof(
+      (stepUpProof) =>
+        new Promise((resolve, reject) => {
+          httpService
+            .put(this.buildEndpoint(`/${moduleId}`), stepUpProof ? { ...values, stepUpProof } : values)
+            .then((data) => resolve(data ?? null))
+            .fail(reject)
+            .error(reject)
+            .notAuthorized(reject);
+        }),
+    );
   }
 }
 
