@@ -19,6 +19,7 @@ import { whatsappHttpClient } from './whatsappHttpClient';
 import { DiscordChannelProvider, EmailChannelProvider, MatrixChannelProvider, SignalChannelProvider, SlackChannelProvider, WhatsAppChannelProvider } from './InboundChannelProviders';
 import { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, MATRIX_PRESS_RULE, signalPressRule, SLACK_PRESS_RULE, WHATSAPP_PRESS_RULE } from './inboundConstants';
 import { DiscordFleet } from './DiscordFleet';
+import { DiscordSalons } from './DiscordSalons';
 import { InboundInstances } from './InboundInstances';
 import {
   CONVERSATION_DISCORD_HTTP,
@@ -110,6 +111,7 @@ export function conversationInboundProviders(options: ConversationInboundOptions
     options.whatsappHttp === undefined ? { provide: CONVERSATION_WHATSAPP_HTTP, useFactory: () => whatsappHttpClient() } : { provide: CONVERSATION_WHATSAPP_HTTP, useClass: options.whatsappHttp },
     WhatsAppWindows,
     InboundInstances,
+    DiscordSalons,
     InboundLinkCodeHandler,
     InboundUpdateRouter,
     InboundWebhooks,
@@ -130,7 +132,7 @@ export function conversationInboundProviders(options: ConversationInboundOptions
 }
 
 /** What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. */
-export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet, SignalChallenges, DiscordFleet];
+export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, MatrixFleet, SignalFleet, SignalChallenges, DiscordFleet, DiscordSalons];
 
 /**
  * The webhook controller, only when the app declares webhook channels (`inbound`): a module that receives nothing exposes no public route. Its budget is

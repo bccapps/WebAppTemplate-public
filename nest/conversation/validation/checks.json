@@ -1298,8 +1298,8 @@
       "id": "conversation.channel.discord.inbound",
       "module": "conversation",
       "title": "Un message Discord relevé sur la Gateway va aux gestionnaires une fois ; l'hôte identifie l'expéditeur",
-      "description": "DiscordFleet + InboundUpdateRouter : les messages directs et les boutons relevés sont remis dans l'ordre, avec le connecteur qui envoie. Le connecteur accuse réception d'un bouton dès son arrivée. La liaison du module passe d'abord (link <code> tapé au robot en message direct, jamais tracé), puis les gestionnaires de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). Une réponse par « Répondre » désigne le message. L'identité est une liaison par code de CE robot, jamais un identifiant déclaré (DP-1). Une mise à jour remise deux fois ne s'exécute pas deux fois (info DUPLICATE_UPDATE). info : IGNORED_<code> (NOT_DIRECT, EMPTY… ; les messages du robot lui-même ne sont pas tracés), UNHANDLED, PRESS_<refus>, INSTANCE_READY ; ok : PRESS. Jamais un texte, un jeton d'interaction ni un identifiant de personne.",
-      "scenario": "Une personne écrit au robot du hub en message direct (link <code>, un texte, une réponse) ou appuie sur un de ses boutons ; quelqu'un écrit au robot dans un serveur.",
+      "description": "DiscordFleet + InboundUpdateRouter : messages directs et boutons relevés, remis dans l'ordre : la liaison du module d'abord (link <code> en message direct, jamais tracé), puis les gestionnaires de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CE robot, jamais un identifiant déclaré (DP-1). Remise deux fois, une mise à jour s'exécute une fois (info DUPLICATE_UPDATE). Salons : ce qui vient d'un canal de serveur n'est remis que s'il est de la personne pour qui l'application l'a ouvert ; le reste est écarté en silence : NOT_SALON_OWNER, INACTIVE, UNKNOWN_SALON (canal inconnu, une trace par heure et par robot), LINK_CODE_IN_SALON (code annulé). info : IGNORED_<code> (sauf les messages du robot, ou vides dans un canal inconnu), UNHANDLED, PRESS_<refus>, INSTANCE_READY ; ok : PRESS. Jamais un texte, un jeton d'interaction, un canal ni un identifiant de personne.",
+      "scenario": "Une personne écrit au robot du hub en message direct (link <code>, un texte, une réponse) ou appuie sur un de ses boutons ; elle écrit dans un de ses salons ; un ami invité dans son serveur y écrit ou y appuie sur un bouton ; un inconnu invite le robot dans son propre serveur ; un code de liaison est tapé dans un canal.",
       "expect": {
         "traces": [
           "conversation.channel.discord.inbound"
@@ -1321,8 +1321,8 @@
       "id": "conversation.channel.discord.delivered",
       "module": "conversation",
       "title": "Une livraison à une personne sur Discord part vers SA liaison, réservée une fois",
-      "description": "ConversationChannelDeliveries.sendText (lot C9.3) : l'adresse est la liaison par code de la personne sur un robot en marche (user:<id> : le connecteur ouvre la messagerie directe ; jamais une adresse donnée par l'application ou par une mise à jour), morceaux de 2000 unités, trois au plus ; la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (le « Répondre » de Discord les désigne). Jeton d'une AUTRE application trouvé par la relève : rien ne part (OTHER_APP). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CANNOT_DM_USER, QUEUE_FULL, OTHER_APP…).",
-      "scenario": "Une notification d'une personne liée à Discord part (règle qui nomme Discord) ; la personne teste son canal.",
+      "description": "ConversationChannelDeliveries.sendText (lot C9.3) : l'adresse est la liaison par code de la personne sur un robot en marche (user:<id> : le connecteur ouvre la messagerie directe ; jamais une adresse donnée par l'application ou par une mise à jour) ; avec salon, le canal demandé, seulement si l'application l'a ouvert pour cette personne sur ce robot (sinon NO_SALON, rien ne part, pas même en privé), morceaux de 2000 unités, trois au plus ; la livraison passe par le registre sous la réservation (canal, instance, destinataire, clé) ; les messages envoyés sont retenus sous la conversation demandée (le « Répondre » de Discord les désigne). Jeton d'une AUTRE application trouvé par la relève : rien ne part (OTHER_APP). ok = envoyé ; info = sauté ou échoué avec le code (NO_LINK, NO_SALON, INACTIVE, NOTHING_TO_SEND, RATE_LIMITED, TOKEN_INVALID, CANNOT_DM_USER, QUEUE_FULL, OTHER_APP…).",
+      "scenario": "Une notification d'une personne liée à Discord part (règle qui nomme Discord), en message direct ou dans son salon ; la personne teste son canal.",
       "expect": {
         "traces": [
           "conversation.channel.discord.delivered"
@@ -1735,7 +1735,7 @@
       "id": "conversation.discord.poll-single",
       "module": "conversation",
       "title": "Chaque robot Discord est relevé par un seul processus, sur une seule connexion à la Gateway",
-      "description": "DiscordFleet : un bail en base fait tenir la connexion de chaque application par un processus à la fois ; les autres n'en ouvrent aucune. La position de reprise est rangée après chaque mise à jour remise, par le seul détenteur : un nouveau détenteur reprend la session à partir de là. Bail perdu pendant un lot : LEASE_LOST (violation), rien de plus n'est remis, la connexion est fermée. Échec = code fixe, attente doublée jusqu'à 15 min. TOKEN_INVALID, GATEWAY_REFUSED, INTENT_REFUSED et OTHER_APP ferment la connexion 15 min. Violations : OTHER_APP (le jeton est celui d'une autre application, envois arrêtés) et IDENTIFY_BUDGET (trop peu d'ouvertures de session restantes pour la journée). Jamais un jeton, une session, un texte ni un identifiant de personne.",
+      "description": "DiscordFleet : un bail en base fait tenir la connexion de chaque application par un processus à la fois ; les autres n'en ouvrent aucune. La position de reprise est rangée après chaque mise à jour remise, par le seul détenteur : un nouveau détenteur reprend la session à partir de là. Bail perdu pendant un lot : LEASE_LOST (violation), rien de plus n'est remis, la connexion est fermée. Échec = code fixe, attente doublée jusqu'à 15 min. TOKEN_INVALID, GATEWAY_REFUSED, INTENT_REFUSED et OTHER_APP ferment la connexion 15 min ; CONTENT_REFUSED (le texte des salons refusé par Discord) est passager : la connexion suivante s'en passe. Violations : OTHER_APP (le jeton est celui d'une autre application, envois arrêtés) et IDENTIFY_BUDGET (trop peu d'ouvertures de session restantes pour la journée). Jamais un jeton, une session, un texte ni un identifiant de personne.",
       "scenario": "Le robot Discord du hub tourne sur un ou plusieurs processus ; des personnes lui écrivent ; un processus redémarre ; Discord coupe la connexion ; l'administrateur change le jeton ou retire le robot.",
       "expect": {
         "traces": [
@@ -1758,6 +1758,29 @@
       },
       "mustNotHappen": [
         "conversation.discord.poll:violation"
+      ]
+    },
+    {
+      "id": "conversation.discord.salons",
+      "module": "conversation",
+      "title": "L'application des salons Discord sait si leur texte se lit, et son échec n'arrête pas la relève",
+      "description": "DiscordSalons : à la première relève de chaque connexion puis à chaque changement, ok CONTENT_READ (ce qui est écrit dans les salons arrive avec son texte) ou CONTENT_NOT_READ (« Message Content Intent » n'est pas permis : les salons s'ouvrent, l'écrit y arrive vide). Violation HOST_FAILED : l'hôte de l'application a levé (call dit quel appel) ; la relève continue, et un salon dont il n'a pu dire à qui il est n'est à personne (rien n'y est lu ni envoyé). Jamais un serveur, un canal, un texte ni un identifiant de personne.",
+      "scenario": "Le robot Discord d'une application qui ouvre des salons démarre, avec puis sans « Message Content Intent » ; la base de l'application ne répond pas.",
+      "expect": {
+        "traces": [
+          "conversation.discord.salons"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-12-31",
+      "fields": {
+        "instance": "string",
+        "code": "string",
+        "call": "string"
+      },
+      "mustNotHappen": [
+        "conversation.discord.salons:violation"
       ]
     },
     {

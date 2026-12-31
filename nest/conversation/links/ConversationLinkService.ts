@@ -24,6 +24,9 @@ import { CoreLinkRules } from './CoreLinkRules';
 import { LinkReplyBudget } from './LinkReplyBudget';
 import { ConversationLinkListeners } from './linkListeners';
 
+/** `outcome` of a code cancelled because it was written where others may read it. */
+export const CODE_SEEN = 'seen';
+
 /** What a link route answers when the link is not the caller's (or does not exist): the same code for both. */
 export class ConversationLinkError extends Error {
   constructor(readonly code: 'NOT_FOUND') {
@@ -115,6 +118,14 @@ export class ConversationLinkService {
     const outcome = await this.decide(input, row, now);
     await this.codes.update({ id: row.id }, { outcome });
     return this.finish(input, outcome, row.userId, row.id, now);
+  }
+
+  /**
+   * A code of this bot was seen where others may read it: spent on the spot, linking nobody (whoever read it could link THEIR account with it). True when it was still good.
+   */
+  async cancelCode({ channel, instance, code }: Pick<RedeemInput, 'channel' | 'instance' | 'code'>, now: number = Date.now()): Promise<boolean> {
+    const spent = await this.codes.update({ codeHash: hashOf(code), channel, instance, usedAt: IsNull() }, { usedAt: now, outcome: CODE_SEEN });
+    return (spent.affected ?? 0) > 0;
   }
 
   /** No usable code (unknown, already used, made for another bot, or lost the race): the core's own answer for « no pending link ». */

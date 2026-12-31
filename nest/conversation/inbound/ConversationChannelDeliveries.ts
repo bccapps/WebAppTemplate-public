@@ -26,6 +26,7 @@ import { isOpaqueSubject } from '../links/ConversationMessageRefs';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationDirectory, type ConversationLog, type ResolvedDelivery } from '../ports';
 import { sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { DiscordFleet } from './DiscordFleet';
+import { DiscordSalons } from './DiscordSalons';
 import { InboundInstances } from './InboundInstances';
 import { MatrixFleet } from './MatrixFleet';
 import { WhatsAppWindows, windowOpen } from './whatsappWindows';
@@ -75,6 +76,11 @@ export interface ChannelTextSend {
   instance?: string;
   /** One of the person's OWN linked addresses, exactly (the chat she wrote from, when she linked several accounts): never another one, `NO_LINK` when it is no longer hers. */
   address?: string;
+  /**
+   * Discord only: one of the person's OWN salons, to write there instead of her direct message (`DiscordSalons`); any other channel: `NO_SALON`, nothing sent. Her link still decides
+   * whether anything leaves. A person who linked several accounts: name with `address` the one that owns the server (a card obeys that account alone).
+   */
+  salon?: string;
   /** Files the app's file port reads (`inbound.files`): sent by the channels that upload (Discord), left out by the others (`ATTACHMENTS_SKIPPED`). */
   attachments?: readonly RenderAttachment[];
 }
@@ -107,6 +113,8 @@ export interface ChannelCardSend {
   instance?: string;
   /** One of her own linked addresses, exactly (see `ChannelTextSend.address`). */
   address?: string;
+  /** One of her own salons (see `ChannelTextSend.salon`); an `edit` redraws the messages where they are. */
+  salon?: string;
 }
 
 export interface ChannelSendResult extends DeliveryResult {
@@ -171,13 +179,14 @@ interface Sending {
   messageId?: string;
   buttonsExpireAt: number;
   replyRefs?: { subject?: string };
+  salon?: string;
 }
 
 let requestCounter = 0;
 
 /**
  * Deliveries to a PERSON on a linked channel (lots C9.2, C9.3, C9.4: Slack and Discord direct messages — Discord's address is `user:<id>`, the connector opens
- * the direct message —, Matrix's the direct ROOM the person last wrote from, re-checked by the connector before each send, its other member against her VERIFIED Matrix user id: `verifiedPeerOf`): the module resolves where (the person's code link on a running instance,
+ * the direct message, or one of her own SALONS when asked (`salon`) —, Matrix's the direct ROOM the person last wrote from, re-checked by the connector before each send, its other member against her VERIFIED Matrix user id: `verifiedPeerOf`): the module resolves where (the person's code link on a running instance,
  * the oldest first, or the instance asked; never an address the app or the update hands over) and delivers through its connector registry, under the same
  * reservation as every delivery (`conv_delivery`: one send per `(channel, instance, recipient, key)` even across processes), the sent messages remembered for
  * the replies when asked. The target is given to the delivery host for THIS call only (`withChannelDelivery`): the app's resolver is not involved. Never
@@ -205,7 +214,14 @@ export class ConversationChannelDeliveries {
     @Optional() private readonly refusals?: ConversationLinkRefusals,
     /** Discord's shared poll health: a send with the token of ANOTHER application is refused. Absent: no such guard. */
     @Optional() private readonly discordFleet?: DiscordFleet,
+    /** Discord: whose each salon is. Absent: nobody's (`NO_SALON`). */
+    @Optional() private readonly salons?: DiscordSalons,
   ) {}
+
+  /** Whether `salon` is a channel the app opened for this very person on this bot: a channel's address alone gives no right to write there. */
+  private async isSalonOf(userId: number, channel: DeliveringChannel, instance: string, salon: string): Promise<boolean> {
+    return channel === 'discord' && (await this.salons?.ownerOf(instance, salon)) === userId;
+  }
 
   /** The code of an account the poll found to be the wrong one: nothing may leave under it (Matrix, Discord), or null. */
   private async accountRefusal(channel: DeliveringChannel, instance: string): Promise<string | null> {
@@ -311,6 +327,7 @@ export class ConversationChannelDeliveries {
       conversationId: input.conversationId ?? `ch:${key}`.slice(0, 128),
       buttonsExpireAt: Date.now() + TEXT_TTL_MS,
       ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
+      ...(input.salon === undefined ? {} : { salon: input.salon }),
     };
     return this.send(sending, () => this.liveLink(userId, channel, input.instance, input.address));
   }
@@ -331,6 +348,7 @@ export class ConversationChannelDeliveries {
       messageId,
       buttonsExpireAt: input.expiresAt,
       replyRefs: { subject: messageId },
+      ...(input.salon === undefined ? {} : { salon: input.salon }),
     };
     return this.send(sending, async () => {
       const link = await this.liveLink(userId, channel, instance, input.address);
@@ -344,6 +362,7 @@ export class ConversationChannelDeliveries {
     if (!(await this.directory.isActive(userId))) return this.done(channel, null, { status: 'skipped', code: 'INACTIVE' });
     const link = await linkOf();
     if (link === null) return this.done(channel, null, { status: 'skipped', code: 'NO_LINK' });
+    if (input.salon !== undefined && !(await this.isSalonOf(userId, channel, link.instance, input.salon))) return this.done(channel, null, { status: 'skipped', code: 'NO_SALON' });
     const target = { instance: link.instance, address: link.address };
     if (plan.chunks.length === 0 && plan.attachments.length === 0) return this.done(channel, target.instance, { status: 'skipped', code: 'NOTHING_TO_SEND' });
     const refused = await this.accountRefusal(channel, target.instance);
@@ -365,10 +384,13 @@ export class ConversationChannelDeliveries {
     }
   }
 
-  /** Where one send goes: the link's room (and, for Matrix, the verified peer the connector re-checks), the conversation, the instance. */
+  /**
+   * Where one send goes: the link's room (and, for Matrix, the verified peer the connector re-checks) or the salon asked, the conversation, the instance. The `account` is the
+   * person's wherever it goes: only she may press the buttons of a card sent to her salon.
+   */
   private deliveryOf(input: Sending, target: { instance: string; address: string }, peer: string | undefined): ResolvedDelivery {
     const { conversationId, messageId } = input;
-    const place: MatrixTarget = { address: target.address, ...(peer === undefined ? {} : { peer }) };
+    const place: MatrixTarget = { address: input.salon ?? target.address, ...(peer === undefined ? {} : { peer }) };
     return {
       target: place,
       conversationId,

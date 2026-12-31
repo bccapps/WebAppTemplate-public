@@ -10,7 +10,7 @@
 import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import { LocaleService } from '../../common/services/LocaleService';
 import { maskKnownSecrets, type Connector, type FilePort, type HttpClient } from '../core/connectors/core/cjs';
-import { DiscordConnector, type DiscordGatewayOptions } from '../core/connectors/discord/cjs';
+import { DiscordConnector, type DiscordGatewayOptions, type ServerChange } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { MatrixConnector } from '../core/connectors/matrix/cjs';
 import { SignalAccountGuard, SignalConnector, connectSignalTransport, parseSignalEndpoint, type SocketTrust } from '../core/connectors/signal/cjs';
@@ -284,13 +284,15 @@ export class InboundInstances implements OnApplicationShutdown {
    * A Discord connector for POLLING `instance` (2026-12-26): built from the running spec with its own Gateway connection, its bot token read by reference again, resuming at
    * `position` (what `gatewayPosition` gave the previous owner, stored by `DiscordFleet`; null, or one Discord no longer keeps = a new session). Separate from the registered
    * connector (which only sends): one process at a time holds a bot's connection, the one that has the poll lease. `close` ends the connection, its session still resumable.
+   * With `salons` in the spec, the line also reads the servers the bot is in, and `onChange` hears of their changes.
    */
-  async discordPollConnector(instance: string, position: string | null): Promise<DiscordPollConnector> {
+  async discordPollConnector(instance: string, position: string | null, onChange?: (change: ServerChange) => void): Promise<DiscordPollConnector> {
     const spec = this.running.get(keyOf('discord', instance))?.spec;
     if (spec === undefined || spec.channel !== 'discord') return { ok: false, code: 'NOT_RUNNING' };
     try {
       const socket = this.discordSocket;
-      const connector = await this.discord(spec, { position, tracer: connectorTracerOf(this.log), ...(socket ? { socket: (url) => socket.open(url) } : {}) });
+      const servers = spec.salons === true ? { servers: onChange === undefined ? {} : { onChange } } : {};
+      const connector = await this.discord(spec, { position, tracer: connectorTracerOf(this.log), ...(socket ? { socket: (url) => socket.open(url) } : {}), ...servers });
       return { ok: true, connector, close: () => connector.closeGateway() };
     } catch (error) {
       return { ok: false, code: setupCodeOf(error) };

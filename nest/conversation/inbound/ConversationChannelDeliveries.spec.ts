@@ -26,10 +26,11 @@ import { useTestKeyEnv } from '../testing/conversationHarness';
 import { WA_NUMBER_ID, WA_OTHER, WA_PERSON, waLeaksNumber } from '../testing/whatsappWebhooks.testkit';
 import { ConversationChannelDeliveries, OUTSIDE_WINDOW, PEER_UNVERIFIED, TEXT_LIMITS, cardRowsOf, plainTextPlan, type ChannelCardSend } from './ConversationChannelDeliveries';
 import type { DiscordFleet } from './DiscordFleet';
+import type { DiscordSalons } from './DiscordSalons';
 import type { InboundInstances } from './InboundInstances';
 import { WhatsAppWindows } from './whatsappWindows';
 
-function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows, refusals?: ConversationLinkRefusals, delivered?: DeliveryResult, discordFleet?: DiscordFleet) {
+function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], inactive = false, keys: ConversationKeyService = {} as unknown as ConversationKeyService, windows?: WhatsAppWindows, refusals?: ConversationLinkRefusals, delivered?: DeliveryResult, discordFleet?: DiscordFleet, salons?: DiscordSalons) {
   const seen: Array<{ request: DeliverRequest; target: ResolvedDelivery | undefined; other: ResolvedDelivery | undefined }> = [];
   const connectors = {
     registry: {
@@ -44,7 +45,7 @@ function build(links: Array<Partial<ConvChannelLinkEntity>>, running: string[], 
   const directory: ConversationDirectory = { isActive: async () => !inactive, isAdmin: async () => false };
   const traces: string[] = [];
   const log: ConversationLog = { trace: (check, outcome, fields) => void traces.push(`${check} ${outcome} ${JSON.stringify(fields)}`) };
-  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows, refusals, discordFleet);
+  const deliveries = new ConversationChannelDeliveries(instances, linkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, log, keys, undefined, windows, refusals, discordFleet, salons);
   return { deliveries, seen, traces };
 }
 
@@ -177,6 +178,56 @@ describe('ConversationChannelDeliveries — cards, attachments and a chosen addr
     expect(seen.map((one) => [one.request.plan?.chunks, one.request.plan?.attachments])).toEqual([[['x'], [file]], [[], [file]]]);
     expect(await deliveries.sendText({ ...text, key: 'k3', text: '  ' })).toMatchObject({ status: 'skipped', code: 'NOTHING_TO_SEND' });
     expect(seen).toHaveLength(2);
+  });
+});
+
+describe('ConversationChannelDeliveries — a person\'s own salon (Discord)', () => {
+  const APP = '100000000000000001';
+  const SECOND_APP = '100000000000000009';
+  const HERS = 'user:100000000000000002';
+  const [SALON, NOT_HERS, UNKNOWN] = ['100000000000000021', '100000000000000031', '100000000000000077'];
+  const salons = { ownerOf: async (instance: string, salon: string) => (instance === APP ? ({ [SALON]: 7, [NOT_HERS]: 8 }[salon] ?? null) : null) } as unknown as DiscordSalons;
+  const text = { userId: 7, channel: 'discord' as const, key: 'k', text: 'x' };
+  const card: ChannelCardSend = { userId: 7, channel: 'discord', conversationId: 'q:card:1', messageId: 'card-1', text: 'Choose', buttons: [{ label: 'Yes' }], expiresAt: 1_900_000_000_000, edit: false };
+  const open = (over: { links?: Array<Partial<ConvChannelLinkEntity>>; inactive?: boolean; fleet?: DiscordFleet; salons?: DiscordSalons | null } = {}) =>
+    build(over.links ?? [{ instance: APP, address: HERS }], [APP, SECOND_APP], over.inactive, undefined, undefined, undefined, undefined, over.fleet, over.salons === null ? undefined : (over.salons ?? salons));
+
+  it('a text and a card go to the channel, under the same reservation; the account stays the person\'s: only she may press', async () => {
+    const { deliveries, seen } = open();
+    expect(await deliveries.sendText({ ...text, salon: SALON })).toEqual({ status: 'sent', instance: APP });
+    expect(await deliveries.sendCard({ ...card, salon: SALON })).toEqual({ status: 'sent', instance: APP });
+    expect(seen.map(({ request, target }) => [request.recipient, request.key, target?.target, target?.account, target?.userId])).toEqual([
+      ['u:7', 'k', { address: SALON }, HERS, 7],
+      ['u:7', 'q:card:1', { address: SALON }, HERS, 7],
+    ]);
+  });
+
+  it('NO_SALON, and nothing leaves, not even in private: somebody else\'s channel, one nobody opened, a person\'s address, another bot\'s, an app without salons, another channel kind', async () => {
+    const own = open();
+    for (const salon of [NOT_HERS, UNKNOWN, HERS, '']) {
+      expect(await own.deliveries.sendText({ ...text, salon })).toEqual({ status: 'skipped', code: 'NO_SALON', instance: null });
+      expect(await own.deliveries.sendCard({ ...card, salon })).toEqual({ status: 'skipped', code: 'NO_SALON', instance: null });
+    }
+    const elsewhere = open({ links: [{ instance: SECOND_APP, address: HERS }] });
+    expect(await elsewhere.deliveries.sendText({ ...text, salon: SALON })).toMatchObject({ code: 'NO_SALON' });
+    const without = open({ salons: null });
+    expect(await without.deliveries.sendText({ ...text, salon: SALON })).toMatchObject({ code: 'NO_SALON' });
+    const slack = open();
+    expect(await slack.deliveries.sendText({ ...text, channel: 'slack', salon: SALON })).toMatchObject({ code: 'NO_SALON' });
+    expect([own, elsewhere, without, slack].flatMap((one) => one.seen)).toEqual([]);
+    expect(own.traces.join()).not.toMatch(new RegExp(`${NOT_HERS}|${UNKNOWN}|${HERS}`));
+  });
+
+  it('her salon opens no other door: no link any more, an inactive account, the token of another application', async () => {
+    const unlinked = open({ links: [] });
+    expect(await unlinked.deliveries.sendText({ ...text, salon: SALON })).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
+    const inactive = open({ inactive: true });
+    expect(await inactive.deliveries.sendCard({ ...card, salon: SALON })).toMatchObject({ status: 'skipped', code: 'INACTIVE' });
+    const wrong = open({ fleet: { sendRefusal: async () => 'OTHER_APP' } as unknown as DiscordFleet });
+    expect(await wrong.deliveries.sendText({ ...text, salon: SALON })).toMatchObject({ status: 'failed', code: 'OTHER_APP' });
+    const other = open();
+    expect(await other.deliveries.sendText({ ...text, salon: SALON, address: 'user:100000000000000005' })).toMatchObject({ code: 'NO_LINK' });
+    expect([unlinked, inactive, wrong, other].flatMap((one) => one.seen)).toEqual([]);
   });
 });
 

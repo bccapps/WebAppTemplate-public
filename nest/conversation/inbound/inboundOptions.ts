@@ -65,6 +65,11 @@ export interface DiscordInstanceSpec {
   botToken: InboundSecretRef;
   /** A public name shown on the linking screen (the bot's), or null. */
   label?: string | null;
+  /**
+   * The app opens SALONS (channels of a person's own server: `DiscordSalons`). Default false: nothing said in a server is even asked of Discord. True: the line also carries what is
+   * written in the servers the bot is in, any server and any author; the module keeps what the salon's own person writes, and drops the rest without a word.
+   */
+  salons?: boolean;
 }
 
 /**

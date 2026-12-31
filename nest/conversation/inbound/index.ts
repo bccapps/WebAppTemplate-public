@@ -28,6 +28,8 @@ export type { SignalFleetStatus, SignalTickOutcome } from './SignalFleet';
 export { MATRIX_DEFAULT_LANG, MATRIX_NOTICE_KEYS, MATRIX_NOTICE_LANGS, matrixLangOf, matrixNoticesOf } from './matrixNotices';
 export type { NoticeTranslator } from './matrixNotices';
 export { DISCORD_POLL_CODES, DISCORD_QUIET_CODES, DiscordFleet } from './DiscordFleet';
+export { DiscordSalons, isSalonAddress } from './DiscordSalons';
+export type { DiscordSalonsHost } from './DiscordSalons';
 export type { LineFleetStatus, LineTickOutcome } from './LineFleet';
 export { CONVERSATION_DISCORD_HTTP, CONVERSATION_DISCORD_SOCKET, CONVERSATION_INBOUND_FILES, CONVERSATION_INBOUND_OPTIONS, CONVERSATION_INBOUND_SOURCE, CONVERSATION_SIGNAL_HOST, CONVERSATION_SIGNAL_TRANSPORT, CONVERSATION_SLACK_HTTP, CONVERSATION_WHATSAPP_HTTP, INBOUND_DEFAULTS, WHATSAPP_API_VERSION, inboundPerMinuteOf, resolveInboundOptions } from './inboundOptions';
 export type { ConversationInboundOptions, DiscordInstanceSpec, DiscordSocketFactory, EmailInstanceSpec, InboundInstanceSource, InboundInstanceSpec, InboundRuntimeOptions, InboundSecretRef, MatrixInstanceSpec, SignalHostConfig, SignalHostSource, SignalInstanceSpec, SignalTransportFactory, SlackInstanceSpec, WhatsAppInstanceSpec } from './inboundOptions';

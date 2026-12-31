@@ -14,10 +14,11 @@ import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationLog } from '../ports';
 import { ConnectorStateStore } from '../telegram/ConnectorStateStore';
+import { DiscordSalons, isSalonAddress } from './DiscordSalons';
 import { InboundInstances } from './InboundInstances';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
 import { InboundUpdateRouter } from './InboundUpdateRouter';
-import { LineFleet, type LineBuilt, type LineHealth, type LineSlot } from './LineFleet';
+import { LineFleet, type IgnoredUpdate, type LineBuilt, type LineHealth, type LineSlot } from './LineFleet';
 
 const DISCORD = 'discord';
 
@@ -31,6 +32,7 @@ export const DISCORD_POLL_CODES = [
   'GATEWAY_REFUSED',
   'TOKEN_INVALID',
   'INTENT_REFUSED',
+  'CONTENT_REFUSED',
   'OTHER_APP',
   'SESSION_INVALID',
   'IDENTIFY_BUDGET',
@@ -46,7 +48,7 @@ export const DISCORD_POLL_CODES = [
   'OTHER',
 ] as const;
 
-/** The failures after which the connector's line never opens again (Discord says not to come back): another line is tried after `FATAL_RETRY_MS`, or at once when the settings change. */
+/** The failures after which the connector's line never opens again (Discord says not to come back; not `CONTENT_REFUSED`: the next connection does without the text of the salons): another line is tried after `FATAL_RETRY_MS`, or at once when the settings change. */
 const FATAL_CODES: ReadonlySet<string> = new Set(['TOKEN_INVALID', 'GATEWAY_REFUSED', 'INTENT_REFUSED', 'OTHER_APP']);
 export const FATAL_RETRY_MS = 15 * 60_000;
 /** The longest wait the lease is held for, on top of its own length: past it, attempts are far enough apart to be anyone's. */
@@ -63,6 +65,8 @@ export const HELD_WAIT_MAX_MS = 5 * 60_000;
  *  - the lease covers the WAIT after a failure, up to `HELD_WAIT_MAX_MS`: another worker would start the backoff again from nothing, and each start is an Identify out of the
  *    day's thousand; bounded, so that a hub restarted during a long wait, or a worker beside one without a network, takes the line within minutes;
  *  - a session the line gave up (its host gone, refused by Discord) is forgotten in the row too, else every new line would try to resume it for ever;
+ *  - SALONS (`DiscordInstanceSpec.salons`): the app is told what changes in the servers the bot is in, whether what is written there arrives with its text, and which of its salons
+ *    was written in without it (`DiscordSalons`); a message of a channel that is not the app's is counted, never traced one by one;
  *  - `sendRefusal`: a delivery through an application whose token is ANOTHER application's is refused (the shared health, no network call) until a good poll, whatever fails meanwhile
  *    (but a token Discord refuses says so: nothing leaves with it).
  * Never a text, a name, an id of a person or the token in a trace: codes and the application id only.
@@ -71,6 +75,8 @@ export const HELD_WAIT_MAX_MS = 5 * 60_000;
 export class DiscordFleet extends LineFleet<DiscordConnector> {
   /** The position each polling connector last stored: a poll that brought nothing new writes nothing. */
   private readonly stored = new WeakMap<DiscordConnector, string>();
+  /** Whether the salons are read with their text, as last told to the app for each polling connector. */
+  private readonly told = new WeakMap<DiscordConnector, boolean>();
 
   constructor(
     instances: InboundInstances,
@@ -81,6 +87,7 @@ export class DiscordFleet extends LineFleet<DiscordConnector> {
     @Inject(CONVERSATION_OPTIONS) runtime: Pick<ConversationRuntimeOptions, 'background'>,
     @Inject(CONVERSATION_LOG) log: ConversationLog,
     role: InstanceRoleService,
+    private readonly salons: DiscordSalons,
   ) {
     super(
       {
@@ -98,7 +105,23 @@ export class DiscordFleet extends LineFleet<DiscordConnector> {
   }
 
   protected async build(instance: string): Promise<LineBuilt<DiscordConnector>> {
-    return this.deps.instances.discordPollConnector(instance, await this.deps.states.tokenOf(DISCORD, instance));
+    return this.deps.instances.discordPollConnector(instance, await this.deps.states.tokenOf(DISCORD, instance), (change) => this.salons.changed(instance, change));
+  }
+
+  protected override afterPoll(instance: string, poll: DiscordConnector): void {
+    const content = poll.readsContent();
+    if (content === null || this.told.get(poll) === content) return;
+    this.told.set(poll, content);
+    this.salons.reading(instance, { content });
+  }
+
+  /** Nothing to read in a channel of a server: one of the app's salons is told to it when the text is what is missing; any other channel is not worth a line each time. */
+  protected override async isQuiet(slot: LineSlot<DiscordConnector>, poll: DiscordConnector, update: IgnoredUpdate): Promise<boolean> {
+    const salon = update.reply?.address;
+    if (update.code !== 'EMPTY' || salon === undefined || !isSalonAddress(salon)) return false;
+    if ((await this.salons.ownerOf(slot.instance, salon)) === null) return true;
+    if (poll.readsContent() === false) this.salons.unread(slot.instance, salon);
+    return false;
   }
 
   /** Stores where the next process resumes (which renews the lease too); nothing to write when it did not move or no session is open. */

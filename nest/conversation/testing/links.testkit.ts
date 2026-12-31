@@ -81,6 +81,18 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await redeem(code, 1001, OP)).toBe('linked');
     });
 
+    it('a code seen where others may read it is cancelled: it links nobody any more; another bot\'s, an unknown or a used one changes nothing', async () => {
+      const { code } = await issue(7, OP);
+      const cancel = (instance: string, text = code) => rig.links.cancelCode({ channel: 'telegram', instance, code: text });
+      expect(await cancel(P1)).toBe(false);
+      expect(await cancel(OP, `${code}x`)).toBe(false);
+      expect(await cancel(OP)).toBe(true);
+      expect(await cancel(OP)).toBe(false);
+      expect(await redeem(code, 1001)).toBe('unknown');
+      expect(await linkRows()).toHaveLength(0);
+      expect((await codeRows())[0]).toMatchObject({ outcome: 'seen' });
+    });
+
     it('an expired code is `expired` and consumed; no link', async () => {
       const { code } = await issue(7);
       expect(await redeem(code, 1001, OP, rig.clock.now + rig.options.linkCodeTtlMs + 1)).toBe('expired');
