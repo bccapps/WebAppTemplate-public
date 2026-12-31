@@ -36,15 +36,15 @@ class DiscordFiles {
         return attachments.some(({ size }) => !(size <= exports.MAX_UPLOAD_BYTES)) ? 'FILE_TOO_LARGE' : null;
     }
     /** The multipart messages of a plan's files, all read BEFORE anything is sent; the failure of the first that cannot be. */
-    async prepare(attachments) {
+    async prepare(attachments, flags = 0) {
         const { files: port } = this.#o;
         if (port === undefined || attachments.length === 0)
             return [];
         const files = await (0, index_js_1.readPlanFiles)(port, attachments, exports.MAX_UPLOAD_BYTES);
-        return Array.isArray(files) ? this.bodies(files) : files;
+        return Array.isArray(files) ? this.bodies(files, flags) : files;
     }
-    /** Files already in hand as multipart messages: as many in one as `MAX_UPLOAD_BYTES` and `MAX_FILES` take. A file that is empty, not bytes or too large refuses them all. */
-    bodies(files) {
+    /** Files already in hand as multipart messages: as many in one as `MAX_UPLOAD_BYTES` and `MAX_FILES` take. A file that is empty, not bytes or too large refuses them all. `flags`: of the messages. */
+    bodies(files, flags = 0) {
         const groups = [];
         let room = 0;
         for (const file of files) {
@@ -61,12 +61,12 @@ class DiscordFiles {
             groups[groups.length - 1]?.push(file);
             room -= file.bytes.length;
         }
-        const bodies = groups.map((group) => this.#bodyOf(group));
+        const bodies = groups.map((group) => this.#bodyOf(group, flags));
         return bodies.some((body) => body === null) ? (0, index_js_1.failedResult)('transient', 'UPLOAD_FAILED') : bodies;
     }
-    #bodyOf(files) {
+    #bodyOf(files, flags) {
         const parts = files.map((file, at) => ({ field: `files[${at}]`, file, name: (0, index_js_1.fileNameOf)(file.name, this.#o.redact) }));
-        const payload = { attachments: parts.map(({ name }, id) => ({ id, filename: name })), allowed_mentions: { parse: [] } };
+        const payload = { attachments: parts.map(({ name }, id) => ({ id, filename: name })), allowed_mentions: { parse: [] }, ...(flags === 0 ? {} : { flags }) };
         return (0, index_js_1.multipartBody)([['payload_json', JSON.stringify(payload)]], parts);
     }
     /** The bytes of a file a person sent (`InboundEvent.input.ref`), at most `maxBytes`, within the deadline. Never throws. */

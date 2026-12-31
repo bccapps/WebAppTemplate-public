@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DiscordSender = void 0;
+exports.DiscordSender = exports.SUPPRESS_NOTIFICATIONS = void 0;
 const index_js_1 = require("../../core/cjs/index.js");
 const blocks_js_1 = require("./blocks.js");
 const failures_js_1 = require("./failures.js");
@@ -19,6 +19,8 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 const NO_MENTIONS = { parse: [] };
 const EPHEMERAL = 64;
 const SUPPRESS_EMBEDS = 4;
+/** `SUPPRESS_NOTIFICATIONS`: no push nor desktop notification (what `@silent` does in the client). */
+exports.SUPPRESS_NOTIFICATIONS = 4096;
 const refused = (code) => ({ result: (0, index_js_1.failedResult)('permanent', code), sent: [] });
 function isFailure(outcome) {
     return !outcome.ok;
@@ -33,13 +35,14 @@ function prepare(request) {
     const messages = (0, blocks_js_1.buildMessages)(request.plan, request.buttons);
     return typeof messages === 'string' ? messages : { address, thread, messages };
 }
-function createPayload(message) {
+function createPayload(message, silent = false) {
+    const flags = (message.suppressEmbeds ? SUPPRESS_EMBEDS : 0) | (silent ? exports.SUPPRESS_NOTIFICATIONS : 0);
     return {
         ...(message.content === undefined ? {} : { content: message.content }),
         ...(message.embeds === undefined || message.embeds.length === 0 ? {} : { embeds: message.embeds }),
         ...(message.components === undefined || message.components.length === 0 ? {} : { components: message.components }),
         allowed_mentions: NO_MENTIONS,
-        ...(message.suppressEmbeds ? { flags: SUPPRESS_EMBEDS } : {}),
+        ...(flags === 0 ? {} : { flags }),
     };
 }
 /** `PATCH` replaces what it is given and keeps the rest: content, embeds, components and flags are always sent (null / [] / 0 clear). */
@@ -115,13 +118,14 @@ class DiscordSender {
         const problem = this.#files.problem(attachments);
         if (problem !== null)
             return refused(problem);
-        const bodies = await this.#files.prepare(attachments);
+        const silent = request.target.silent === true;
+        const bodies = await this.#files.prepare(attachments, silent ? exports.SUPPRESS_NOTIFICATIONS : 0);
         if (!Array.isArray(bodies))
             return { result: bodies, sent: [] };
         const channel = await this.#channelOf(prepared.address, prepared.thread);
         if (typeof channel !== 'string')
             return { result: channel, sent: [] };
-        const posts = [...prepared.messages.map((message) => () => this.#api.createMessage(channel, createPayload(message))), ...this.#uploads(channel, bodies)];
+        const posts = [...prepared.messages.map((message) => () => this.#api.createMessage(channel, createPayload(message, silent))), ...this.#uploads(channel, bodies)];
         const outcome = await this.#postAll(posts, channel, prepared.address);
         const skipped = outcome.result.status === 'sent' && request.plan.attachments.length > attachments.length;
         return skipped ? { ...outcome, result: (0, index_js_1.sentResult)('ATTACHMENTS_SKIPPED') } : outcome;
@@ -132,7 +136,7 @@ class DiscordSender {
             return refused('BAD_ADDRESS');
         if (target.thread !== undefined && !(0, ids_js_1.isSnowflake)(target.thread))
             return refused('BAD_THREAD');
-        const bodies = this.#files.bodies(files);
+        const bodies = this.#files.bodies(files, target.silent === true ? exports.SUPPRESS_NOTIFICATIONS : 0);
         if (!Array.isArray(bodies))
             return { result: bodies, sent: [] };
         if (bodies.length === 0)

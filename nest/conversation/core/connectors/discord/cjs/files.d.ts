@@ -34,9 +34,9 @@ export declare class DiscordFiles {
     /** What is wrong with a plan's files before anything is read or sent (their number, their declared sizes), or null. */
     problem(attachments: readonly RenderAttachment[]): string | null;
     /** The multipart messages of a plan's files, all read BEFORE anything is sent; the failure of the first that cannot be. */
-    prepare(attachments: readonly RenderAttachment[]): Promise<MultipartBody[] | DeliveryResult>;
-    /** Files already in hand as multipart messages: as many in one as `MAX_UPLOAD_BYTES` and `MAX_FILES` take. A file that is empty, not bytes or too large refuses them all. */
-    bodies(files: readonly UploadFile[]): MultipartBody[] | DeliveryResult;
+    prepare(attachments: readonly RenderAttachment[], flags?: number): Promise<MultipartBody[] | DeliveryResult>;
+    /** Files already in hand as multipart messages: as many in one as `MAX_UPLOAD_BYTES` and `MAX_FILES` take. A file that is empty, not bytes or too large refuses them all. `flags`: of the messages. */
+    bodies(files: readonly UploadFile[], flags?: number): MultipartBody[] | DeliveryResult;
     /** The bytes of a file a person sent (`InboundEvent.input.ref`), at most `maxBytes`, within the deadline. Never throws. */
     fetch(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
 }

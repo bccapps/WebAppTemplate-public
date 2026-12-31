@@ -19,6 +19,11 @@ export interface ChannelTarget {
     readonly address: string;
     /** A thread or topic within the address (Slack `thread_ts`, e-mail `In-Reply-To`); absent = none. */
     readonly thread?: string;
+    /**
+     * The message arrives without a sound nor a pop-up where the channel has such a thing (Telegram, Discord, Matrix); the others send it as usual. A person already told
+     * elsewhere, for whom this copy only keeps the conversation whole.
+     */
+    readonly silent?: true;
 }
 /** One button of the plan and its signed payload (`ButtonCodec.encode`): the connector sends `data` as the button's value. */
 export interface SignedButton {

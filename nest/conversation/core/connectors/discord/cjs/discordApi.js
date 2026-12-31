@@ -121,6 +121,10 @@ class DiscordApi {
     application() {
         return this.#call({ method: 'GET', path: '/applications/@me', lane: 'gateway', idempotent: false, bot: true });
     }
+    /** The public `flags` of the token's own application; Discord takes the three « limited » intents and refuses any other change. */
+    setApplicationFlags(flags) {
+        return this.#call({ method: 'PATCH', path: '/applications/@me', payload: { flags }, lane: 'gateway', idempotent: true, bot: true });
+    }
     /** The bot's own user (its id is not always the application's). */
     me() {
         return this.#call({ method: 'GET', path: '/users/@me', lane: 'servers', idempotent: true, bot: true });

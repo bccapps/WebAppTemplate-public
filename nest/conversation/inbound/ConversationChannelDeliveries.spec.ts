@@ -64,6 +64,13 @@ describe('ConversationChannelDeliveries', () => {
     expect(traces).toEqual(['conversation.channel.slack.delivered ok {"status":"sent","instance":"T01"}']);
   });
 
+  it('a silent text says so to the connector; an ordinary one says nothing of it', async () => {
+    const { deliveries, seen } = build([{ instance: 'T01', address: 'D01' }], ['T01']);
+    await deliveries.sendText({ userId: 7, channel: 'discord', key: 'k1', text: 'Bonjour', silent: true });
+    await deliveries.sendText({ userId: 7, channel: 'discord', key: 'k2', text: 'Bonjour' });
+    expect(seen.map(({ target }) => target?.target)).toEqual([{ address: 'D01', silent: true }, { address: 'D01' }]);
+  });
+
   it('sends nothing without a live link, to an inactive account, or with a subject that is not opaque', async () => {
     expect(await build([{ instance: 'T0GONE', address: 'D0OLD' }], ['T01']).deliveries.sendText({ userId: 7, channel: 'slack', key: 'k', text: 'x' })).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
     expect(await build([{ instance: 'T01', address: 'D01' }], ['T01'], true).deliveries.sendText({ userId: 7, channel: 'slack', key: 'k', text: 'x' })).toMatchObject({ status: 'skipped', code: 'INACTIVE' });

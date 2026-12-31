@@ -25,7 +25,7 @@ function prepare(request) {
     if (problem !== null)
         return problem;
     const keyboard = (0, outbound_js_1.keyboardOf)(request.buttons);
-    return keyboard === 'BAD_KEYBOARD' ? keyboard : { chatId, plan, keyboard };
+    return keyboard === 'BAD_KEYBOARD' ? keyboard : { chatId, plan, keyboard, silent: request.target.silent === true };
 }
 function messageIdFrom(outcome) {
     if (!outcome.ok || typeof outcome.result !== 'object' || outcome.result === null)
@@ -84,7 +84,7 @@ class TelegramSender {
         return { result: skipped ? (0, index_js_1.sentResult)('ATTACHMENTS_SKIPPED') : (0, index_js_1.sentResult)(), sent };
     }
     #sendOne(prepared, text, keyboard) {
-        const payload = { ...textPayload(prepared, text), ...(keyboard === null ? {} : { reply_markup: keyboard }) };
+        const payload = { ...textPayload(prepared, text), ...(prepared.silent ? { disable_notification: true } : {}), ...(keyboard === null ? {} : { reply_markup: keyboard }) };
         return this.#api.call('sendMessage', payload, { lane: 'send' });
     }
     async edit(request) {

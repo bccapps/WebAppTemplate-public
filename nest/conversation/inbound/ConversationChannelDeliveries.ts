@@ -86,6 +86,8 @@ export interface ChannelTextSend {
   salon?: string;
   /** Files the app's file port reads (`inbound.files`): sent by the channels that upload (Discord), left out by the others (`ATTACHMENTS_SKIPPED`). */
   attachments?: readonly RenderAttachment[];
+  /** Without a sound where the channel can (Discord, Matrix; the others send as usual): the copy of what the person reads elsewhere. */
+  silent?: boolean;
 }
 
 /** The channels a card with buttons may be sent on: its connector signs and reads presses, and its press rule says where a press must come from. */
@@ -191,6 +193,7 @@ interface Sending {
   buttonsExpireAt: number;
   replyRefs?: { subject?: string };
   salon?: string;
+  silent?: boolean;
 }
 
 let requestCounter = 0;
@@ -360,6 +363,7 @@ export class ConversationChannelDeliveries {
       buttonsExpireAt: Date.now() + TEXT_TTL_MS,
       ...(input.replyRefs ? { replyRefs: input.replyRefs } : {}),
       ...(input.salon === undefined ? {} : { salon: input.salon }),
+      silent: input.silent,
     };
     return this.send(sending, () => this.liveLink(userId, channel, input.instance, input.address));
   }
@@ -422,7 +426,7 @@ export class ConversationChannelDeliveries {
    */
   private deliveryOf(input: Sending, target: { instance: string; address: string }, peer: string | undefined): ResolvedDelivery {
     const { conversationId, messageId } = input;
-    const place: MatrixTarget = { address: input.salon ?? target.address, ...(peer === undefined ? {} : { peer }) };
+    const place: MatrixTarget = { address: input.salon ?? target.address, ...(peer === undefined ? {} : { peer }), ...(input.silent ? { silent: true } : {}) };
     return {
       target: place,
       conversationId,

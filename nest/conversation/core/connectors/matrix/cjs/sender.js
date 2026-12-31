@@ -42,7 +42,10 @@ class MatrixSender {
             return refused('BAD_THREAD');
         if (request.buttons.length > 0 || request.plan.buttons.length > 0)
             return refused('BUTTONS_UNSUPPORTED');
-        const contents = request.plan.chunks.map((chunk) => (0, content_js_1.fitted)((0, content_js_1.textContent)(chunk, request.plan.markup)));
+        const contents = request.plan.chunks.map((chunk) => {
+            const content = (0, content_js_1.textContent)(chunk, request.plan.markup);
+            return (0, content_js_1.fitted)(request.target.silent === true ? (0, content_js_1.silentContent)(content) : content);
+        });
         if (contents.some((content) => content === null))
             return refused('TEXT_TOO_LONG');
         const refusal = await this.#roomRefusal(request.target);

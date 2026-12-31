@@ -57,6 +57,8 @@ export declare class DiscordApi {
     gatewayBot(): Promise<DiscordOutcome>;
     /** The application of the token (its `flags` say whether the text of the servers may be asked for). Never retried: a doubt costs less than a wait. */
     application(): Promise<DiscordOutcome>;
+    /** The public `flags` of the token's own application; Discord takes the three « limited » intents and refuses any other change. */
+    setApplicationFlags(flags: number): Promise<DiscordOutcome>;
     /** The bot's own user (its id is not always the application's). */
     me(): Promise<DiscordOutcome>;
     /** The servers the bot is in, 200 at most a page, after `after`. */

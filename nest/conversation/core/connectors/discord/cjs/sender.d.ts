@@ -9,6 +9,8 @@
 import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, SeenRequest, UploadFile } from '../../core/cjs/index.js';
 import type { DiscordApi } from './discordApi.js';
 import type { DiscordFiles } from './files.js';
+/** `SUPPRESS_NOTIFICATIONS`: no push nor desktop notification (what `@silent` does in the client). */
+export declare const SUPPRESS_NOTIFICATIONS = 4096;
 export declare class DiscordSender {
     #private;
     constructor(api: DiscordApi, redact: Redactor, application: string, clock: () => number, files: DiscordFiles);
