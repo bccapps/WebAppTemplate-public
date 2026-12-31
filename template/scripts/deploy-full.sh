@@ -184,6 +184,7 @@ success() { printf "${GREEN}==> %s${NC}\n" "$*"; }
 
 # Recap printed last when the deploy fails: step, cause, what is already live (lib/deploy-report.sh).
 source "${SCRIPT_DIR}/lib/deploy-report.sh"
+source "${SCRIPT_DIR}/lib/deploy-guards.sh"
 trap 'dr_report "$?"' EXIT   # extended below once there is something to clean up
 # Versioning, database backup and rollback (tag previous, state files, automatic/manual rollback).
 source "${SCRIPT_DIR}/lib/deploy-versions.sh"
@@ -510,6 +511,7 @@ resolve_db_engine
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
 assert_recorded COMPOSE_FILE_NAME "${COMPOSE_FILE_PATH}"
 assert_compose_matches_db_engine "${COMPOSE_FILE_PATH}"
+if [[ "${ROLLBACK_MODE}" != "1" && "${DEPLOY_TARGET}" != "front" ]]; then dg_assert_redis_password "${COMPOSE_FILE_PATH}"; fi
 resolve_compose_override_path
 [[ -z "${COMPOSE_OVERRIDE_PATH}" ]] || assert_recorded COMPOSE_OVERRIDE_FILE "${COMPOSE_OVERRIDE_PATH}"
 # Now, not at the end of the build: nothing is built for a deploy that would stop there.
@@ -2604,7 +2606,7 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
   if [[ -x "./front/node_modules/.bin/wrangler" ]]; then
     WRANGLER_CMD=("./front/node_modules/.bin/wrangler")
   fi
-  dr_run "${WRANGLER_CMD[@]}" pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
+  dr_run dg_wrangler "${WRANGLER_CMD[@]}" pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
   dt_record "front: Cloudflare Pages upload" "${__t0}"
   dr_live "front on Cloudflare Pages"
 
