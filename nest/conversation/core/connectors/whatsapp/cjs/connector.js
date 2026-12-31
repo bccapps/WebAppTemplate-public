@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.WhatsAppConnector = exports.DEFAULT_MAX_MESSAGE_AGE_MS = exports.MAX_QUEUED_PER_NUMBER = exports.SIGNATURE_HEADER = void 0;
 const index_js_1 = require("../../core/cjs/index.js");
 const api_js_1 = require("./api.js");
+const files_js_1 = require("./files.js");
 const ids_js_1 = require("./ids.js");
 const sender_js_1 = require("./sender.js");
 const updates_js_1 = require("./updates.js");
@@ -31,6 +32,7 @@ class WhatsAppConnector {
     #verifyToken;
     #maxAgeMs;
     #sender;
+    #api;
     #queue = new index_js_1.SerialQueue(exports.MAX_QUEUED_PER_NUMBER);
     constructor(options) {
         if (!(0, ids_js_1.isPhoneNumberId)(options.phoneNumberId))
@@ -51,6 +53,7 @@ class WhatsAppConnector {
         this.#maxAgeMs = options.maxMessageAgeMs ?? exports.DEFAULT_MAX_MESSAGE_AGE_MS;
         const clock = options.clock ?? Date.now;
         const api = new api_js_1.WhatsAppApi(options.accessToken, this.instance, options.apiVersion, options.http, clock);
+        this.#api = api;
         this.#sender = new sender_js_1.WhatsAppSender(api, this.instance, options.redactor ?? index_js_1.maskKnownSecrets, options.window, clock);
     }
     /**
@@ -132,6 +135,10 @@ class WhatsAppConnector {
         catch {
             return (0, index_js_1.failedResult)('transient', 'WHATSAPP_ERROR');
         }
+    }
+    /** `Connector.fetchAttachment`: the bytes of a voice message or audio file a person sent (`files.ts`), outside the queue. */
+    fetchAttachment(ref, options) {
+        return (0, files_js_1.fetchMedia)(this.#api, ref, options);
     }
     /** Runs a send in the number's queue; never throws (a bug is a transient failure the core relaunches). */
     async #queued(work) {

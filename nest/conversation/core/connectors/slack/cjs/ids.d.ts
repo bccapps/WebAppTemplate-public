@@ -4,6 +4,8 @@ export declare const isChannelId: (value: unknown) => value is string;
 export declare const isUserId: (value: unknown) => value is string;
 /** A where-to-send address: a conversation, or a user (Slack opens the direct message). */
 export declare const isAddress: (value: unknown) => value is string;
+/** A file id (`F…`). */
+export declare const isFileId: (value: unknown) => value is string;
 export declare const isTs: (value: unknown) => value is string;
 /**
  * The channel ref of a message the connector sent (`ExecuteOutcome.sent`, what `edit` and `delete` take): `<conversation>:<ts>`.

@@ -5,6 +5,7 @@ Object.defineProperty(exports, "readNotification", { enumerable: true, get: func
 Object.defineProperty(exports, "parseNotification", { enumerable: true, get: function () { return parseNotification; } });
 Object.defineProperty(exports, "parseSignalBody", { enumerable: true, get: function () { return parseSignalBody; } });
 const index_js_1 = require("../../core/cjs/index.js");
+const files_js_1 = require("./files.js");
 const format_js_1 = require("./format.js");
 const ids_js_1 = require("./ids.js");
 /** The kind of the batch `poll()` returns and `parseUpdate` reads. */
@@ -67,11 +68,47 @@ function textUpdate(data, text, located, site, context) {
     const meta = { messageRef: context.refOf((0, ids_js_1.messageRawId)(located.uuid, located.at)), ...replyToOf(data, context), ...labelOf(located.envelope) };
     return { type: 'inbound', inbound: { ...envelopeOf(site, context, located), input }, reply: { address: located.uuid }, ...meta };
 }
+const AUDIO = /^audio\/[a-z0-9.+-]{1,64}/i;
+/** A file name kept (code points). */
+const NAME_MAX = 128;
+/** The first attachment of a data message when it is audio with a usable id (the only file read); null otherwise. */
+function audioOf(data) {
+    const [file] = Array.isArray(data.attachments) ? data.attachments : [];
+    if (!isRecord(file) || !(0, files_js_1.isAttachmentId)(file.id) || typeof file.contentType !== 'string' || !AUDIO.test(file.contentType))
+        return null;
+    return file;
+}
+/** The sender's file name, cleaned; `voice` when there is none or it names the sender. */
+function nameOf(raw, envelope, uuid) {
+    const name = typeof raw === 'string' ? (0, format_js_1.boundCodePoints)((0, format_js_1.boundText)(raw).replace(/\s+/g, ' '), NAME_MAX) : '';
+    const number = typeof envelope.sourceNumber === 'string' ? envelope.sourceNumber.replace('+', '') : '';
+    return name === '' || name.toLowerCase().includes(uuid) || (number !== '' && name.includes(number)) ? 'voice' : name;
+}
+/**
+ * A voice note or an audio file, with the words beside it. A file that is not a voice note may be of any day and of anyone: it is marked
+ * `forwarded`, as a forwarded message is (signal-cli says nothing of forwarding itself; without `isVoiceNote`, nothing says it was recorded now).
+ */
+function audioUpdate(data, file, located, site, context) {
+    if (data.viewOnce === true)
+        return ignored('VIEW_ONCE', located.updateRef);
+    const size = typeof file.size === 'number' && Number.isSafeInteger(file.size) && file.size >= 0 && file.size < 1e15 ? file.size : 0;
+    const caption = (0, format_js_1.boundText)(typeof data.message === 'string' && data.message !== '' ? data.message : typeof file.caption === 'string' ? file.caption : '');
+    const input = {
+        type: 'attachment', ref: (0, files_js_1.attachmentRefOf)(size, file.id), mime: AUDIO.exec(file.contentType)?.[0].toLowerCase() ?? 'audio/aac',
+        name: nameOf(file.filename, located.envelope, located.uuid), size, ...(caption === '' ? {} : { caption }),
+    };
+    const meta = { messageRef: context.refOf((0, ids_js_1.messageRawId)(located.uuid, located.at)), ...replyToOf(data, context), ...labelOf(located.envelope) };
+    const forwarded = file.isVoiceNote === true ? {} : { forwarded: true };
+    return { type: 'inbound', inbound: { ...envelopeOf(site, context, located), input }, reply: { address: located.uuid }, ...meta, ...forwarded };
+}
 /** A data message of the envelope (or inside an edit): the 1:1 text it carries as an input, or the code of why it is ignored. */
 function dataUpdate(data, located, site, context) {
     const problem = dataProblem(data);
     if (problem !== null)
         return ignored(problem, located.updateRef);
+    const audio = audioOf(data);
+    if (audio !== null)
+        return audioUpdate(data, audio, located, site, context);
     const text = typeof data.message === 'string' ? (0, format_js_1.boundText)(data.message) : '';
     return text === '' ? ignored(noTextCode(data), located.updateRef) : textUpdate(data, text, located, site, context);
 }

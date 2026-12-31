@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 import type { Connector, ExecuteOutcome, ExecuteRequest, ParseContext, ParsedUpdate, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
-import type { ConnectorTracer } from '../../core/cjs/index.js';
+import type { AttachmentFetch, ConnectorTracer, FetchAttachmentOptions } from '../../core/cjs/index.js';
 import { SignalAccountGuard } from './accountGuard.js';
 import type { PollHealth, SignalBatch } from './poller.js';
 import type { SignalTransport } from './transport.js';
@@ -90,6 +90,8 @@ export declare class SignalConnector implements Connector {
     readonly instance: string;
     readonly experimental: true;
     constructor(options: SignalConnectorOptions);
+    /** The bytes of an audio a person sent (`InboundEvent.input.ref`), asked from the daemon. Never throws. */
+    fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
     /** Poll state for a settings page: failures in a row, the fixed word of the last, the wait before the next poll. */
     pollHealth(): PollHealth;
     /** Counters: dropped account mismatches, failed `onChallenge` calls. */

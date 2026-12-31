@@ -14,6 +14,11 @@ const TRIGGER_ID = /^[A-Za-z0-9._-]{1,128}$/;
 const CHALLENGE = /^[A-Za-z0-9_.~-]{1,512}$/;
 const BUTTON_VALUE = /^[\x21-\x7e]{1,2000}$/;
 const COMMAND = /^\/([A-Za-z0-9_-]{1,32})$/;
+const MIME = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,60}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}(?=$|\s*;)/i;
+/** The containers a recorded audio clip (`subtype: slack_audio`) may be declared as a video in. */
+const CLIP_MIMES = new Map([['video/mp4', 'audio/mp4'], ['video/webm', 'audio/webm']]);
+/** Code points kept of a file name. */
+const NAME_MAX = 100;
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -65,7 +70,59 @@ function textMessage(event, site, context, updateRef) {
     if (text === '')
         return ignored('EMPTY', updateRef);
     const inbound = { ...envelopeOf(site, context, updateRef, found.user), input: { type: 'text', text } };
-    return { type: 'inbound', inbound, reply: replyOf(found.channel, event.thread_ts), ...metaOf(found.channel, found.ts, event.thread_ts, context) };
+    return { type: 'inbound', inbound, reply: replyOf(found.channel, event.thread_ts), ...sentMetaOf(found, event.thread_ts, context) };
+}
+/** The facts of a message a person sent: `metaOf`, and when Slack says it was sent. */
+function sentMetaOf(found, thread, context) {
+    const sentAt = msOf(found.ts);
+    return { ...metaOf(found.channel, found.ts, thread, context), ...(sentAt === null ? {} : { sentAt }) };
+}
+/** The media type of an audio file, or null: `audio/…`, or a recorded clip in a video container. A file held elsewhere (remote) is not one. */
+function audioMimeOf(file) {
+    if (file.mode === 'external' || file.is_external === true)
+        return null;
+    const mime = typeof file.mimetype === 'string' ? MIME.exec(file.mimetype)?.[0].toLowerCase() : undefined;
+    if (mime === undefined)
+        return null;
+    if (mime.startsWith('audio/'))
+        return mime;
+    return file.subtype === 'slack_audio' ? (CLIP_MIMES.get(mime) ?? null) : null;
+}
+/** The first audio file of a shared message, with its media type; else the code the message is ignored under. */
+function audioOf(files) {
+    const list = (Array.isArray(files) ? files : []).filter(isRecord);
+    for (const file of list) {
+        const mime = audioMimeOf(file);
+        if (mime !== null && (0, ids_js_1.isFileId)(file.id))
+            return { file: { ...file, id: file.id }, mime };
+    }
+    // Slack Connect: the event names the file only, its kind is not known without another call.
+    return list.some((file) => file.file_access === 'check_file_info') ? 'FILE_INFO_REQUIRED' : 'UNSUPPORTED_SUBTYPE';
+}
+function attachmentOf(file, mime, words) {
+    const name = typeof file.name === 'string' ? (0, mrkdwn_js_1.boundCodePoints)((0, mrkdwn_js_1.decodeInbound)(file.name), NAME_MAX).trim() : '';
+    const size = typeof file.size === 'number' && Number.isSafeInteger(file.size) && file.size >= 0 ? file.size : 0;
+    const caption = typeof words === 'string' ? boundText(words) : '';
+    return { type: 'attachment', ref: file.id, mime, name: name === '' ? 'audio' : name, size, ...(caption === '' ? {} : { caption }) };
+}
+/**
+ * Not a clip recorded there and then by the sender (an uploaded audio file, a file of someone else, one shared again later): its voice may
+ * be of any day and of anyone, `forwarded`.
+ */
+function isNotRecorded(event, file) {
+    return file.subtype !== 'slack_audio' || file.user !== event.user || event.upload === false;
+}
+/** A `file_share`: the audio it holds, under the same refusals as a text; other files are ignored as before. */
+function fileMessage(event, site, context, updateRef) {
+    const audio = audioOf(event.files);
+    if (typeof audio === 'string')
+        return ignored(audio, updateRef);
+    const found = locatedOf(event, event.channel);
+    if (typeof found === 'string')
+        return ignored(found, updateRef);
+    const inbound = { ...envelopeOf(site, context, updateRef, found.user), input: attachmentOf(audio.file, audio.mime, event.text) };
+    const forwarded = isNotRecorded(event, audio.file) ? { forwarded: true } : {};
+    return { type: 'inbound', inbound, reply: replyOf(found.channel, event.thread_ts), ...sentMetaOf(found, event.thread_ts, context), ...forwarded };
 }
 function isBot(message) {
     return isRecord(message) && (typeof message.bot_id === 'string' || message.subtype === 'bot_message');
@@ -100,6 +157,8 @@ function messageEvent(event, site, context, updateRef) {
     const { subtype } = event;
     if (subtype === undefined || subtype === 'thread_broadcast')
         return textMessage(event, site, context, updateRef);
+    if (subtype === 'file_share')
+        return fileMessage(event, site, context, updateRef);
     if (subtype === 'message_changed')
         return editMessage(event, site, context, updateRef);
     return ignored(subtype === 'message_deleted' ? 'MESSAGE_DELETED' : 'UNSUPPORTED_SUBTYPE', updateRef);

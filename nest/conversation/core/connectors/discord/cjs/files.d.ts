@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { DeliveryResult, FilePort, HttpClient, Redactor, RenderAttachment, UploadFile } from '../../core/cjs/index.js';
+import type { AttachmentFetch, DeliveryResult, FetchAttachmentOptions, FilePort, HttpClient, Redactor, RenderAttachment, UploadFile } from '../../core/cjs/index.js';
 import type { MultipartBody } from '../../core/cjs/index.js';
 import type { DiscordApi } from './discordApi.js';
 /** Discord's default limit of a file a bot sends: 10 MiB (docs.discord.com reference, « Uploading Files »); the files of one message stay under it together. */
@@ -15,25 +15,9 @@ export declare const MAX_UPLOAD_BYTES: number;
 export declare const MAX_FILES = 10;
 /** The ceiling of `fetchAttachment`'s `maxBytes`. */
 export declare const MAX_DOWNLOAD_BYTES: number;
-/** The whole of a `fetchAttachment` (the message, then the file), ms, when the caller gives none; the ceiling is `MAX_DEADLINE_MS`. */
-export declare const DEFAULT_DOWNLOAD_DEADLINE_MS = 45000;
-export declare const MAX_DEADLINE_MS = 120000;
 /** The hosts Discord serves attachments from: the only ones a file is fetched at. */
 export declare const FILE_HOSTS: ReadonlySet<string>;
-export type AttachmentFetch = {
-    readonly ok: true;
-    readonly bytes: Uint8Array;
-    readonly size: number;
-} | {
-    readonly ok: false;
-    readonly result: DeliveryResult;
-};
-export interface FetchAttachmentOptions {
-    /** Largest file accepted, bytes: clamped to 1-`MAX_DOWNLOAD_BYTES`. Judged on the size Discord declares, on the read and on the bytes received. */
-    readonly maxBytes?: number;
-    /** Hard deadline of the whole fetch, ms (default 45 s, at most 120 s). */
-    readonly deadlineMs?: number;
-}
+export type { AttachmentFetch, FetchAttachmentOptions };
 export interface FileOptions {
     readonly api: DiscordApi;
     readonly http: HttpClient;

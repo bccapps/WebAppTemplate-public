@@ -9,7 +9,7 @@
  */
 // Newline framing of the JSON-RPC stream, bounded: a line longer than `maxLineBytes` is discarded up to its newline (counted, never
 // buffered whole), so a daemon (or whoever writes to the socket) that never sends a newline, or sends a huge one, cannot grow memory
-// nor block the lines behind it. Empty lines are skipped, a trailing carriage return is removed.
+// nor block the lines behind it. A bound given as a function is read at each piece (the socket raises it while a long answer is awaited). Empty lines are skipped, a trailing carriage return is removed.
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LineReader = void 0;
 class LineReader {
@@ -20,7 +20,7 @@ class LineReader {
     #size = 0;
     #discarding = false;
     constructor(maxLineBytes, onLine, onOversize) {
-        this.#max = maxLineBytes;
+        this.#max = typeof maxLineBytes === 'number' ? () => maxLineBytes : maxLineBytes;
         this.#onLine = onLine;
         this.#onOversize = onOversize;
     }
@@ -41,7 +41,7 @@ class LineReader {
         if (this.#discarding || piece.length === 0)
             return;
         this.#size += piece.length;
-        if (this.#size > this.#max) {
+        if (this.#size > this.#max()) {
             this.#discarding = true;
             this.#parts = [];
             this.#size = 0;

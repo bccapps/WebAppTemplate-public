@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.replyButtons = exports.buildMessages = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTON_TITLE_UNITS = exports.MAX_BUTTON_ID_UNITS = exports.MAX_BUTTON_BODY_UNITS = exports.MAX_BUTTONS = exports.splitTail = exports.neutralizeMarkup = exports.dropJoinersNearLinks = exports.dropControls = exports.cutSafe = exports.boundCodePoints = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.isWamid = exports.isWaId = exports.isPhoneNumberId = exports.statusCode = exports.boundText = exports.MAX_UPDATES = exports.INBOUND_MAX_CHARS = exports.FUTURE_SKEW_MS = exports.isWindowClosed = exports.WINDOW_MS = exports.MAX_TEMPLATE_PARAM_UNITS = exports.MAX_TEMPLATE_PARAMS = exports.statusFailureCode = exports.graphErrorSubcode = exports.graphErrorCode = exports.failureResult = exports.SEND_UNCONFIRMED = exports.OUTSIDE_WINDOW = exports.isApiVersion = exports.isAccessToken = exports.API_HOST = exports.WhatsAppConnector = exports.SIGNATURE_HEADER = exports.MAX_QUEUED_PER_NUMBER = exports.DEFAULT_MAX_MESSAGE_AGE_MS = void 0;
+exports.replyButtons = exports.buildMessages = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTON_TITLE_UNITS = exports.MAX_BUTTON_ID_UNITS = exports.MAX_BUTTON_BODY_UNITS = exports.MAX_BUTTONS = exports.splitTail = exports.neutralizeMarkup = exports.dropJoinersNearLinks = exports.dropControls = exports.cutSafe = exports.boundCodePoints = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.isWamid = exports.isWaId = exports.isPhoneNumberId = exports.isMediaId = exports.statusCode = exports.boundText = exports.MAX_UPDATES = exports.INBOUND_MAX_CHARS = exports.FUTURE_SKEW_MS = exports.isWindowClosed = exports.WINDOW_MS = exports.MAX_TEMPLATE_PARAM_UNITS = exports.MAX_TEMPLATE_PARAMS = exports.MAX_DOWNLOAD_BYTES = exports.FILE_HOSTS = exports.statusFailureCode = exports.graphErrorSubcode = exports.graphErrorCode = exports.failureResult = exports.SEND_UNCONFIRMED = exports.OUTSIDE_WINDOW = exports.isApiVersion = exports.isAccessToken = exports.API_HOST = exports.WhatsAppConnector = exports.SIGNATURE_HEADER = exports.MAX_QUEUED_PER_NUMBER = exports.DEFAULT_MAX_MESSAGE_AGE_MS = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -25,6 +25,9 @@ Object.defineProperty(exports, "failureResult", { enumerable: true, get: functio
 Object.defineProperty(exports, "graphErrorCode", { enumerable: true, get: function () { return failures_js_1.graphErrorCode; } });
 Object.defineProperty(exports, "graphErrorSubcode", { enumerable: true, get: function () { return failures_js_1.graphErrorSubcode; } });
 Object.defineProperty(exports, "statusFailureCode", { enumerable: true, get: function () { return failures_js_1.statusFailureCode; } });
+var files_js_1 = require("./files.js");
+Object.defineProperty(exports, "FILE_HOSTS", { enumerable: true, get: function () { return files_js_1.FILE_HOSTS; } });
+Object.defineProperty(exports, "MAX_DOWNLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_DOWNLOAD_BYTES; } });
 var sender_js_1 = require("./sender.js");
 Object.defineProperty(exports, "MAX_TEMPLATE_PARAMS", { enumerable: true, get: function () { return sender_js_1.MAX_TEMPLATE_PARAMS; } });
 Object.defineProperty(exports, "MAX_TEMPLATE_PARAM_UNITS", { enumerable: true, get: function () { return sender_js_1.MAX_TEMPLATE_PARAM_UNITS; } });
@@ -38,6 +41,7 @@ Object.defineProperty(exports, "MAX_UPDATES", { enumerable: true, get: function 
 Object.defineProperty(exports, "boundText", { enumerable: true, get: function () { return updates_js_1.boundText; } });
 Object.defineProperty(exports, "statusCode", { enumerable: true, get: function () { return updates_js_1.statusCode; } });
 var ids_js_1 = require("./ids.js");
+Object.defineProperty(exports, "isMediaId", { enumerable: true, get: function () { return ids_js_1.isMediaId; } });
 Object.defineProperty(exports, "isPhoneNumberId", { enumerable: true, get: function () { return ids_js_1.isPhoneNumberId; } });
 Object.defineProperty(exports, "isWaId", { enumerable: true, get: function () { return ids_js_1.isWaId; } });
 Object.defineProperty(exports, "isWamid", { enumerable: true, get: function () { return ids_js_1.isWamid; } });

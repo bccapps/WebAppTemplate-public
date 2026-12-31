@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, DeliveryResult, ExecuteOutcome, FilePort, Redactor, RenderAttachment } from '../../core/cjs/index.js';
+import type { AttachmentFetch, ChannelTarget, DeliveryResult, ExecuteOutcome, FetchAttachmentOptions, FilePort, Redactor, RenderAttachment } from '../../core/cjs/index.js';
 import type { BotApi } from './botApi.js';
 import type { UploadFile, UploadOptions } from './uploads.js';
 /** Bot API: a bot downloads files of 20 MB at most (`getFile`). The ceiling of `fetchAttachment`'s `maxBytes`. */
@@ -30,20 +30,7 @@ export type BotIdentity = {
     readonly ok: false;
     readonly result: DeliveryResult;
 };
-export type AttachmentFetch = {
-    readonly ok: true;
-    readonly bytes: Uint8Array;
-    readonly size: number;
-} | {
-    readonly ok: false;
-    readonly result: DeliveryResult;
-};
-export interface FetchAttachmentOptions {
-    /** Largest file accepted, bytes: clamped to 1-`MAX_DOWNLOAD_BYTES` (not a positive integer: the ceiling). Judged on `getFile`'s size, on the read and on the bytes received. */
-    readonly maxBytes?: number;
-    /** Hard deadline of the whole fetch, ms, enforced here even when the HTTP client ignores its own timeout (default 45 s, at most 120 s). */
-    readonly deadlineMs?: number;
-}
+export type { AttachmentFetch, FetchAttachmentOptions };
 export declare class TelegramFiles {
     #private;
     constructor(api: BotApi, options: FileOptions);

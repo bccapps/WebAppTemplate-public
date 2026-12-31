@@ -6,6 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
+import type { AttachmentFetch, FetchAttachmentOptions } from './download.js';
 import type { InboundMeta } from './inboundMeta.js';
 import type { PressOrigin } from './secret.js';
 import type { DeliveryResult, InboundEvent, RenderButton, RenderPlan } from './types.js';
@@ -174,6 +175,11 @@ export interface Connector {
      * never in the queue of the messages, bounded by a short deadline of its own, never throws.
      */
     typing?(target: ChannelTarget): Promise<DeliveryResult>;
+    /**
+     * Only for a connector whose updates may carry an `attachment`: the bytes of the file an update named (`input.ref`), read from the
+     * channel when the host wants them. A voice message is an `attachment` whose `mime` is `audio/…`. Bounded in size and time, never throws.
+     */
+    fetchAttachment?(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
     /**
      * Replaces earlier messages. A connector WITHOUT it cannot edit: the registry answers an `edit: true` delivery with
      * `failed/permanent/EDIT_UNSUPPORTED` and never calls `execute` for it; the host sends a changed state as a NEW

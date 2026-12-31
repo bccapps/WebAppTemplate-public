@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.buildMessages = exports.blockKitOf = exports.MAX_VALUE_UNITS = exports.MAX_TEXT_UNITS = exports.MAX_SECTION_FIELDS = exports.MAX_PER_ROW = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_UNITS = exports.MAX_CONTEXT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.MAX_BLOCKS = exports.sanitizeMrkdwn = exports.safeUrl = exports.escapePlain = exports.decodeInbound = exports.cutSafe = exports.userRawId = exports.sentRefOf = exports.parseSentRef = exports.messageRawId = exports.isUserId = exports.isTs = exports.isTeamId = exports.isChannelId = exports.isAddress = exports.boundText = exports.INBOUND_MAX_CHARS = exports.failureResult = exports.isBotToken = exports.API_BASE = exports.isSlackRoute = exports.ingestSlackWebhook = exports.decodeSlackForm = exports.decodeSlackBody = exports.TIMESTAMP_HEADER = exports.SlackConnector = exports.SLACK_ACK = exports.SIGNATURE_HEADER = exports.MAX_QUEUED_PER_WORKSPACE = void 0;
+exports.buildMessages = exports.blockKitOf = exports.MAX_VALUE_UNITS = exports.MAX_TEXT_UNITS = exports.MAX_SECTION_FIELDS = exports.MAX_PER_ROW = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_UNITS = exports.MAX_CONTEXT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.MAX_BLOCKS = exports.sanitizeMrkdwn = exports.safeUrl = exports.escapePlain = exports.decodeInbound = exports.cutSafe = exports.userRawId = exports.sentRefOf = exports.parseSentRef = exports.messageRawId = exports.isUserId = exports.isTs = exports.isTeamId = exports.isFileId = exports.isChannelId = exports.isAddress = exports.boundText = exports.INBOUND_MAX_CHARS = exports.MAX_DOWNLOAD_BYTES = exports.FILE_HOSTS = exports.failureResult = exports.isBotToken = exports.API_BASE = exports.isSlackRoute = exports.ingestSlackWebhook = exports.decodeSlackForm = exports.decodeSlackBody = exports.TIMESTAMP_HEADER = exports.SlackConnector = exports.SLACK_ACK = exports.SIGNATURE_HEADER = exports.MAX_QUEUED_PER_WORKSPACE = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -25,12 +25,16 @@ Object.defineProperty(exports, "API_BASE", { enumerable: true, get: function () 
 Object.defineProperty(exports, "isBotToken", { enumerable: true, get: function () { return slackApi_js_1.isBotToken; } });
 var failures_js_1 = require("./failures.js");
 Object.defineProperty(exports, "failureResult", { enumerable: true, get: function () { return failures_js_1.failureResult; } });
+var files_js_1 = require("./files.js");
+Object.defineProperty(exports, "FILE_HOSTS", { enumerable: true, get: function () { return files_js_1.FILE_HOSTS; } });
+Object.defineProperty(exports, "MAX_DOWNLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_DOWNLOAD_BYTES; } });
 var updates_js_1 = require("./updates.js");
 Object.defineProperty(exports, "INBOUND_MAX_CHARS", { enumerable: true, get: function () { return updates_js_1.INBOUND_MAX_CHARS; } });
 Object.defineProperty(exports, "boundText", { enumerable: true, get: function () { return updates_js_1.boundText; } });
 var ids_js_1 = require("./ids.js");
 Object.defineProperty(exports, "isAddress", { enumerable: true, get: function () { return ids_js_1.isAddress; } });
 Object.defineProperty(exports, "isChannelId", { enumerable: true, get: function () { return ids_js_1.isChannelId; } });
+Object.defineProperty(exports, "isFileId", { enumerable: true, get: function () { return ids_js_1.isFileId; } });
 Object.defineProperty(exports, "isTeamId", { enumerable: true, get: function () { return ids_js_1.isTeamId; } });
 Object.defineProperty(exports, "isTs", { enumerable: true, get: function () { return ids_js_1.isTs; } });
 Object.defineProperty(exports, "isUserId", { enumerable: true, get: function () { return ids_js_1.isUserId; } });

@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.DEFAULT_SEND_SPACING_MS = exports.MAX_QUEUED = void 0;
+const files_js_1 = require("./files.js");
 const index_js_1 = require("../../core/cjs/index.js");
 const accountGuard_js_1 = require("./accountGuard.js");
 const failures_js_1 = require("./failures.js");
@@ -55,6 +56,7 @@ class SignalConnector {
     #multiAccount;
     #poller;
     #sender;
+    #files;
     #queue = new index_js_1.SerialQueue(exports.MAX_QUEUED);
     #clock;
     #onChallenge;
@@ -84,6 +86,11 @@ class SignalConnector {
             onChallenge: (token) => this.#setChallenge({ ...(token === undefined ? {} : { token }), at: this.#clock() }),
             selfUuid: this.#selfUuid, ...(options.tracer === undefined ? {} : { tracer: options.tracer }),
         });
+        this.#files = new files_js_1.SignalFiles({ transport: options.transport, account: options.account, accountParam: options.accountParam ?? true, selfUuid: this.#selfUuid });
+    }
+    /** The bytes of an audio a person sent (`InboundEvent.input.ref`), asked from the daemon. Never throws. */
+    fetchAttachment(ref, options) {
+        return this.#files.fetch(ref, options);
     }
     /** Poll state for a settings page: failures in a row, the fixed word of the last, the wait before the next poll. */
     pollHealth() {

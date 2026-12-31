@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { Connector, DeliveryResult, ExecuteOutcome, ExecuteRequest, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { AttachmentFetch, Connector, DeliveryResult, ExecuteOutcome, FetchAttachmentOptions, ExecuteRequest, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { TemplateRequest } from './sender.js';
 import type { WindowPort } from './window.js';
 /** The header Meta signs a notification with: `sha256=` + hex HMAC-SHA256(app secret, the raw body bytes). */
@@ -79,4 +79,6 @@ export declare class WhatsAppConnector implements Connector {
     sendTemplate(request: TemplateRequest): Promise<ExecuteOutcome>;
     /** `Connector.acknowledge`: WhatsApp needs none; with a short notice, a text message to the person who pressed (outside the queue, 2 s). */
     acknowledge(origin: PressOrigin, text?: string): Promise<DeliveryResult>;
+    /** `Connector.fetchAttachment`: the bytes of a voice message or audio file a person sent (`files.ts`), outside the queue. */
+    fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
 }

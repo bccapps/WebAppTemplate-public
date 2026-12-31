@@ -7,6 +7,7 @@ const index_js_1 = require("../../core/cjs/index.js");
 const api_js_1 = require("./api.js");
 const events_js_1 = require("./events.js");
 const failures_js_1 = require("./failures.js");
+const files_js_1 = require("./files.js");
 const ids_js_1 = require("./ids.js");
 const recent_js_1 = require("./recent.js");
 const rooms_js_1 = require("./rooms.js");
@@ -109,6 +110,10 @@ class MatrixConnector {
         if (!(0, index_js_1.isVerified)(update))
             throw new Error('parseUpdate: unverified update');
         return (0, events_js_1.parseMatrixBody)(update.body, { channel: this.channel, profile: this.profile, instance: this.instance, self: this.#userId, ...(this.#allowedServers === undefined ? {} : { allowedServers: this.#allowedServers }) }, context);
+    }
+    /** The bytes of an audio a person sent (`InboundEvent.input.ref`), from the bot's own homeserver. Never throws. */
+    fetchAttachment(ref, options) {
+        return (0, files_js_1.fetchMedia)(this.#api, ref, this.#now(), options);
     }
     execute(request) {
         return this.#queued(request.target.address, () => this.#sender.send(request));

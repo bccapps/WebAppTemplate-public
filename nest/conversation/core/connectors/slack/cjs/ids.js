@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isTs = exports.isAddress = exports.isUserId = exports.isChannelId = exports.isTeamId = void 0;
+exports.isTs = exports.isFileId = exports.isAddress = exports.isUserId = exports.isChannelId = exports.isTeamId = void 0;
 Object.defineProperty(exports, "sentRefOf", { enumerable: true, get: function () { return sentRefOf; } });
 Object.defineProperty(exports, "parseSentRef", { enumerable: true, get: function () { return parseSentRef; } });
 Object.defineProperty(exports, "messageRawId", { enumerable: true, get: function () { return messageRawId; } });
@@ -21,6 +21,7 @@ const TEAM = /^[TE][A-Z0-9]{2,31}$/;
 const CHANNEL = /^[CGD][A-Z0-9]{2,31}$/;
 const USER = /^[UW][A-Z0-9]{2,31}$/;
 const TS = /^\d{10}\.\d{6}$/;
+const FILE = /^F[A-Z0-9]{2,31}$/;
 const SENT_REF = /^([CGD][A-Z0-9]{2,31}):(\d{10}\.\d{6})$/;
 const isTeamId = (value) => typeof value === 'string' && TEAM.test(value);
 Object.defineProperty(exports, "isTeamId", { enumerable: true, get: function () { return isTeamId; } });
@@ -32,6 +33,9 @@ Object.defineProperty(exports, "isUserId", { enumerable: true, get: function () 
 /** A where-to-send address: a conversation, or a user (Slack opens the direct message). */
 const isAddress = (value) => (0, exports.isChannelId)(value) || (0, exports.isUserId)(value);
 Object.defineProperty(exports, "isAddress", { enumerable: true, get: function () { return isAddress; } });
+/** A file id (`F…`). */
+const isFileId = (value) => typeof value === 'string' && FILE.test(value);
+Object.defineProperty(exports, "isFileId", { enumerable: true, get: function () { return isFileId; } });
 const isTs = (value) => typeof value === 'string' && TS.test(value);
 Object.defineProperty(exports, "isTs", { enumerable: true, get: function () { return isTs; } });
 /**

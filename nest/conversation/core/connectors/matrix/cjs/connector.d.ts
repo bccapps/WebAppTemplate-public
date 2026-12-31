@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { AddressGuard, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, HttpClient, ParseContext, ParsedUpdate, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { AddressGuard, AttachmentFetch, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FetchAttachmentOptions, HttpClient, ParseContext, ParsedUpdate, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { MatrixNotices, PollHealth } from './syncer.js';
 import type { MatrixBatch } from './syncBody.js';
 /** Deliveries waiting for one room: beyond, a delivery is refused (`QUEUE_FULL`, transient) rather than queued for ever. */
@@ -68,6 +68,8 @@ export declare class MatrixConnector implements Connector {
     verifyWebhook(_request: WebhookRequest): WebhookVerdict;
     poll(): Promise<MatrixBatch>;
     parseUpdate(update: VerifiedUpdate, context: ParseContext): ParsedUpdate[];
+    /** The bytes of an audio a person sent (`InboundEvent.input.ref`), from the bot's own homeserver. Never throws. */
+    fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
     execute(request: ExecuteRequest): Promise<ExecuteOutcome>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     delete(request: DeleteRequest): Promise<DeliveryResult>;

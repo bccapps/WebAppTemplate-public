@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.stripReplyFallback = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.parseOneEvent = exports.parseMatrixBody = exports.SYNC_TIMEOUT_MS = exports.MatrixPollError = exports.MIN_SPACING_MS = exports.MAX_JOINS_PER_POLL = exports.syncFilter = exports.nextBatchOf = exports.joinedRooms = exports.invitesOf = exports.SYNC_TIMELINE_LIMITS = exports.SYNC_FILTER = exports.BATCH_KIND = exports.isClosedAccess = exports.inviteDecision = exports.directOf = exports.activeMembers = exports.UNREADABLE_TTL_MS = exports.textContent = exports.fitted = exports.editContent = exports.MAX_CONTENT_BYTES = exports.sanitizeMatrixHtml = exports.neutraliseRoomPing = exports.isAllowedHref = exports.htmlToPlain = exports.escapeHtml = exports.decodeEntities = exports.txnIdOf = exports.serverOf = exports.sameUser = exports.isUserId = exports.isRoomId = exports.isEventId = exports.instanceOfUser = exports.eventRawId = exports.contentDigest = exports.pollCodeOf = exports.failureResult = exports.backoffMs = exports.outcomeOf = exports.isAccessToken = exports.homeserverBase = exports.MatrixConnector = exports.MAX_QUEUED_PER_ROOM = void 0;
+exports.INBOUND_MAX_CHARS = exports.parseOneEvent = exports.parseMatrixBody = exports.SYNC_TIMEOUT_MS = exports.MatrixPollError = exports.MIN_SPACING_MS = exports.MAX_JOINS_PER_POLL = exports.syncFilter = exports.nextBatchOf = exports.joinedRooms = exports.invitesOf = exports.SYNC_TIMELINE_LIMITS = exports.SYNC_FILTER = exports.BATCH_KIND = exports.isClosedAccess = exports.inviteDecision = exports.directOf = exports.activeMembers = exports.UNREADABLE_TTL_MS = exports.textContent = exports.fitted = exports.editContent = exports.MAX_CONTENT_BYTES = exports.sanitizeMatrixHtml = exports.neutraliseRoomPing = exports.isAllowedHref = exports.htmlToPlain = exports.escapeHtml = exports.decodeEntities = exports.txnIdOf = exports.serverOf = exports.sameUser = exports.isUserId = exports.isRoomId = exports.isEventId = exports.instanceOfUser = exports.eventRawId = exports.contentDigest = exports.pollCodeOf = exports.failureResult = exports.backoffMs = exports.parseAttachmentRef = exports.mediaOf = exports.attachmentRefOf = exports.MAX_DOWNLOAD_BYTES = exports.outcomeOf = exports.isAccessToken = exports.homeserverBase = exports.MatrixConnector = exports.MAX_QUEUED_PER_ROOM = void 0;
+exports.stripReplyFallback = exports.commandOf = exports.boundText = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -16,6 +17,11 @@ Object.defineProperty(exports, "homeserverBase", { enumerable: true, get: functi
 var api_js_1 = require("./api.js");
 Object.defineProperty(exports, "isAccessToken", { enumerable: true, get: function () { return api_js_1.isAccessToken; } });
 Object.defineProperty(exports, "outcomeOf", { enumerable: true, get: function () { return api_js_1.outcomeOf; } });
+var files_js_1 = require("./files.js");
+Object.defineProperty(exports, "MAX_DOWNLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_DOWNLOAD_BYTES; } });
+Object.defineProperty(exports, "attachmentRefOf", { enumerable: true, get: function () { return files_js_1.attachmentRefOf; } });
+Object.defineProperty(exports, "mediaOf", { enumerable: true, get: function () { return files_js_1.mediaOf; } });
+Object.defineProperty(exports, "parseAttachmentRef", { enumerable: true, get: function () { return files_js_1.parseAttachmentRef; } });
 var failures_js_1 = require("./failures.js");
 Object.defineProperty(exports, "backoffMs", { enumerable: true, get: function () { return failures_js_1.backoffMs; } });
 Object.defineProperty(exports, "failureResult", { enumerable: true, get: function () { return failures_js_1.failureResult; } });

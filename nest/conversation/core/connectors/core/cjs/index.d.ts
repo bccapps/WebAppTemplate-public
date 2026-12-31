@@ -39,6 +39,8 @@ export type { HttpClient, HttpErrorCode, HttpMethod, HttpRequest, HttpResponse }
 export { classifyHttp, failedResult, isDeliveryCode, isSafeCode, retryAfterMsOf, sanitizeResult, sentResult } from './delivery.js';
 export { fileNameOf, mimeOf, multipartBody, readPlanFiles } from './upload.js';
 export type { FilePort, MultipartBody, MultipartFile, UploadFile } from './upload.js';
+export { DEFAULT_DOWNLOAD_DEADLINE_MS, MAX_DOWNLOAD_DEADLINE_MS, boundedFetch, downloadFile, fileAddressOn, refusedFetch } from './download.js';
+export type { AttachmentFetch, DownloadSource, DownloadSpan, FetchAttachmentOptions } from './download.js';
 export { ConnectorRegistry, DEFAULT_MAX_INSTANCES_PER_CHANNEL } from './registry.js';
 export type { DeliverPort, DeliveryHost, DeliveryRecord, DeliveryTarget, RegisterOptions, RegistryOptions } from './registry.js';
 export type * from './types.js';

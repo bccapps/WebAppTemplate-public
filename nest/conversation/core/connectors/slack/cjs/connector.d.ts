@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { Connector, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, HttpAnswer, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { AttachmentFetch, Connector, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FetchAttachmentOptions, HttpAnswer, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 /** The headers Slack signs a request with (`X-Slack-Signature`: `v0=<hex>`, `X-Slack-Request-Timestamp`: seconds). */
 export declare const SIGNATURE_HEADER = "x-slack-signature";
 export declare const TIMESTAMP_HEADER = "x-slack-request-timestamp";
@@ -58,4 +58,6 @@ export declare class SlackConnector implements Connector {
      * message to the person who pressed (`origin.channel`, `origin.user`), bounded by its own 2 s deadline, outside the queue.
      */
     acknowledge(origin: PressOrigin, text?: string): Promise<DeliveryResult>;
+    /** `Connector.fetchAttachment`: the bytes of an audio clip or file a person sent (`files.ts`), outside the queue. Needs `files:read`. */
+    fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
 }

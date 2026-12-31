@@ -40,6 +40,15 @@ describe('slackHttpClient', () => {
     expect(inner.urls).toEqual(['https://slack.com/api/chat.postMessage']);
   });
 
+  it('also reads the files of Slack\'s own host, over https only', async () => {
+    const inner = recording(200);
+    const client = slackHttpClient({ client: inner, spacingMs: 0 });
+    const file = 'https://files.slack.com/files-pri/T1-F1/download/voice.m4a';
+    expect((await client.request(call(file, { method: 'GET', body: undefined, idempotent: true }))).status).toBe(200);
+    for (const url of ['http://files.slack.com/a', 'https://files.slack.com.evil.example/a', 'https://files-origin.slack.com/a']) expect((await client.request(call(url))).error).toBe('INVALID_URL');
+    expect(inner.urls).toEqual([file]);
+  });
+
   it('goes through the network guard by default: a name resolving to a private address is refused (ADDRESS_REFUSED), nothing sent', async () => {
     resetThrottleBuckets();
     // `localhost` stands for « slack.com resolved to a private address » (DNS rebinding): the default client refuses it whatever the host pin allows.

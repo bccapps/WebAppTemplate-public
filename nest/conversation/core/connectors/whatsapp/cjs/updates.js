@@ -15,7 +15,10 @@ exports.MAX_UPDATES = 1000;
 /** A message dated later than this after the receive time is refused (clock skew allowance). */
 exports.FUTURE_SKEW_MS = 300_000;
 const REPLY_ID = /^[\x21-\x7e]{1,256}$/;
-const MEDIA_TYPES = new Set(['image', 'audio', 'video', 'document', 'sticker']);
+const MEDIA_TYPES = new Set(['image', 'video', 'document', 'sticker']);
+/** An audio media type, its parameters (`; codecs=opus`) left aside. */
+const AUDIO_MIME = /^audio\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}(?=$|\s*;)/i;
+const EXTENSIONS = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/amr': 'amr' };
 const STATUS_CODES = { sent: 'STATUS_SENT', delivered: 'STATUS_DELIVERED', read: 'STATUS_READ' };
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,18 +45,42 @@ function contextId(message) {
     const id = isRecord(message.context) ? message.context.id : undefined;
     return (0, ids_js_1.isWamid)(id) ? id : undefined;
 }
-function textUpdate(message, value, from, id, site, context) {
-    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf((0, ids_js_1.updateRawId)(id)));
+/** The channel facts beside a message: its own ref, the quoted one, the contact's label, when it was sent, and whether WhatsApp says it was forwarded. */
+function metaOf(message, value, from, id, context) {
+    const quoted = contextId(message);
+    const flags = isRecord(message.context) ? message.context : {};
+    return {
+        messageRef: context.refOf((0, ids_js_1.messageRawId)(id)), ...(quoted === undefined ? {} : { replyToRef: context.refOf((0, ids_js_1.messageRawId)(quoted)) }), ...labelOf(value, from),
+        sentAt: Number(message.timestamp) * 1000, ...(flags.forwarded === true || flags.frequently_forwarded === true ? { forwarded: true } : {}),
+    };
+}
+function textInput(message) {
     const body = isRecord(message.text) ? message.text.body : undefined;
     if (typeof body !== 'string')
-        return ignored('UNSUPPORTED_CONTENT', updateRef);
+        return 'UNSUPPORTED_CONTENT';
     const text = boundText(body);
-    if (text === '')
-        return ignored('EMPTY', updateRef);
-    const inbound = { ...envelopeOf(site, context, updateRef, from), input: { type: 'text', text } };
-    const quoted = contextId(message);
-    const meta = { messageRef: context.refOf((0, ids_js_1.messageRawId)(id)), ...(quoted === undefined ? {} : { replyToRef: context.refOf((0, ids_js_1.messageRawId)(quoted)) }), ...labelOf(value, from) };
-    return { type: 'inbound', inbound, reply: { address: from }, ...meta };
+    return text === '' ? 'EMPTY' : { type: 'text', text };
+}
+/** A voice message or an audio file, named by its media id (never by its address, which expires). WhatsApp declares no size. */
+function audioInput(message) {
+    const audio = isRecord(message.audio) ? message.audio : {};
+    const mime = typeof audio.mime_type === 'string' ? AUDIO_MIME.exec(audio.mime_type)?.[0].toLowerCase() : undefined;
+    if (!(0, ids_js_1.isMediaId)(audio.id) || mime === undefined)
+        return 'MEDIA_UNSUPPORTED';
+    const name = `${audio.voice === true ? 'voice' : 'audio'}.${EXTENSIONS[mime] ?? 'bin'}`;
+    return { type: 'attachment', ref: audio.id, mime, name, size: 0 };
+}
+/** An audio FILE (not recorded there and then, `voice` not `true`) may be of any day and of anyone: `forwarded`, as for a forwarded one. */
+function isAudioFile(message) {
+    return message.type === 'audio' && !(isRecord(message.audio) && message.audio.voice === true);
+}
+function inputUpdate(read, message, value, from, id, site, context) {
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf((0, ids_js_1.updateRawId)(id)));
+    const input = read(message);
+    if (typeof input === 'string')
+        return ignored(input, updateRef);
+    const inbound = { ...envelopeOf(site, context, updateRef, from), input };
+    return { type: 'inbound', inbound, reply: { address: from }, ...metaOf(message, value, from, id, context), ...(isAudioFile(message) ? { forwarded: true } : {}) };
 }
 /** A pressed reply button (or list row) of one of our messages: the signed id stays in `data`; the origin names the number, the person and the message. */
 function pressUpdate(message, from, id, site, context) {
@@ -88,7 +115,8 @@ function unusable(message, site, context) {
 }
 function typedUpdate(message, value, from, id, site, context) {
     switch (message.type) {
-        case 'text': return textUpdate(message, value, from, id, site, context);
+        case 'text': return inputUpdate(textInput, message, value, from, id, site, context);
+        case 'audio': return inputUpdate(audioInput, message, value, from, id, site, context);
         case 'interactive': return pressUpdate(message, from, id, site, context);
         default: return ignored(typeof message.type === 'string' && MEDIA_TYPES.has(message.type) ? 'MEDIA_UNSUPPORTED' : 'UNSUPPORTED_TYPE');
     }

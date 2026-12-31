@@ -8,7 +8,7 @@
  */
 export declare class LineReader {
     #private;
-    constructor(maxLineBytes: number, onLine: (line: string) => void, onOversize: () => void);
+    constructor(maxLineBytes: number | (() => number), onLine: (line: string) => void, onOversize: () => void);
     /** Feeds one chunk of the stream (it may hold several lines, or the middle of one). */
     push(chunk: Buffer): void;
 }
