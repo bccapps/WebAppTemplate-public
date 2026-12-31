@@ -134,3 +134,16 @@ describe('ConfigurationService: rows of a retired module (RETIRED_CONFIG_MODULES
     expect(valueOf('interaction_allowUsers')).toBe('false');
   });
 });
+
+describe('public configuration', () => {
+  it('leaves out what only the server and the administrators use, keeps what the pages read', async () => {
+    const hidden = [
+      'walletIntelligence_alchemySigningKeys', 'common_email_provider', 'common_email_smtpHost', 'common_email_fromAddress', 'common_storage_r2_bucket', 'common_private_storage_provider',
+      'infra_alert_email', 'user_techUserId', 'common_bugReport_recipientEmail', 'commerce.vat.sync.alertEmail', 'llmProxy_discoveryNotifyEmail',
+    ];
+    const shown = ['app_title', 'common_brand_siteName', 'user_authEmailEnabled', 'commerce.email.accountUrl', 'support_email'];
+    const { config } = buildConfigStack([], [...hidden, ...shown].map((name) => ({ name, value: 'x', description: '' })));
+    expect((await config.getPublicConfiguration()).map((dto) => dto.name)).toEqual(shown);
+    expect(config.get('common_email_provider')).toBe('x');
+  });
+});

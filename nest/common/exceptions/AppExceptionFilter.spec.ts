@@ -61,6 +61,19 @@ describe('AppExceptionFilter — Express/body-parser client errors', () => {
     expect(notify).toHaveBeenCalledTimes(1);
   });
 
+  it('never answers the message of an unexpected error: a constant and an id found in the log and in the alert', () => {
+    const { sent, notify, logs } = run(new Error('relation "user" does not exist at 10.0.0.4'));
+    expect(sent.body).toMatchObject({ code: 'ERR', statusCode: 500, message: 'Internal server error', errorId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(JSON.stringify(sent.body)).not.toContain('relation');
+    const { errorId } = sent.body as { errorId: string };
+    expect(String(logs.error[0][0])).toContain(errorId);
+    expect(String((notify as unknown as { mock: { calls: unknown[][] } }).mock.calls[0][1])).toContain(errorId);
+    // What a service says on purpose, whatever its status, is answered as is.
+    expect(run(new BadRequestException('Invalid date')).sent.body).toMatchObject({ message: 'Invalid date' });
+    expect(run(new BadRequestException('Invalid date')).sent.body).not.toHaveProperty('errorId');
+    expect(run(null).sent.body).toMatchObject({ message: 'Internal server error' });
+  });
+
   it('never trusts a non-client status', () => {
     expect(httpErrorStatus({ status: 500 })).toBeNull();
     expect(httpErrorStatus({ status: 302 })).toBeNull();
@@ -114,7 +127,7 @@ describe('AppExceptionFilter — client body errors are logged as one rate-limit
     const boom = new Error('boom');
     const server = run(boom, request());
     expect(server.sent.status).toBe(500);
-    expect(server.logs.error).toEqual([['[AppExceptionFilter] Unhandled exception (ip=203.0.113.9):', boom]]);
+    expect(server.logs.error).toEqual([[expect.stringMatching(/^\[AppExceptionFilter\] Unhandled exception [0-9a-f-]{36} \(ip=203\.0\.113\.9\):$/), boom]]);
     expect(server.notify).toHaveBeenCalledTimes(1);
   });
 });

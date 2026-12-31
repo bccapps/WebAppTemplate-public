@@ -151,6 +151,8 @@ describe('PUT /configurations (ConfigurationService.updateFromAdmin)', () => {
     await expect(config.updateFromAdmin([{ name: '', value: 'x', description: '' }, null as never])).resolves.toBeDefined();
     await expect(config.updateFromAdmin(undefined as never)).resolves.toBeDefined();
     expect(await refusal(config.updateFromAdmin([{ name: 'app_title', value: { a: 1 } as never, description: '' }]))).toBe('CFG_INVALID_FORMAT');
+    // An array reads as its only element: it must not pass for « unchanged ».
+    expect(await refusal(config.updateFromAdmin([{ name: 'demo_on', value: ['false'] as never, description: '' }]))).toBe('CFG_INVALID_FORMAT');
   });
 
   it('keeps updateAll (internal callers) permissive: it still creates unknown keys', async () => {
