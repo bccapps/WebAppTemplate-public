@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DiscordGatewayLine = exports.MAX_SERVER_EVENTS = exports.MAX_RESUME_FAILURES = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = void 0;
+exports.DiscordGatewayLine = exports.MAX_SERVER_CHARS = exports.MAX_SERVER_EVENTS = exports.MAX_RESUME_FAILURES = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = void 0;
 const gatewayConnection_js_1 = require("./gatewayConnection.js");
 const gatewayIntents_js_1 = require("./gatewayIntents.js");
 const gatewaySession_js_1 = require("./gatewaySession.js");
@@ -17,6 +17,8 @@ const MAX_BUFFERED_EVENTS = 1_000;
 const MAX_BUFFERED_CHARS = 4 * 1024 * 1024;
 /** Of these, the most that may come from servers: a busy one never crowds out a direct message. */
 exports.MAX_SERVER_EVENTS = 500;
+/** And the most of their text, for the same reason. */
+exports.MAX_SERVER_CHARS = MAX_BUFFERED_CHARS / 2;
 const READ_EVENTS = new Set(['MESSAGE_CREATE', 'INTERACTION_CREATE']);
 /** Close codes with no way back (topics/opcodes-and-status-codes: « Reconnect: false »). */
 const FATAL_CLOSES = new Map([
@@ -199,7 +201,10 @@ class DiscordGatewayLine {
         this.#wake();
     }
     #crowded(event) {
-        return event.d.guild_id !== undefined && this.#buffer.filter(({ d }) => d.guild_id !== undefined).length >= exports.MAX_SERVER_EVENTS;
+        if (event.d.guild_id === undefined)
+            return false;
+        const waiting = this.#buffer.filter(({ d }) => d.guild_id !== undefined);
+        return waiting.length >= exports.MAX_SERVER_EVENTS || waiting.reduce((chars, { size }) => chars + size, event.size) > exports.MAX_SERVER_CHARS;
     }
     #onEnd(end, connection) {
         if (connection !== this.#connection)

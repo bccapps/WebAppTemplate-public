@@ -17,6 +17,8 @@ export declare const YOUNG_SESSION_MS = 60000;
 export declare const MAX_RESUME_FAILURES = 6;
 /** Of these, the most that may come from servers: a busy one never crowds out a direct message. */
 export declare const MAX_SERVER_EVENTS = 500;
+/** And the most of their text, for the same reason. */
+export declare const MAX_SERVER_CHARS: number;
 /** The fixed words a drain fails with. */
 export type GatewayFailure = 'GATEWAY_UNREACHABLE' | 'GATEWAY_REFUSED' | 'TOKEN_INVALID' | 'INTENT_REFUSED' | 'CONTENT_REFUSED' | 'OTHER_APP' | 'SESSION_INVALID' | 'IDENTIFY_BUDGET' | 'RECONNECT_WAIT' | 'LINE_CLOSED';
 export interface GatewayEvent {

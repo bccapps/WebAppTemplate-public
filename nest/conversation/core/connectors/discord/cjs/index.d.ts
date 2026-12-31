@@ -8,7 +8,7 @@
  */
 export { DiscordConnector, MAX_QUEUED_PER_APPLICATION, REPLAY_WINDOW_MS, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './connector.js';
 export type { DiscordConnectorOptions, DiscordGatewayOptions } from './connector.js';
-export { MAX_RESUME_FAILURES, MAX_SERVER_EVENTS, MIN_IDENTIFIES_LEFT, YOUNG_SESSION_MS } from './gateway.js';
+export { MAX_RESUME_FAILURES, MAX_SERVER_CHARS, MAX_SERVER_EVENTS, MIN_IDENTIFIES_LEFT, YOUNG_SESSION_MS } from './gateway.js';
 export { CONTENT_INTENT, GATEWAY_INTENTS, RENEW_CHECK_MS, SERVER_INTENTS, contentAllowed } from './gatewayIntents.js';
 export type { ServerChange } from './gatewayIntents.js';
 export { DiscordServers, MAX_SALONS_PER_CATEGORY, MAX_SALON_NAME, MAX_SALON_TOPIC, SALON_ACCESS, SERVER_PERMISSIONS, salonNameOf } from './servers.js';

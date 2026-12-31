@@ -16,10 +16,14 @@ export declare const SERVER_INTENTS: number;
 export declare const CONTENT_INTENT: number;
 /** How often a session that does not carry what the line wants is looked at again (the text of the servers may have been allowed since). */
 export declare const RENEW_CHECK_MS: number;
-/** Something changed in a server: it is there (joined, renamed, another owner), it is gone for the bot, or one of its channels was deleted. */
+/**
+ * Something changed in a server: it is there (joined, renamed, another owner), it is gone for the bot, or one of its channels was deleted. `owner`: the user id of its owner as this
+ * event says it, null when it does not (a hint: `DiscordServers.get` is what is acted upon).
+ */
 export type ServerChange = {
     readonly kind: 'present';
     readonly server: string;
+    readonly owner: string | null;
 } | {
     readonly kind: 'gone';
     readonly server: string;

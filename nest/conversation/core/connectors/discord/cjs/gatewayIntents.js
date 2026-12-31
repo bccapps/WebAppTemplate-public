@@ -30,7 +30,7 @@ function serverChangeOf({ t, d }) {
     if (!(0, ids_js_1.isSnowflake)(d.id) || d.unavailable === true)
         return null;
     if (t === 'GUILD_CREATE' || t === 'GUILD_UPDATE')
-        return { kind: 'present', server: d.id };
+        return { kind: 'present', server: d.id, owner: (0, ids_js_1.isSnowflake)(d.owner_id) ? d.owner_id : null };
     return t === 'GUILD_DELETE' ? { kind: 'gone', server: d.id } : null;
 }
 /** What one line asks its sessions to carry. */
