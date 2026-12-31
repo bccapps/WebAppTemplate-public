@@ -9,12 +9,12 @@
 
 // The generic inbound channels (lots C9.1 e-mail inbound, C9.2 Slack, C9.3 Discord and C9.4 Matrix — polled): the app's API.
 export { ConversationChannelDeliveries, PEER_UNVERIFIED, TEXT_LIMITS, cardRowsOf, cardTextPlan, plainTextPlan } from './ConversationChannelDeliveries';
-export type { CardChannel, ChannelCardButton, ChannelCardSend, ChannelSendResult, ChannelTextSend, DeliveringChannel, TextLimits } from './ConversationChannelDeliveries';
+export type { CardChannel, ChannelCardButton, ChannelCardSend, ChannelSeenMark, ChannelSendResult, ChannelTextSend, DeliveringChannel, TextLimits } from './ConversationChannelDeliveries';
 export { ConversationInboundController, INBOUND_WEBHOOK_PATH, inboundControllerOf } from './ConversationInboundController';
 export { DiscordChannelProvider, EmailChannelProvider, MatrixChannelProvider, SignalChannelProvider, SlackChannelProvider, WhatsAppChannelProvider } from './InboundChannelProviders';
 export { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, HANDSHAKE_CHANNELS, INBOUND_CHANNELS, INBOUND_ROUTES, MATRIX_PRESS_RULE, SLACK_PRESS_RULE, WHATSAPP_PRESS_RULE, acceptsMethod, isInboundChannel, isInstanceOf, isLinkCode, linkCodeOf, signalPressRule } from './inboundConstants';
 export type { InboundChannel } from './inboundConstants';
-export { InboundInstances } from './InboundInstances';
+export { InboundInstances, serves } from './InboundInstances';
 export type { InboundInstance, InboundInstanceStatus, DiscordPollConnector, MatrixPollConnector, SignalPollConnector } from './InboundInstances';
 export { matrixServersOf, signalEndpointOf } from './InboundInstances';
 export { MatrixFleet } from './MatrixFleet';
@@ -28,6 +28,10 @@ export type { SignalFleetStatus, SignalTickOutcome } from './SignalFleet';
 export { MATRIX_DEFAULT_LANG, MATRIX_NOTICE_KEYS, MATRIX_NOTICE_LANGS, matrixLangOf, matrixNoticesOf } from './matrixNotices';
 export type { NoticeTranslator } from './matrixNotices';
 export { DISCORD_POLL_CODES, DISCORD_QUIET_CODES, DiscordFleet } from './DiscordFleet';
+export { ConversationReadReceipts } from './ConversationReadReceipts';
+export type { ChannelReadEvent, ChannelReadListener } from './ConversationReadReceipts';
+export { ConversationSeenMarks } from './ConversationSeenMarks';
+export type { SeenMarkInput } from './ConversationSeenMarks';
 export { DiscordSalons, isSalonAddress } from './DiscordSalons';
 export type { DiscordSalonsHost } from './DiscordSalons';
 export type { LineFleetStatus, LineTickOutcome } from './LineFleet';

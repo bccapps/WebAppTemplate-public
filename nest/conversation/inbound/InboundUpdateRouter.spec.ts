@@ -18,7 +18,7 @@ import type { ConversationCardResolver } from '../host/ConversationCardResolver'
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import type { ConversationLinkService, RedeemInput } from '../links/ConversationLinkService';
-import type { ConversationMessageRefs, MessageRefHit } from '../links/ConversationMessageRefs';
+import type { ConversationMessageRefs, MessageRefHit, ReadByInput } from '../links/ConversationMessageRefs';
 import type { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import type { ConversationDirectory, ConversationLog, ConversationTraceOutcome } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
@@ -28,6 +28,7 @@ import {
 } from '../testing/discordGateway.testkit';
 import { DiscordSalons } from './DiscordSalons';
 import { resolveInboundOptions } from './inboundOptions';
+import { ConversationReadReceipts, type ChannelReadEvent } from './ConversationReadReceipts';
 import { InboundLinkCodeHandler, InboundUpdateRouter, UNKNOWN_SALON_TRACE_MS, labelOf, type InboundIdentity, type InboundUpdateHandler } from './InboundUpdateRouter';
 import { WA_NUMBER_ID, WA_OTHER, WA_PERSON } from '../testing/whatsappWebhooks.testkit';
 import { SEEN_UPDATES_MAX, SEEN_UPDATES_TTL_MS, SeenUpdates } from './seenUpdates';
@@ -54,7 +55,7 @@ interface World {
   salons?: FakeSalonsHost;
 }
 
-function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows) {
+function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows, reads?: (input: ReadByInput) => Array<{ conversationId: string; subjects: string[] }>) {
   useTestKeyEnv();
   const keys = new ConversationKeyService();
   const traces: Array<{ check: string; outcome: ConversationTraceOutcome; fields: Record<string, unknown> }> = [];
@@ -74,11 +75,13 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
   } as unknown as ConversationLinkService;
   const refs = {
     lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`),
+    readBy: async (input: ReadByInput) => reads?.(input) ?? [],
   } as unknown as ConversationMessageRefs;
   const targets = { get: async (userId: number) => (world.verified.has(userId) ? { channel: 'email', address: world.verified.get(userId), secretRef: null, verified: true } : null) } as unknown as ConversationNotifyTargets;
   const directory: ConversationDirectory = { isActive: async (userId) => !world.inactive.has(userId), isAdmin: async () => false, verifiedEmailOf: async (userId) => world.account.get(userId) ?? null };
   const salons = new DiscordSalons(links, keys, directory, log);
   if (world.salons !== undefined) salons.register(world.salons);
+  const receipts = new ConversationReadReceipts(links, refs, directory, log);
   const router = new InboundUpdateRouter(
     new InboundLinkCodeHandler(links, log),
     links,
@@ -92,9 +95,10 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
     log,
     windows,
     salons,
+    receipts,
   );
   const ref = (channel: string, raw: string) => keys.refHasher().ref(channel, raw);
-  return { router, keys, traces, ref };
+  return { router, keys, traces, ref, receipts };
 }
 
 const connector = (channel: string, instance: string) => ({ channel, instance }) as unknown as Connector;
@@ -562,3 +566,47 @@ describe('InboundUpdateRouter — WhatsApp (lot C9.5)', () => {
   });
 });
 
+describe('InboundUpdateRouter — read receipts', () => {
+  const receipt = (channel: string, instance: string, senderRef: string, messageRefs: string[]): IngestedUpdate =>
+    ({ type: 'receipt', instance, envelope: { channel, sender: { ref: senderRef, assurance: 'none' }, trust: 'untrusted', updateRef: `${channel}:${instance}:r1` }, messageRefs }) as unknown as IngestedUpdate;
+
+  it('goes to the app\'s receipt listeners, never to a handler; Matrix reads up to the message, WhatsApp the messages named', async () => {
+    const world = empty();
+    const asked: ReadByInput[] = [];
+    const { router, receipts, ref, traces } = build(world, 30_000, undefined, (input) => (asked.push(input), [{ conversationId: 'msg:c1', subjects: ['m9'] }]));
+    let handled = 0;
+    router.register({ handle: () => ((handled += 1), true) });
+    const told: ChannelReadEvent[] = [];
+    receipts.register((event) => void told.push(event));
+    for (const channel of ['matrix', 'whatsapp'] as const) {
+      const sender = ref(channel, 'usr:A:ana');
+      world.links.push({ id: channel, channel, instance: 'A', userId: ALICE, senderRef: sender, address: 'x' } as ConvChannelLinkEntity);
+      expect(await router.dispatch(receipt(channel, 'A', sender, ['r1:m']), router.contextFor(channel, connector(channel, 'A'), 'poll', 1))).toBe('handled');
+    }
+    expect(handled).toBe(0);
+    expect(asked).toEqual([{ channel: 'matrix', instance: 'A', userId: ALICE, refs: ['r1:m'], upTo: true }, { channel: 'whatsapp', instance: 'A', userId: ALICE, refs: ['r1:m'], upTo: false }]);
+    expect(told).toEqual([{ userId: ALICE, channel: 'matrix', instance: 'A', read: [{ conversationId: 'msg:c1', subjects: ['m9'] }] }, { userId: ALICE, channel: 'whatsapp', instance: 'A', read: [{ conversationId: 'msg:c1', subjects: ['m9'] }] }]);
+    expect(traces.map((trace) => trace.fields)).toEqual([{ code: 'RECEIPT', instance: 'A', count: 1 }, { code: 'RECEIPT', instance: 'A', count: 1 }]);
+  });
+
+  it('a stranger, a link of another instance and an inactive account read nothing; a listener that throws is a failure by code', async () => {
+    const world = empty();
+    const { router, receipts, ref, traces } = build(world, 30_000, undefined, () => [{ conversationId: 'msg:c1', subjects: ['m9'] }]);
+    const told: ChannelReadEvent[] = [];
+    const remove = receipts.register((event) => void told.push(event));
+    const sender = ref('matrix', 'usr:A:ana');
+    world.links.push({ id: 'l', channel: 'matrix', instance: 'A', userId: ALICE, senderRef: sender, address: 'x' } as ConvChannelLinkEntity);
+    const on = (instance: string, who: string) => router.dispatch(receipt('matrix', instance, who, ['r1:m']), router.contextFor('matrix', connector('matrix', instance), 'poll', 1));
+    await on('A', ref('matrix', 'usr:A:eve'));
+    await on('B', sender);
+    world.inactive.add(ALICE);
+    await on('A', sender);
+    expect(told).toEqual([]);
+    expect(traces.map((trace) => trace.fields.code)).toEqual(['RECEIPT_UNKNOWN', 'RECEIPT_UNKNOWN', 'RECEIPT_UNKNOWN']);
+    world.inactive.clear();
+    remove();
+    receipts.register(() => Promise.reject(new Error('private words')));
+    expect(await on('A', sender)).toBe('failed');
+    expect(JSON.stringify(traces)).not.toContain('private words');
+  });
+});

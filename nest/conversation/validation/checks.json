@@ -1386,7 +1386,7 @@
       "id": "conversation.channel.matrix.inbound",
       "module": "conversation",
       "title": "Un message Matrix relevé va aux gestionnaires ; expéditeur identifié par l'hôte, jamais par ce que le message déclare",
-      "description": "MatrixFleet + InboundUpdateRouter (lot C9.4) : chaque événement de message d'un salon DIRECT non chiffré dont l'expéditeur est le seul autre membre est remis dans l'ordre au gestionnaire de liaison du module (le code seul ou `!start <code>`, jamais tracé), puis à ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CE compte (DP-1). La liaison suit le salon d'où son propriétaire écrit (info LINK_ADDRESS_MOVED) ; une adresse de plus de 64 caractères n'est jamais liée (info LINK_ADDRESS_TOO_LONG, le code reste intact). info : IGNORED_<code du connecteur> (NOT_DIRECT, NOTICE, ENCRYPTED_ROOM, UNSUPPORTED_CONTENT…; les messages du robot lui-même, OWN_EVENT, sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un identifiant de salon, d'événement ou de personne.",
+      "description": "MatrixFleet + InboundUpdateRouter (lot C9.4) : chaque événement de message d'un salon DIRECT non chiffré dont l'expéditeur est le seul autre membre est remis dans l'ordre au gestionnaire de liaison du module (le code seul ou `!start <code>`, jamais tracé), puis à ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CE compte (DP-1). La liaison suit le salon d'où son propriétaire écrit (info LINK_ADDRESS_MOVED) ; une adresse de plus de 64 caractères n'est jamais liée (info LINK_ADDRESS_TOO_LONG, le code reste intact). info : IGNORED_<code du connecteur> (NOT_DIRECT, NOTICE, ENCRYPTED_ROOM, UNSUPPORTED_CONTENT…; les messages du robot lui-même, OWN_EVENT, sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un identifiant de salon, d'événement ou de personne. Accusé de lecture : ok RECEIPT (`count` : conversations), info RECEIPT_UNKNOWN.",
       "scenario": "Une personne envoie `!start <code>` puis répond à une notification dans un salon direct avec le robot ; un inconnu invite le robot ; un salon devient chiffré ou de groupe.",
       "expect": {
         "traces": [
@@ -1399,7 +1399,8 @@
       "fields": {
         "code": "string",
         "instance": "string",
-        "kind": "string"
+        "kind": "string",
+        "count": "number"
       },
       "mustNotHappen": [
         "conversation.channel.matrix.inbound:violation"
@@ -1501,7 +1502,7 @@
       "id": "conversation.channel.whatsapp.inbound",
       "module": "conversation",
       "title": "Un message WhatsApp vérifié va aux gestionnaires, l'expéditeur identifié par l'hôte ; la fenêtre de 24 h est notée",
-      "description": "InboundWebhooks + InboundUpdateRouter (lot C9.5) : la poignée de main GET acceptée est tracée ok HANDSHAKE (aucune valeur) ; le POST reçoit un 200 vide aussitôt, les messages sont remis ensuite dans l'ordre : gestionnaire de liaison du module d'abord (le code seul ou link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT, DISPATCH_FAILED). L'identité est une liaison par code de CE numéro, jamais un identifiant déclaré (DP-1). L'heure de chaque message est notée pour la fenêtre de 24 h (un échec d'écriture : info WINDOW_NOT_RECORDED). info : IGNORED_<code> (OTHER_NUMBER, STALE_MESSAGE, MEDIA_UNSUPPORTED, NOT_DIRECT, STATUS_*…), UNHANDLED, DUPLICATE_UPDATE (une nouvelle livraison de Meta, même updateRef : acquittée, rien relancé), INSTANCE_READY. Jamais un texte, un numéro de téléphone, un identifiant de message ni un compte.",
+      "description": "InboundWebhooks + InboundUpdateRouter (lot C9.5) : la poignée de main GET acceptée est tracée ok HANDSHAKE (aucune valeur) ; le POST reçoit un 200 vide aussitôt, les messages sont remis ensuite dans l'ordre : gestionnaire de liaison du module d'abord (le code seul ou link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT, DISPATCH_FAILED). L'identité est une liaison par code de CE numéro, jamais un identifiant déclaré (DP-1). L'heure de chaque message est notée pour la fenêtre de 24 h (un échec d'écriture : info WINDOW_NOT_RECORDED). info : IGNORED_<code> (OTHER_NUMBER, STALE_MESSAGE, MEDIA_UNSUPPORTED, NOT_DIRECT, STATUS_*…), UNHANDLED, DUPLICATE_UPDATE (une nouvelle livraison de Meta, même updateRef : acquittée, rien relancé), INSTANCE_READY. Jamais un texte, un numéro de téléphone, un identifiant de message ni un compte. Accusé de lecture : ok RECEIPT (`count` : conversations), info RECEIPT_UNKNOWN.",
       "scenario": "Une personne écrit le code de liaison au numéro du hub, répond (« Répondre » WhatsApp) à une notification, ou écrit un message que le hub ne prend pas ; Meta renvoie une livraison.",
       "expect": {
         "traces": [
@@ -1514,7 +1515,8 @@
       "fields": {
         "code": "string",
         "instance": "string",
-        "kind": "string"
+        "kind": "string",
+        "count": "number"
       },
       "mustNotHappen": [
         "conversation.channel.whatsapp.inbound:violation"
@@ -1623,7 +1625,7 @@
       "id": "conversation.channel.signal.inbound",
       "module": "conversation",
       "title": "Un message Signal relevé va aux gestionnaires, l'expéditeur identifié par l'hôte ; un rejeu ne relance rien",
-      "description": "SignalFleet + InboundUpdateRouter (lot C9.6) : les mises à jour du lot relevé sont remises dans l'ordre : gestionnaire de liaison du module d'abord (link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CETTE instance (référence à clé de l'ACI), jamais un identifiant déclaré (DP-1). Une mise à jour dont l'updateRef a déjà été remise est acquittée sans rien relancer (info DUPLICATE_UPDATE). info : IGNORED_<code> (UNKNOWN_SHAPE : une notification d'une forme que le connecteur ne lit pas, NO_ACCOUNT / OTHER_ACCOUNT : compte absent ou autre que le nôtre, NOT_DIRECT, MEDIA_UNSUPPORTED, REACTION_IGNORED, DELETE_IGNORED, UNSUPPORTED_*… ; reçus, saisie, synchronisation et appels sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un numéro, un ACI, un nom de profil ni un compte.",
+      "description": "SignalFleet + InboundUpdateRouter (lot C9.6) : les mises à jour du lot relevé sont remises dans l'ordre : gestionnaire de liaison du module d'abord (link <code>, jamais tracé), puis ceux de l'application, chacun isolé (violation HANDLER_FAILED, HANDLER_TIMEOUT). L'identité est une liaison par code de CETTE instance (référence à clé de l'ACI), jamais un identifiant déclaré (DP-1). Une mise à jour dont l'updateRef a déjà été remise est acquittée sans rien relancer (info DUPLICATE_UPDATE). info : IGNORED_<code> (UNKNOWN_SHAPE : une notification d'une forme que le connecteur ne lit pas, NO_ACCOUNT / OTHER_ACCOUNT : compte absent ou autre que le nôtre, NOT_DIRECT, MEDIA_UNSUPPORTED, REACTION_IGNORED, DELETE_IGNORED, UNSUPPORTED_*… ; reçus, saisie, synchronisation et appels sont comptés sans trace), UNHANDLED, INSTANCE_READY. Jamais un texte, un numéro, un ACI, un nom de profil ni un compte. Accusé de lecture : ok RECEIPT (`count` : conversations), info RECEIPT_UNKNOWN.",
       "scenario": "Une personne écrit le code de liaison au numéro du hub, répond (citation) à une notification, écrit un message que le hub ne prend pas, ou écrit dans un groupe ; le démon renvoie un lot.",
       "expect": {
         "traces": [
@@ -1636,7 +1638,8 @@
       "fields": {
         "code": "string",
         "instance": "string",
-        "kind": "string"
+        "kind": "string",
+        "count": "number"
       },
       "mustNotHappen": [
         "conversation.channel.signal.inbound:violation"
@@ -1841,6 +1844,28 @@
       "severity": "low",
       "since": "2026-12-01",
       "fields": {
+        "code": "string"
+      },
+      "mustNotHappen": []
+    },
+    {
+      "id": "conversation.seen",
+      "module": "conversation",
+      "title": "Lu ailleurs : la réaction du robot sur ses propres messages, jamais une édition ni une suppression",
+      "description": "ConversationSeenMarks.mark : pour chaque compte de canal qui le permet (Telegram, Discord, Slack, Matrix), combien de messages ont reçu la marque ; le canal où la personne a lu n'est pas touché. info : rien n'a été marqué, avec le code du refus (NO_LINK, NO_PERMISSION, MISSING_SCOPE…) ou SEEN_FAILED. Jamais un identifiant de message, de salon ou de personne.",
+      "scenario": "Une personne lit dans l'application un message aussi reçu sur Telegram, Discord, Slack ou Matrix.",
+      "expect": {
+        "traces": [
+          "conversation.seen"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "medium",
+      "since": "2026-12-31",
+      "fields": {
+        "channel": "string",
+        "instance": "string",
+        "marked": "number",
         "code": "string"
       },
       "mustNotHappen": []

@@ -26,6 +26,7 @@ const DESCRIPTION_KINDS = [
     ['message is not modified', 'NOT_MODIFIED'],
     ['message to edit not found', 'MESSAGE_GONE'],
     ['message to delete not found', 'MESSAGE_GONE'],
+    ['message to react not found', 'MESSAGE_GONE'],
     ["message can't be edited", 'MESSAGE_GONE'],
     ["message can't be deleted", 'CANNOT_DELETE'],
     ['chat not found', 'CHAT_NOT_FOUND'],

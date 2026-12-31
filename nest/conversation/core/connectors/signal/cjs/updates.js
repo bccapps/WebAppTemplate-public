@@ -139,6 +139,20 @@ function otherKind(envelope) {
         return 'CALL_IGNORED';
     return present(envelope.storyMessage) ? 'STORY_IGNORED' : 'UNSUPPORTED_TYPE';
 }
+/** Messages one receipt is read for. */
+const MAX_READ = 100;
+/**
+ * A READ receipt of ours (`isRead`, or `isViewed` for a voice message; people send them only when they share them): who, and the send times of the messages
+ * they read, as the refs a quote of them would hash (`messageRawId(<our own ACI>, <send time>)`: without `selfUuid` they cannot be named). Null: a delivery
+ * receipt, or nothing usable.
+ */
+function receiptUpdate(receipt, located, site, context) {
+    const { selfUuid: self } = site;
+    if ((receipt.isRead !== true && receipt.isViewed !== true) || self === undefined || !Array.isArray(receipt.timestamps))
+        return null;
+    const messageRefs = receipt.timestamps.filter(ids_js_1.isSignalTimestamp).slice(0, MAX_READ).map((at) => context.refOf((0, ids_js_1.messageRawId)(self, at)));
+    return messageRefs.length === 0 ? null : { type: 'receipt', envelope: envelopeOf(site, context, located), messageRefs };
+}
 /** True for what our own account sent (the number of the daemon, or its UUID when the host named it). */
 function isOwn(envelope, uuid, site) {
     return uuid === site.selfUuid || envelope.sourceNumber === site.account;
@@ -159,7 +173,8 @@ function parseEnvelope(envelope, site, context) {
         return editUpdate(envelope.editMessage, located, site, context);
     if (isRecord(envelope.dataMessage))
         return dataUpdate(envelope.dataMessage, located, site, context);
-    return ignored(otherKind(envelope), located.updateRef);
+    const receipt = isRecord(envelope.receiptMessage) ? receiptUpdate(envelope.receiptMessage, located, site, context) : null;
+    return receipt ?? ignored(otherKind(envelope), located.updateRef);
 }
 /** The longest account text read (an E.164 number is 16): a longer one is not a shape this package knows. */
 const ACCOUNT_MAX = 64;

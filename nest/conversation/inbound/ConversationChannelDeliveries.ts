@@ -61,6 +61,9 @@ export interface TextLimits {
 
 export const TEXT_LIMITS: Readonly<Record<DeliveringChannel, TextLimits>> = Object.freeze({ slack: { chunkMax: 3_000, chunksMax: 3 }, discord: { chunkMax: 2_000, chunksMax: 3 }, matrix: { chunkMax: 8_000, chunksMax: 3 }, whatsapp: { chunkMax: 4_000, chunksMax: 3 }, signal: { chunkMax: 2_000, chunksMax: 3 } });
 
+/** Whether a delivery row's channel is one this service writes to. */
+export const isDeliveringChannel = (channel: string): channel is DeliveringChannel => Object.hasOwn(TEXT_LIMITS, channel);
+
 /** One text to one person on a linked channel (Slack, Discord, Matrix, WhatsApp): a delivery of the module's registry, reserved under `(channel, instance, recipient, key)`. */
 export interface ChannelTextSend {
   userId: number;
@@ -115,6 +118,14 @@ export interface ChannelCardSend {
   address?: string;
   /** One of her own salons (see `ChannelTextSend.salon`); an `edit` redraws the messages where they are. */
   salon?: string;
+}
+
+/** Messages of one account of a channel to mark as read elsewhere (`sent_refs` of their deliveries). */
+export interface ChannelSeenMark {
+  userId: number;
+  channel: DeliveringChannel;
+  instance: string;
+  refs: readonly string[];
 }
 
 export interface ChannelSendResult extends DeliveryResult {
@@ -246,7 +257,7 @@ export class ConversationChannelDeliveries {
   }
 
   private async liveLinks(userId: number, channel: InboundChannel): Promise<ConvChannelLinkEntity[]> {
-    return (await this.links.linksOf(userId, channel)).filter((link) => this.instances.get(channel, link.instance) !== undefined);
+    return (await this.links.linksOf(userId, channel)).filter((link) => serves(this.instances.get(channel, link.instance), userId));
   }
 
   /** The link a send goes to: the instance preferred, else the oldest; an `address` given is exact (hers, or nothing). */
@@ -314,6 +325,27 @@ export class ConversationChannelDeliveries {
    */
   private signalPreflight(link: ConvChannelLinkEntity): DeliveryResult | null {
     return this.addressVouched(link, 'signal') ? null : { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED };
+  }
+
+  /**
+   * The connector's « read elsewhere » mark (`Connector.markSeen`) on messages delivered to the person through `instance`: the doors of a send (active, their own link on
+   * THAT running instance, the wrong-account guard, Matrix's verified peer). Nothing reserved, nothing recorded.
+   */
+  async markSeen({ userId, channel, instance, refs }: ChannelSeenMark): Promise<DeliveryResult> {
+    const connector = this.connectors.registry.connector(channel, instance);
+    if (connector?.markSeen === undefined) return { status: 'skipped', code: 'NO_CONNECTOR' };
+    if (!(await this.directory.isActive(userId))) return { status: 'skipped', code: 'INACTIVE' };
+    const links = (await this.liveLinks(userId, channel)).filter((one) => one.instance === instance);
+    const refused = links.length === 0 ? null : await this.accountRefusal(channel, instance);
+    if (refused !== null) return { status: 'failed', failure: 'unauthorized', code: refused };
+    // Two of their accounts linked to one bot: the message is in one of the two places.
+    let result: DeliveryResult = { status: 'skipped', code: 'NO_LINK' };
+    for (const link of links) {
+      const peer = channel === 'matrix' ? this.verifiedPeerOf(link) : undefined;
+      result = peer === null ? { status: 'failed', failure: 'permanent', code: PEER_UNVERIFIED } : await connector.markSeen({ target: { address: link.address, ...(peer === undefined ? {} : { peer }) } as MatrixTarget, refs });
+      if (result.status === 'sent') break;
+    }
+    return result;
   }
 
   async sendText(input: ChannelTextSend): Promise<ChannelSendResult> {

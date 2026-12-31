@@ -98,6 +98,15 @@ class SlackConnector {
             return (0, index_js_1.failedResult)('transient', 'SLACK_ERROR');
         }
     }
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    async markSeen(request) {
+        try {
+            return await this.#sender.markSeen(request);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'SLACK_ERROR');
+        }
+    }
     /** `Connector.fetchAttachment`: the bytes of an audio clip or file a person sent (`files.ts`), outside the queue. Needs `files:read`. */
     fetchAttachment(ref, options) {
         return (0, files_js_1.fetchFile)(this.#api, ref, this.#clock, options);

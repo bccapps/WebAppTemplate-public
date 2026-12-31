@@ -70,6 +70,11 @@ export interface DiscordInstanceSpec {
    * written in the servers the bot is in, any server and any author; the module keeps what the salon's own person writes, and drops the rest without a word.
    */
   salons?: boolean;
+  /**
+   * The bot is this person's own (an app's user id): nobody else is known through it nor written to, whatever link there is. Absent = the operator's, for everybody who links. An
+   * app that gives people their own bots makes their links itself (`ConversationInboundOptions.discordCodes: false`).
+   */
+  ownerUserId?: number;
 }
 
 /**
@@ -215,6 +220,11 @@ export interface ConversationInboundOptions {
   /** How the line to Discord's Gateway is opened (default: Node's `WebSocket`). Specs inject an in-process fake Gateway. */
   discordSocket?: Type<DiscordSocketFactory>;
   /**
+   * Whether people link their Discord account with a code (default true). False: the app makes the links (`ConversationLinkService`, each bot having its owner); Discord has no
+   * entry in `/me/channels`, gives no code, and what looks like one is a message like any other.
+   */
+  discordCodes?: boolean;
+  /**
    * The app's door to the bytes of a delivery's attachments (`RenderAttachment.ref`), for the channels whose connector uploads files (Discord). Without it a text goes
    * alone (`ATTACHMENTS_SKIPPED`). The class may be the one given to `telegram.files`.
    */
@@ -264,6 +274,8 @@ export interface InboundRuntimeOptions {
   /** Discord (2026-12-26): the lease of an application's Gateway connection, and the wait of a worker that does not hold it. */
   discordLeaseMs: number;
   discordIdleMs: number;
+  /** Discord: people link their account with a code (`ConversationInboundOptions.discordCodes`). */
+  discordCodes: boolean;
 }
 
 export const INBOUND_DEFAULTS = Object.freeze({
@@ -276,11 +288,11 @@ export const INBOUND_DEFAULTS = Object.freeze({
   matrixLeaseMs: 120_000,
   /** How long a worker that does not hold a Matrix account's lease waits before asking again. */
   matrixIdleMs: 30_000,
-  /** Signal poll lease (lot C9.6): renewed after each poll and before each update; must outlast a long poll (20 s) and one handler (30 s). */
+  /** Signal poll lease (lot C9.6): taken again at each poll, renewed before each update; must outlast a long poll (20 s) and one handler (30 s). */
   signalLeaseMs: 120_000,
   /** How long a worker that does not hold a Signal account's lease waits before asking again. */
   signalIdleMs: 30_000,
-  /** Discord's Gateway lease: renewed after each poll and before each update; must outlast a long poll (20 s) and one handler (30 s). */
+  /** Discord's Gateway lease: taken again at each poll, renewed before each update; must outlast a long poll (20 s) and one handler (30 s). */
   discordLeaseMs: 120_000,
   /** How long a worker that does not hold a Discord application's lease waits before asking again. */
   discordIdleMs: 30_000,
@@ -308,6 +320,7 @@ export function resolveInboundOptions(options: ConversationInboundOptions = {}, 
     signalIdleMs: INBOUND_DEFAULTS.signalIdleMs,
     discordLeaseMs: INBOUND_DEFAULTS.discordLeaseMs,
     discordIdleMs: INBOUND_DEFAULTS.discordIdleMs,
+    discordCodes: options.discordCodes !== false,
   };
 }
 

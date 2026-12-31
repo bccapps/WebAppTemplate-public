@@ -73,7 +73,7 @@ export function channelHttpClient(defaults: ChannelHttpDefaults, options: Channe
 /** The host Discord's API is called on (the connector's `API_BASE`, `https://discord.com/api/v10`). The connector also downloads the files people send from Discord's own file hosts (`FILE_HOSTS`), without its token. */
 export const DISCORD_API_HOST = 'discord.com';
 /**
- * The spacing of one `sourceId` (`discord:<application>:<lane>`, lanes `send`, `typing`, `answer`, `gateway`, `file` and `servers`): 4 calls a second at most, well under Discord's global 50 a
+ * The spacing of one `sourceId` (`discord:<application>:<lane>`, lanes `send`, `typing`, `seen`, `answer`, `gateway`, `file` and `servers`): 4 calls a second at most, well under Discord's global 50 a
  * second and its 5 messages per 5 s and channel for a three-chunk message; a 429 is the connector's `rateLimited` (the core relaunches it).
  */
 export const DISCORD_SPACING_MS = 250;

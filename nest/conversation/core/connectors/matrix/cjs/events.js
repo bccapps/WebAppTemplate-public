@@ -108,8 +108,28 @@ function locate(entry, site) {
 }
 /** The person's server is an allowed one (no list: any). */
 const isAllowedPeer = (peer, site) => site.allowedServers === undefined || site.allowedServers.has((0, ids_js_1.serverOf)(peer));
+/**
+ * What the person of the direct room read (the entry the syncer made of an `m.receipt`): the bot's messages up to those, in that room. The same doors as
+ * a message; the raw ids are the ones a reply's `replyToRef` hashes, so an event the hub never sent is simply unknown to the host.
+ */
+function receiptUpdate(entry, event, site, context) {
+    const { roomId } = entry;
+    const read = Array.isArray(event.read) ? event.read.filter(ids_js_1.isEventId) : [];
+    if (!(0, ids_js_1.isRoomId)(roomId) || !(0, ids_js_1.isUserId)(event.sender) || read.length === 0)
+        return { type: 'ignored', code: 'MALFORMED_EVENT' };
+    const room = isRecord(entry.room) ? entry.room : {};
+    if (event.sender === site.self || room.direct !== true || room.peer !== event.sender || !isAllowedPeer(event.sender, site))
+        return { type: 'ignored', code: 'NOT_DIRECT' };
+    if (room.encrypted !== false)
+        return { type: 'ignored', code: 'ENCRYPTED_ROOM' };
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf(`rcp:${roomId}:${event.sender}:${read.join(',')}`));
+    const { sender } = event;
+    return { type: 'receipt', envelope: envelopeOf(site, context, { sender, updateRef }), messageRefs: read.map((eventId) => context.refOf((0, ids_js_1.eventRawId)(roomId, eventId))) };
+}
 /** One batch entry: the room must be direct, the sender its other member, the room unencrypted, the event an `m.text` message. */
 function parseOneEvent(entry, site, context) {
+    if (isRecord(entry) && isRecord(entry.event) && entry.event.type === syncBody_js_1.RECEIPT_TYPE)
+        return receiptUpdate(entry, entry.event, site, context);
     const at = locate(entry, site);
     if ('type' in at)
         return at;

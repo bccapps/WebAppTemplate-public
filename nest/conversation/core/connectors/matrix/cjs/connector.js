@@ -124,6 +124,15 @@ class MatrixConnector {
     async delete(request) {
         return (await this.#queued(request.target.address, async () => ({ result: await this.#sender.remove(request), sent: [] }))).result;
     }
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    async markSeen(request) {
+        try {
+            return await this.#sender.markSeen(request);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'MATRIX_ERROR');
+        }
+    }
     /** `GET /account/whoami`: `sent` when the token is this bot's; `ACCOUNT_MISMATCH` when it belongs to another account. */
     async checkAccount() {
         const outcome = await this.#api.call({ method: 'GET', path: '/_matrix/client/v3/account/whoami', lane: 'room', idempotent: true });

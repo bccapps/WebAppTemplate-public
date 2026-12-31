@@ -32,6 +32,13 @@ class MatrixPollError extends Error {
     }
 }
 Object.defineProperty(exports, "MatrixPollError", { enumerable: true, get: function () { return MatrixPollError; } });
+/** What the person of a direct room read since the last batch, as one entry of it (`m.receipt`, their id, the events); nothing for another room. */
+function readsOf(room, facts) {
+    if (!facts.direct || facts.peer === undefined)
+        return [];
+    const read = (0, syncBody_js_1.readEventsOf)(room.receipts, facts.peer);
+    return read.length === 0 ? [] : [{ roomId: room.roomId, event: { type: syncBody_js_1.RECEIPT_TYPE, sender: facts.peer, read }, room: facts }];
+}
 class Syncer {
     #o;
     #since;
@@ -112,7 +119,7 @@ class Syncer {
                 this.#o.rooms.forget(room.roomId);
             if (room.encryptionSeen)
                 this.#o.rooms.markEncrypted(room.roomId);
-            if (room.messages.length === 0)
+            if (room.messages.length === 0 && room.receipts.length === 0)
                 continue;
             const facts = await this.#o.rooms.factsOf(room.roomId);
             if ('ok' in facts)
@@ -120,7 +127,7 @@ class Syncer {
             const refused = await this.#housekeep(room.roomId, facts);
             if (refused !== null)
                 return refused;
-            events.push(...this.#fresh(room, facts));
+            events.push(...this.#fresh(room, facts), ...readsOf(room, facts));
         }
         return events;
     }

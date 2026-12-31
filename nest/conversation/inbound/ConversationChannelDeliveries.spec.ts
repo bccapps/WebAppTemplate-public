@@ -10,7 +10,7 @@
 // Deliveries to a person on a webhook channel (lot C9.2): the address is the person's code link on a running instance (never one the app names), the
 // target reaches the delivery host for THAT request only, the text fits Slack's limits.
 import { beforeAll, describe, expect, it } from '@jest/globals';
-import type { DeliveryResult } from '../core/connectors/core/cjs';
+import type { DeliveryResult, SeenRequest } from '../core/connectors/core/cjs';
 import type { DeliverRequest } from '../core/kits/nest';
 import type { ConvChannelLinkEntity } from '../entities/ConvChannelLinkEntity';
 import { channelDeliveryFor } from '../host/channelDeliveryContext';
@@ -356,5 +356,42 @@ describe('ConversationChannelDeliveries — a refused peer reports its link (dec
     const keys = new ConversationKeyService();
     const bare = build([{ id: 'l', instance: WA_NUMBER_ID, address: WA_OTHER, senderRef: keys.refHasher().ref('whatsapp', userRawId(WA_NUMBER_ID, WA_PERSON)), lastInboundAt: Date.now() }], [WA_NUMBER_ID], false, keys);
     expect(await bare.deliveries.sendText(text)).toMatchObject({ code: PEER_UNVERIFIED });
+  });
+});
+
+describe('ConversationChannelDeliveries — « read elsewhere »', () => {
+  const MXID = '@ana:example.test';
+  function marking(channel: string, links: Array<Partial<ConvChannelLinkEntity>>, options: { inactive?: boolean; refusal?: string; bare?: boolean; keys?: ConversationKeyService } = {}) {
+    const asked: SeenRequest[] = [];
+    const markSeen = async (request: SeenRequest): Promise<DeliveryResult> => (asked.push(request), { status: 'sent' });
+    const connectors = { registry: { connector: () => (options.bare === true ? {} : { markSeen }) } } as unknown as ConversationConnectors;
+    const instances = { get: (_channel: string, instance: string) => ({ instance }) } as unknown as InboundInstances;
+    const directory: ConversationDirectory = { isActive: async () => options.inactive !== true, isAdmin: async () => false };
+    const fleet = { sendRefusal: async () => options.refusal ?? null } as unknown as DiscordFleet;
+    const deliveries = new ConversationChannelDeliveries(instances, { linksOf: async () => links as ConvChannelLinkEntity[] } as unknown as ConversationLinkService, connectors, directory, { participants: DEFAULT_PARTICIPANT_RULE }, { trace: () => undefined }, options.keys ?? ({} as unknown as ConversationKeyService), undefined, undefined, undefined, fleet);
+    return { asked, mark: (instance = 'A') => deliveries.markSeen({ userId: 7, channel: channel as 'slack', instance, refs: ['r1'] }) };
+  }
+
+  it('goes to the person\'s own link on that very instance, through the doors of a send', async () => {
+    const open = marking('slack', [{ instance: 'A', address: 'D01' }]);
+    expect(await open.mark()).toEqual({ status: 'sent' });
+    expect(open.asked).toEqual([{ target: { address: 'D01' }, refs: ['r1'] }]);
+    expect(await open.mark('B')).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
+    const closed = [marking('slack', [{ instance: 'A', address: 'D01' }], { inactive: true }), marking('discord', [{ instance: 'A', address: 'user:1' }], { refusal: 'OTHER_APP' }), marking('whatsapp', [{ instance: 'A', address: '1' }], { bare: true })];
+    expect((await Promise.all(closed.map((one) => one.mark()))).map((result) => result.code)).toEqual(['INACTIVE', 'OTHER_APP', 'NO_CONNECTOR']);
+    expect(closed.flatMap((one) => one.asked)).toEqual([]);
+    expect(open.asked).toHaveLength(1);
+  });
+
+  it('Matrix: names the verified peer; a link that cannot prove it marks nothing', async () => {
+    useTestKeyEnv();
+    const keys = new ConversationKeyService();
+    const link = { instance: 'A', address: '!room:example.test', label: MXID };
+    const good = marking('matrix', [{ ...link, senderRef: keys.refHasher().ref('matrix', MXID) }], { keys });
+    expect(await good.mark()).toEqual({ status: 'sent' });
+    expect(good.asked[0].target).toEqual({ address: '!room:example.test', peer: MXID });
+    const forged = marking('matrix', [{ ...link, senderRef: keys.refHasher().ref('matrix', '@eve:example.test') }], { keys });
+    expect(await forged.mark()).toMatchObject({ status: 'failed', code: PEER_UNVERIFIED });
+    expect(forged.asked).toEqual([]);
   });
 });

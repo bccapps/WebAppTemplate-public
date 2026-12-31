@@ -95,6 +95,15 @@ class TelegramConnector {
             return (0, index_js_1.failedResult)('transient', 'TELEGRAM_ERROR');
         }
     }
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    async markSeen(request) {
+        try {
+            return await this.#sender.markSeen(request);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'TELEGRAM_ERROR');
+        }
+    }
     /**
      * `getMe`: the bot behind this connector's token (`id`, `@username`), to show and to link before a personal bot is registered.
      * Refused (`NOT_A_BOT`, `BOT_ID_MISMATCH`) when the answer is not this token's own bot; a bad token is `unauthorized/TOKEN_INVALID`.

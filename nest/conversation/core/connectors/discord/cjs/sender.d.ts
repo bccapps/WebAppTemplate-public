@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, UploadFile } from '../../core/cjs/index.js';
+import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, SeenRequest, UploadFile } from '../../core/cjs/index.js';
 import type { DiscordApi } from './discordApi.js';
 import type { DiscordFiles } from './files.js';
 export declare class DiscordSender {
@@ -17,6 +17,8 @@ export declare class DiscordSender {
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
     /** « The bot is typing » at `target`. */
     typing(target: ChannelTarget): Promise<DeliveryResult>;
+    /** The bot's « seen » reaction on its own messages, each named with its channel by its ref. */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
     /**

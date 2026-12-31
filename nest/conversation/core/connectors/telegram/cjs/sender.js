@@ -154,6 +154,20 @@ class TelegramSender {
         const outcome = await this.#api.call('sendChatAction', { chat_id: chatId, action: 'typing' }, { lane: 'typing', timeoutMs: 4_000 });
         return isFailure(outcome) ? (0, failures_js_1.failureResult)(outcome) : (0, index_js_1.sentResult)();
     }
+    /** The bot's « seen » reaction on its own messages (`setMessageReaction` replaces the bot's reaction: marking twice changes nothing). */
+    async markSeen(request) {
+        const chatId = (0, outbound_js_1.chatIdOf)(request.target.address);
+        if (chatId === null)
+            return (0, index_js_1.failedResult)('permanent', 'BAD_ADDRESS');
+        return (0, index_js_1.markEach)(request.refs, async (ref) => {
+            const id = (0, outbound_js_1.messageIdOf)(ref);
+            if (id === null)
+                return (0, index_js_1.failedResult)('permanent', 'BAD_REF');
+            const payload = { chat_id: chatId, message_id: id, reaction: [{ type: 'emoji', emoji: index_js_1.SEEN_EMOJI }] };
+            const outcome = await this.#api.call('setMessageReaction', payload, { lane: 'seen', timeoutMs: index_js_1.SEEN_TIMEOUT_MS });
+            return isFailure(outcome) ? (0, failures_js_1.failureResult)(outcome) : (0, index_js_1.sentResult)();
+        });
+    }
     /** Closes the progress bar of a pressed button (`text`: a short notice, masked by the connector's `Redactor`, 200 characters at most). */
     async answer(callbackQueryId, text) {
         if (!CALLBACK_ID.test(callbackQueryId))

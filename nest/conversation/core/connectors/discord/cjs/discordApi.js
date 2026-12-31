@@ -98,6 +98,10 @@ class DiscordApi {
     typing(channel, timeoutMs) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/typing`, lane: 'typing', idempotent: false, bot: true, timeoutMs });
     }
+    /** The bot's own reaction on a message (204; the same one again changes nothing). `emoji`: a plain emoji. */
+    react(channel, message, emoji, timeoutMs) {
+        return this.#call({ method: 'PUT', path: `/channels/${channel}/messages/${message}/reactions/${encodeURIComponent(emoji)}/@me`, lane: 'seen', idempotent: true, bot: true, timeoutMs });
+    }
     /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
     createMessageWithFiles(channel, multipart, timeoutMs) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, multipart, lane: 'send', idempotent: false, bot: true, timeoutMs });

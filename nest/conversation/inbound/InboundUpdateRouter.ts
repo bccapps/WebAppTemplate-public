@@ -19,9 +19,11 @@ import { ConversationMessageRefs, type MessageRefHit } from '../links/Conversati
 import { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
 import { connectorTracerOf } from '../telegram/connectorTracer';
+import { ConversationReadReceipts, type InboundReceipt } from './ConversationReadReceipts';
 import { DiscordSalons, isSalonAddress } from './DiscordSalons';
 import { WhatsAppWindows } from './whatsappWindows';
 import { linkCodeOf, linkCodesIn, REDELIVERY_DEDUPED_CHANNELS, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
+import { InboundInstances, serves } from './InboundInstances';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
 import { SeenUpdates } from './seenUpdates';
 
@@ -111,16 +113,18 @@ export function labelOf(channel: InboundChannel, address: string, senderLabel: s
  * The module's handler, always first: an inbound message (or command) that IS a link code (`linkCodeOf`: the code alone, or `link <code>`) is consumed by
  * the link service whatever the outcome — the app's handlers never see a code, no trace names it. The answer to the person is the app's
  * (`ConversationLinkListeners`). The sender's keyed reference is the connector's (`sender.ref`), the address the one the channel says to answer.
+ * Discord without codes (`inbound.discordCodes: false`): nothing written there links anybody.
  */
 @Injectable()
 export class InboundLinkCodeHandler implements InboundUpdateHandler {
   constructor(
     private readonly links: ConversationLinkService,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
+    @Optional() @Inject(CONVERSATION_INBOUND_OPTIONS) private readonly options?: Pick<InboundRuntimeOptions, 'discordCodes'>,
   ) {}
 
   async handle(update: IngestedUpdate, context: InboundUpdateContext): Promise<boolean> {
-    if (update.type !== 'inbound') return false;
+    if (update.type !== 'inbound' || (context.channel === 'discord' && this.options?.discordCodes === false)) return false;
     const code = linkAttemptOf(update);
     const address = update.reply?.address;
     if (code === null || address === undefined) return false;
@@ -169,6 +173,10 @@ export class InboundUpdateRouter {
     @Optional() private readonly windows?: WhatsAppWindows,
     /** Discord: whose each channel of a server is. Absent: nobody's (nothing written in a server is handled). */
     @Optional() private readonly salons?: DiscordSalons,
+    /** The read receipts of the channels that give them. Absent: they are ignored. */
+    @Optional() private readonly receipts?: ConversationReadReceipts,
+    /** Discord: whose own each bot is. Absent: nobody's. */
+    @Optional() private readonly instances?: InboundInstances,
   ) {
     this.handlers.push(linkCodes);
   }
@@ -210,6 +218,7 @@ export class InboundUpdateRouter {
    * is then forgotten, so its redelivery runs again).
    */
   async dispatch(update: IngestedUpdate, context: InboundUpdateContext): Promise<InboundVerdict> {
+    if (update.type === 'receipt') return this.receiptVerdict(update, context);
     const refused = await this.salonVerdict(update, context);
     if (refused !== null) return refused;
     const ref = this.redeliveryRefOf(update, context);
@@ -223,6 +232,16 @@ export class InboundUpdateRouter {
     if (verdict === 'failed' && ref !== undefined) this.seen.forget(context.instance, ref);
     if (!known && verdict === 'handled') await this.touchLink(update, context);
     return verdict;
+  }
+
+  /** A read receipt is no message: it goes to `ConversationReadReceipts` alone, never to a handler. Isolated and bounded like one. */
+  private async receiptVerdict(update: InboundReceipt, context: InboundUpdateContext): Promise<InboundVerdict> {
+    try {
+      await this.within(this.receipts?.handle(update, context.channel, context.instance) ?? Promise.resolve());
+      return 'handled';
+    } catch (error) {
+      return this.failedBy(error, context);
+    }
   }
 
   /** The stable reference a redelivery of this update carries, for a channel that leaves its dedupe to the host; else undefined. */
@@ -259,7 +278,7 @@ export class InboundUpdateRouter {
     const owner = await this.salonOwnerOf(instance, salon);
     if (owner === null) return update.type === 'press' ? null : 'UNKNOWN_SALON';
     const link = await this.links.linkOfSender('discord', instance, senderRefOf(update) ?? '');
-    if (link?.userId !== owner) return 'NOT_SALON_OWNER';
+    if (link?.userId !== owner || !this.serves(instance, owner)) return 'NOT_SALON_OWNER';
     return (await this.directory.isActive(owner)) ? null : 'INACTIVE';
   }
 
@@ -336,11 +355,17 @@ export class InboundUpdateRouter {
     return this.verifiedReplier(instance, update, ref, answerTo);
   }
 
+  /** Discord: a bot that has an owner knows nobody else, whatever link remains. */
+  private serves(instance: string, userId: number): boolean {
+    return this.instances === undefined || serves(this.instances.get('discord', instance), userId);
+  }
+
   /**
    * Discord: a linked person keeps her own address (one private conversation, known to the host by it) wherever she writes from; `place` is the salon, when it is hers. In a salon
    * that is not (which `dispatch` never lets through) she is nobody.
    */
   private async discordIdentity(instance: string, update: IngestedUpdate, link: ConvChannelLinkEntity, answerTo: string | undefined): Promise<InboundIdentity | null> {
+    if (!this.serves(instance, link.userId)) return null;
     const identity: InboundIdentity = { userId: link.userId, source: 'code', linkId: link.id, address: link.address };
     if (answerTo === undefined || !isSalonAddress(answerTo)) return identity;
     const owner = await this.salonOwnerOf(instance, answerTo);

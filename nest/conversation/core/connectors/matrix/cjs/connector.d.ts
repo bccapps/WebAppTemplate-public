@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { AddressGuard, AttachmentFetch, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FetchAttachmentOptions, HttpClient, ParseContext, ParsedUpdate, Redactor, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { AddressGuard, AttachmentFetch, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FetchAttachmentOptions, HttpClient, ParseContext, ParsedUpdate, Redactor, SeenRequest, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { MatrixNotices, PollHealth } from './syncer.js';
 import type { MatrixBatch } from './syncBody.js';
 /** Deliveries waiting for one room: beyond, a delivery is refused (`QUEUE_FULL`, transient) rather than queued for ever. */
@@ -73,6 +73,8 @@ export declare class MatrixConnector implements Connector {
     execute(request: ExecuteRequest): Promise<ExecuteOutcome>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     delete(request: DeleteRequest): Promise<DeliveryResult>;
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     /** `GET /account/whoami`: `sent` when the token is this bot's; `ACCOUNT_MISMATCH` when it belongs to another account. */
     checkAccount(): Promise<DeliveryResult>;
 }

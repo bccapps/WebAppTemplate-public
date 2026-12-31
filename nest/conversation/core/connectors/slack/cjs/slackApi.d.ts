@@ -11,11 +11,11 @@ import type { AttachmentFetch, DownloadSpan, HttpClient, HttpErrorCode, HttpResp
 export declare const API_BASE = "https://slack.com/api";
 /** A bot token shaped like Slack's (`xoxb-…`): anything else never reaches a header. */
 export declare function isBotToken(token: unknown): token is string;
-export type SlackMethod = 'chat.postMessage' | 'chat.update' | 'chat.delete' | 'chat.postEphemeral';
+export type SlackMethod = 'chat.postMessage' | 'chat.update' | 'chat.delete' | 'chat.postEphemeral' | 'reactions.add';
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages of a workspace are spaced together, acknowledgements apart. */
-export type SlackLane = 'send' | 'answer' | 'files';
+export type SlackLane = 'send' | 'seen' | 'answer' | 'files';
 /** What a failed call was, chosen from the fixed words of Slack's `error`; the string itself is dropped. */
-export type SlackFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CHANNEL_NOT_FOUND' | 'USER_NOT_FOUND' | 'NOT_IN_CHANNEL' | 'CHANNEL_ARCHIVED' | 'MESSAGE_GONE' | 'MESSAGE_LOCKED' | 'EDIT_WINDOW_CLOSED' | 'TEXT_TOO_LONG' | 'BAD_BLOCKS' | 'NO_TEXT' | 'MISSING_SCOPE' | 'NO_PERMISSION' | 'FILE_GONE' | 'UNAVAILABLE' | 'OTHER';
+export type SlackFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CHANNEL_NOT_FOUND' | 'USER_NOT_FOUND' | 'NOT_IN_CHANNEL' | 'CHANNEL_ARCHIVED' | 'MESSAGE_GONE' | 'MESSAGE_LOCKED' | 'EDIT_WINDOW_CLOSED' | 'TEXT_TOO_LONG' | 'BAD_BLOCKS' | 'NO_TEXT' | 'MISSING_SCOPE' | 'NO_PERMISSION' | 'ALREADY_MARKED' | 'FILE_GONE' | 'UNAVAILABLE' | 'OTHER';
 export interface SlackFailure {
     readonly ok: false;
     /** HTTP status (0 = no answer, then `transport` says why). */

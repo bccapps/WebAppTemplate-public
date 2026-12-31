@@ -28,6 +28,8 @@ interface LoggedEvent {
   position: number;
   room: string;
   event: Record<string, unknown>;
+  /** An ephemeral event (a read receipt): not of the timeline. */
+  ephemeral?: true;
 }
 
 export interface SentMessage {
@@ -62,6 +64,8 @@ export class FakeMatrixHomeserver {
   whoamiCalls = 0;
   readonly rooms = new Map<string, Room>();
   readonly sent: SentMessage[] = [];
+  /** The bot's reactions (`m.reaction` annotations), in order. */
+  readonly reactions: Array<{ room: string; eventId: string; key: string }> = [];
   readonly joined: string[] = [];
   readonly left: Array<{ room: string; reason: string | null }> = [];
   /** The `since` of every `/sync` (null: the priming one), in order. */
@@ -110,6 +114,11 @@ export class FakeMatrixHomeserver {
     return eventId;
   }
 
+  /** `user` read `room` up to `eventId`: the next `/sync` carries the receipt, among the ephemeral events. */
+  read(room: string, user: string, eventId: string): void {
+    this.log.push({ position: this.position + 1, room, ephemeral: true, event: { type: 'm.receipt', content: { [eventId]: { 'm.read': { [user]: { ts: Date.now() } } } } } });
+  }
+
   /** The bot is invited to `room` by `inviter` (`is_direct` as the inviter says, an encryption state event when `encrypted`); until it joins or refuses, every `/sync` shows it. */
   invite(room: string, inviter: string, options: { direct?: boolean; encrypted?: boolean } = {}): void {
     const stripped: Record<string, unknown>[] = [{ type: 'm.room.member', state_key: this.userId, sender: inviter, content: { membership: 'invite', is_direct: options.direct !== false } }];
@@ -153,6 +162,8 @@ export class FakeMatrixHomeserver {
     if (room !== null) return this.roomCall(decodeURIComponent(room[1]), room[2], body, response);
     const send = /^\/rooms\/([^/]+)\/send\/m\.room\.message\/([^/]+)$/.exec(path);
     if (send !== null && request.method === 'PUT') return this.send(decodeURIComponent(send[1]), decodeURIComponent(send[2]), body, response);
+    const react = /^\/rooms\/([^/]+)\/send\/m\.reaction\/([^/]+)$/.exec(path);
+    if (react !== null && request.method === 'PUT') return this.react(decodeURIComponent(react[1]), body, response);
     return json(response, 404, { errcode: 'M_UNRECOGNIZED', error: 'Unrecognized request' });
   }
 
@@ -185,9 +196,9 @@ export class FakeMatrixHomeserver {
   }
 
   private syncBody(from: number | null): Record<string, unknown> {
-    const join: Record<string, { timeline: { events: unknown[] } }> = {};
+    const join: Record<string, { timeline: { events: unknown[] }; ephemeral: { events: unknown[] } }> = {};
     const fresh = from === null ? [] : this.log.filter((entry) => entry.position > from && this.invites.get(entry.room) === undefined);
-    for (const entry of fresh) (join[entry.room] ??= { timeline: { events: [] } }).timeline.events.push(entry.event);
+    for (const entry of fresh) (join[entry.room] ??= { timeline: { events: [] }, ephemeral: { events: [] } })[entry.ephemeral ? 'ephemeral' : 'timeline'].events.push(entry.event);
     const invite = Object.fromEntries([...this.invites].map(([room, events]) => [room, { invite_state: { events } }]));
     return { next_batch: `s${this.position}`, rooms: { join, invite } };
   }
@@ -210,6 +221,13 @@ export class FakeMatrixHomeserver {
     if (call === 'state/m.room.join_rules/') return json(response, 200, { join_rule: known.joinRule });
     if (call === 'state/m.room.history_visibility/') return json(response, 200, { history_visibility: known.history });
     return known.encrypted ? json(response, 200, { algorithm: 'm.megolm.v1.aes-sha2' }) : json(response, 404, { errcode: 'M_NOT_FOUND', error: 'Not found' });
+  }
+
+  private react(room: string, body: string, response: ServerResponse): void {
+    if (!this.rooms.get(room)?.members.includes(this.userId)) return json(response, 403, { errcode: 'M_FORBIDDEN', error: 'Not in the room' });
+    const relates = (JSON.parse(body) as { 'm.relates_to': { event_id: string; key: string } })['m.relates_to'];
+    this.reactions.push({ room, eventId: relates.event_id, key: relates.key });
+    return json(response, 200, { event_id: this.nextEventId() });
   }
 
   private send(room: string, txn: string, body: string, response: ServerResponse): void {

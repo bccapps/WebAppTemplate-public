@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DEFAULT_MAX_WEBHOOK_BYTES = void 0;
+exports.MAX_RECEIPT_REFS = exports.DEFAULT_MAX_WEBHOOK_BYTES = void 0;
 Object.defineProperty(exports, "refuse", { enumerable: true, get: function () { return refuse; } });
 Object.defineProperty(exports, "parseVerified", { enumerable: true, get: function () { return parseVerified; } });
 Object.defineProperty(exports, "ingestWebhook", { enumerable: true, get: function () { return ingestWebhook; } });
@@ -59,15 +59,24 @@ function grantsTrust(connector, envelope, sender) {
         return true;
     return claimsOtherOrigin(connector, envelope) || carriesHostFields(envelope);
 }
-/** The envelope of an `inbound` / `press` (with its sender), null for the other kinds; throws on a malformed one. */
+/** Messages one receipt may name. */
+exports.MAX_RECEIPT_REFS = 500;
+/** A `receipt` names at least one message and carries no input: it is no event of the conversation. */
+function isReceiptShape(update, envelope) {
+    const refs = update.messageRefs;
+    return envelope.input === undefined && Array.isArray(refs) && refs.length > 0 && refs.length <= exports.MAX_RECEIPT_REFS;
+}
+/** The envelope of an `inbound` / `press` / `receipt` (with its sender), null for the other kinds; throws on a malformed one. */
 function envelopeOf(update) {
-    const raw = update.type === 'inbound' ? update.inbound : update.type === 'press' ? update.envelope : null;
+    const raw = update.type === 'inbound' ? update.inbound : update.type === 'press' || update.type === 'receipt' ? update.envelope : null;
     if (raw === null)
         return null;
     if (!isFields(raw) || !isFields(raw.sender))
         throw new Error('malformed envelope');
     if (update.type === 'press' && (typeof update.data !== 'string' || !isFields(update.origin)))
         throw new Error('malformed press');
+    if (update.type === 'receipt' && !isReceiptShape(update, raw))
+        throw new Error('malformed receipt');
     return { envelope: raw, sender: raw.sender };
 }
 /** A `ChannelTarget`: a non-empty address string and an optional thread string, nothing else. */
@@ -108,12 +117,18 @@ function recordingContext(context, produced) {
         },
     };
 }
-/** Throws unless every ref of the update (`messageRef`, `replyToRef`, `sender.ref`) came out of `refOf` during this parse (RB3: keyed refs only). */
+/** The message refs an update carries, whatever its kind. */
+function messageRefsOf(update) {
+    if (update.type === 'receipt')
+        return [...update.messageRefs];
+    return update.type === 'inbound' ? [update.messageRef, update.replyToRef].filter((ref) => ref !== undefined) : [];
+}
+/** Throws unless every ref of the update (`messageRef`, `replyToRef`, `messageRefs`, `sender.ref`) came out of `refOf` during this parse (RB3: keyed refs only). */
 function checkRefsProduced(update, produced) {
     const found = envelopeOf(update);
     if (found === null)
         return;
-    const refs = [found.sender.ref, ...(update.type === 'inbound' ? [update.messageRef, update.replyToRef].filter((ref) => ref !== undefined) : [])];
+    const refs = [found.sender.ref, ...messageRefsOf(update)];
     if (!refs.every((ref) => typeof ref === 'string' && produced.has(ref)))
         throw new Error('a ref was not produced by refOf');
 }

@@ -153,6 +153,16 @@ class DiscordSender {
         this.#forgetDm(target.address);
         return (0, failures_js_1.failureResult)(outcome, this.#clock());
     }
+    /** The bot's « seen » reaction on its own messages, each named with its channel by its ref. */
+    markSeen(request) {
+        return (0, index_js_1.markEach)(request.refs, async (ref) => {
+            const at = (0, ids_js_1.parseSentRef)(ref);
+            if (at === null)
+                return (0, index_js_1.failedResult)('permanent', 'BAD_REF');
+            const outcome = await this.#api.react(at.channel, at.message, index_js_1.SEEN_EMOJI, index_js_1.SEEN_TIMEOUT_MS);
+            return isFailure(outcome) ? (0, failures_js_1.failureResult)(outcome, this.#clock()) : (0, index_js_1.sentResult)();
+        });
+    }
     #uploads(channel, bodies) {
         return bodies.map((body) => () => this.#api.createMessageWithFiles(channel, body, UPLOAD_TIMEOUT_MS));
     }

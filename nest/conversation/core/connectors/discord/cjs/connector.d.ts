@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FilePort, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, UploadFile, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { ChannelTarget, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FilePort, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, SeenRequest, UploadFile, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { InteractionNotices } from './answers.js';
 import type { AttachmentFetch, FetchAttachmentOptions } from './files.js';
 import type { GatewaySocketFactory } from './gatewayConnection.js';
@@ -97,6 +97,8 @@ export declare class DiscordConnector implements Connector {
     fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
     /** `Connector.typing`: outside the application's queue (a message that waits its turn must not hold it back, nor the reverse). */
     typing(target: ChannelTarget): Promise<DeliveryResult>;
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     /** Files the host has in hand (a voice answer), sent in the application's queue. */
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
     /**

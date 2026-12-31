@@ -18,6 +18,18 @@ class MatrixSender {
         this.#now = now;
         this.#own = own;
     }
+    /** Null when the room, read again now, is still the person's own direct, unencrypted one; else why nothing may be written there. */
+    async #roomRefusal(target) {
+        const { address, peer } = target;
+        const room = await this.#rooms.freshFactsOf(address);
+        if ('ok' in room)
+            return (0, failures_js_1.failureResult)(room, this.#now());
+        if (!room.direct)
+            return (0, index_js_1.failedResult)('permanent', 'NOT_DIRECT');
+        if (peer !== undefined && (room.peer === undefined || !(0, ids_js_1.sameUser)(room.peer, peer)))
+            return (0, index_js_1.failedResult)('permanent', 'PEER_MISMATCH');
+        return room.encrypted ? (0, index_js_1.failedResult)('permanent', 'ENCRYPTED_ROOM') : null;
+    }
     /** The room checked and every chunk built and fitted, or the outcome that refuses the request. */
     async #prepare(request) {
         const roomId = request.target.address;
@@ -33,16 +45,8 @@ class MatrixSender {
         const contents = request.plan.chunks.map((chunk) => (0, content_js_1.fitted)((0, content_js_1.textContent)(chunk, request.plan.markup)));
         if (contents.some((content) => content === null))
             return refused('TEXT_TOO_LONG');
-        const room = await this.#rooms.freshFactsOf(roomId);
-        if ('ok' in room)
-            return { result: (0, failures_js_1.failureResult)(room, this.#now()), sent: [] };
-        if (!room.direct)
-            return refused('NOT_DIRECT');
-        if (peer !== undefined && (room.peer === undefined || !(0, ids_js_1.sameUser)(room.peer, peer)))
-            return refused('PEER_MISMATCH');
-        if (room.encrypted)
-            return refused('ENCRYPTED_ROOM');
-        return { roomId, contents: contents };
+        const refusal = await this.#roomRefusal(request.target);
+        return refusal !== null ? { result: refusal, sent: [] } : { roomId, contents: contents };
     }
     #put(roomId, txnId, content) {
         const path = `/_matrix/client/v3/rooms/${(0, api_js_1.seg)(roomId)}/send/m.room.message/${(0, api_js_1.seg)(txnId)}`;
@@ -113,6 +117,30 @@ class MatrixSender {
                 return (0, failures_js_1.failureResult)(outcome, this.#now());
         }
         return null;
+    }
+    /**
+     * The bot's « seen » reaction on events it sent (`m.reaction`, an annotation: no text, no ping), in the same checked room as a message.
+     * The transaction id comes from the event: marking twice within the homeserver's window is one reaction, later `M_DUPLICATE_ANNOTATION` (done).
+     */
+    async markSeen(request) {
+        const { address: roomId, peer } = request.target;
+        if (!(0, ids_js_1.isRoomId)(roomId))
+            return (0, index_js_1.failedResult)('permanent', 'BAD_ADDRESS');
+        if (peer !== undefined && !(0, ids_js_1.isUserId)(peer))
+            return (0, index_js_1.failedResult)('permanent', 'BAD_PEER');
+        if (!request.refs.every(ids_js_1.isEventId))
+            return (0, index_js_1.failedResult)('permanent', 'BAD_REF');
+        if (request.refs.length === 0)
+            return (0, index_js_1.markEach)([], () => Promise.resolve((0, index_js_1.sentResult)()));
+        const refusal = await this.#roomRefusal(request.target);
+        if (refusal !== null)
+            return refusal;
+        return (0, index_js_1.markEach)(request.refs, async (eventId) => {
+            const path = `/_matrix/client/v3/rooms/${(0, api_js_1.seg)(roomId)}/send/m.reaction/${(0, api_js_1.seg)((0, ids_js_1.txnIdOf)('seen', roomId, eventId))}`;
+            const body = { 'm.relates_to': { rel_type: 'm.annotation', event_id: eventId, key: index_js_1.SEEN_EMOJI } };
+            const outcome = await this.#api.call({ method: 'PUT', path, body, lane: 'send', idempotent: true, timeoutMs: index_js_1.SEEN_TIMEOUT_MS });
+            return outcome.ok || outcome.errcode === 'M_DUPLICATE_ANNOTATION' ? (0, index_js_1.sentResult)() : (0, failures_js_1.failureResult)(outcome, this.#now());
+        });
     }
     async remove(request) {
         if (!(0, ids_js_1.isRoomId)(request.target.address))

@@ -18,7 +18,7 @@ const ERROR_KINDS = new Map([
     ['ratelimited', 'RATE_LIMITED'], ['rate_limited', 'RATE_LIMITED'],
     ['channel_not_found', 'CHANNEL_NOT_FOUND'], ['user_not_found', 'USER_NOT_FOUND'],
     ['not_in_channel', 'NOT_IN_CHANNEL'], ['user_not_in_channel', 'NOT_IN_CHANNEL'], ['is_archived', 'CHANNEL_ARCHIVED'],
-    ['message_not_found', 'MESSAGE_GONE'], ['cant_update_message', 'MESSAGE_LOCKED'], ['cant_delete_message', 'MESSAGE_LOCKED'],
+    ['message_not_found', 'MESSAGE_GONE'], ['already_reacted', 'ALREADY_MARKED'], ['cant_update_message', 'MESSAGE_LOCKED'], ['cant_delete_message', 'MESSAGE_LOCKED'],
     ['edit_window_closed', 'EDIT_WINDOW_CLOSED'], ['msg_too_long', 'TEXT_TOO_LONG'], ['msg_blocks_too_long', 'TEXT_TOO_LONG'],
     ['invalid_blocks', 'BAD_BLOCKS'], ['invalid_blocks_format', 'BAD_BLOCKS'], ['no_text', 'NO_TEXT'],
     ['missing_scope', 'MISSING_SCOPE'], ['no_permission', 'NO_PERMISSION'], ['restricted_action', 'NO_PERMISSION'],
@@ -60,10 +60,10 @@ function outcomeOf(response) {
 }
 /**
  * Whether a second identical call is harmless (`HttpRequest.idempotent`): `chat.update` to the same content and `chat.delete`
- * (a second one answers `message_not_found`) are; `chat.postMessage` and `chat.postEphemeral` would send a second message.
+ * (a second one answers `message_not_found`) are, `reactions.add` too (`already_reacted`); `chat.postMessage` and `chat.postEphemeral` would send a second message.
  */
 function isIdempotent(method) {
-    return method === 'chat.update' || method === 'chat.delete';
+    return method === 'chat.update' || method === 'chat.delete' || method === 'reactions.add';
 }
 /** The Web API of one bot. The token is private to the instance (not enumerable, not serialised, not in any error). */
 class SlackApi {

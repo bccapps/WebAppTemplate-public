@@ -118,6 +118,15 @@ class DiscordConnector {
             return (0, index_js_1.failedResult)('transient', 'DISCORD_ERROR');
         }
     }
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    async markSeen(request) {
+        try {
+            return await this.#sender.markSeen(request);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'DISCORD_ERROR');
+        }
+    }
     /** Files the host has in hand (a voice answer), sent in the application's queue. */
     sendFiles(target, files) {
         return this.#queued(() => this.#sender.sendFiles(target, files));

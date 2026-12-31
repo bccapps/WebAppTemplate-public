@@ -54,6 +54,12 @@ export interface ExecuteOutcome {
     readonly result: DeliveryResult;
     readonly sent: readonly string[];
 }
+/** `markSeen`: the person read these messages of the bot on ANOTHER channel. */
+export interface SeenRequest {
+    readonly target: ChannelTarget;
+    /** The channel message refs of the delivery (what `ExecuteOutcome.sent` returned). */
+    readonly refs: readonly string[];
+}
 /** What `parseUpdate` may use: the receive time and the host's keyed hash of a raw channel id (`ChannelRefHasher`). */
 export interface ParseContext {
     /** Host ms when the update was received (`InboundEvent.t`). */
@@ -87,6 +93,8 @@ export interface HttpAnswer {
  * stamps it on every update it returns (a connector never sets it, and one it sets is overwritten), so a host that queues
  * updates keeps the bot that received each one, answers through `registry.connector(channel, instance)` and checks a press
  * against that instance's audience (`resolvePress`): a payload signed for bot A is refused by bot B.
+ * A `receipt` says the sender READ messages of the bot (`messageRefs`: keyed refs, as a `replyToRef`). Untrusted like the rest:
+ * the host resolves who the sender is, and only ever counts messages it sent that very person. It asks for no answer.
  */
 export type ParsedUpdate = ({
     readonly type: 'inbound';
@@ -100,6 +108,12 @@ export type ParsedUpdate = ({
     readonly data: string;
     readonly origin: PressOrigin;
     readonly reply?: ChannelTarget;
+    readonly answer?: HttpAnswer;
+    readonly instance?: string;
+} | {
+    readonly type: 'receipt';
+    readonly envelope: InboundEnvelope;
+    readonly messageRefs: readonly string[];
     readonly answer?: HttpAnswer;
     readonly instance?: string;
 } | {
@@ -175,6 +189,12 @@ export interface Connector {
      * never in the queue of the messages, bounded by a short deadline of its own, never throws.
      */
     typing?(target: ChannelTarget): Promise<DeliveryResult>;
+    /**
+     * Only for a channel where a bot can react to its own message without notifying anyone: shows on messages it sent that the person
+     * read them elsewhere (`SEEN_EMOJI`, seen.ts). NEVER edits nor deletes: the conversation stays whole on every channel. Best effort,
+     * like `typing`: outside the queue of the messages, bounded, never throws. Marking twice changes nothing.
+     */
+    markSeen?(request: SeenRequest): Promise<DeliveryResult>;
     /**
      * Only for a connector whose updates may carry an `attachment`: the bytes of the file an update named (`input.ref`), read from the
      * channel when the host wants them. A voice message is an `attachment` whose `mime` is `audio/…`. Bounded in size and time, never throws.

@@ -10,7 +10,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
-import { LessThan, type Repository } from 'typeorm';
+import { Between, In, LessThan, type Repository } from 'typeorm';
 import { isUniqueViolation } from '../../common/utils/dbErrors';
 import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
 import { ConversationKeyService } from '../host/ConversationKeyService';
@@ -40,6 +40,19 @@ export interface MessageRefHit {
   subject: string;
   userId: number | null;
 }
+
+/** What a person read on a channel instance: the keyed references of messages; `upTo`: and everything sent to them there before. */
+export interface ReadByInput {
+  channel: string;
+  instance: string;
+  userId: number;
+  refs: readonly string[];
+  upTo: boolean;
+}
+
+/** How far back an « up to » receipt reaches, and how many messages it covers. */
+const READ_BACK_MS = 7 * 86_400_000;
+const READ_BACK_ROWS = 200;
 
 /**
  * Which conversation a message sent on a channel belongs to (so a reply to it, `replyToRef`, finds its conversation: DC-7). Stored as a KEYED reference
@@ -76,6 +89,23 @@ export class ConversationMessageRefs {
   async lookup(channel: string, instance: string, ref: string): Promise<MessageRefHit | undefined> {
     const row = await this.rows.findOne({ where: { channel, instance, ref } });
     return row === null ? undefined : { conversationId: row.conversationId, subject: row.subject, userId: row.userId };
+  }
+
+  /**
+   * What reading these messages means: per conversation, the subjects of those sent to THIS person through that instance, the newest first. A reference the hub never sent, or
+   * sent to someone else, is nothing; a message recorded without a subject says nothing by itself.
+   */
+  async readBy({ channel, instance, userId, refs, upTo }: ReadByInput): Promise<Array<{ conversationId: string; subjects: string[] }>> {
+    if (refs.length === 0) return [];
+    const order = { createdAt: 'DESC' } as const;
+    const named = await this.rows.find({ where: { channel, instance, userId, ref: In([...refs]) }, order });
+    const newest = named[0]?.createdAt;
+    const rows = upTo && newest !== undefined
+      ? await this.rows.find({ where: { channel, instance, userId, createdAt: Between(newest - READ_BACK_MS, newest) }, order, take: READ_BACK_ROWS })
+      : named;
+    const read = new Map<string, Set<string>>();
+    for (const { conversationId, subject } of rows) if (subject !== '') read.set(conversationId, (read.get(conversationId) ?? new Set()).add(subject));
+    return [...read].map(([conversationId, subjects]) => ({ conversationId, subjects: [...subjects] }));
   }
 
   /** Removes references older than `before` (host ms). */

@@ -145,8 +145,19 @@ function statusCode(status) {
         return (0, failures_js_1.statusFailureCode)(failedStatusCode(status));
     return STATUS_CODES[status.status] ?? 'UNSUPPORTED_STATUS';
 }
-/** One entry of `statuses[]` (sent / delivered / read / failed): ignored under the code of its kind. */
-const statusUpdate = (status) => ignored(statusCode(status));
+/** One message of ours a person read (`status: read`, only when they share their read receipts): who, and which message; null for a group or a malformed entry. */
+function readUpdate(status, site, context) {
+    const { id, recipient_id: reader, recipient_type: kind } = status;
+    if (!(0, ids_js_1.isWamid)(id) || !(0, ids_js_1.isWaId)(reader) || (kind !== undefined && kind !== 'individual'))
+        return null;
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf(`rcp:${id}`));
+    return { type: 'receipt', envelope: envelopeOf(site, context, updateRef, reader), messageRefs: [context.refOf((0, ids_js_1.messageRawId)(id))] };
+}
+/** One entry of `statuses[]`: a `read` one is a receipt; the others (sent / delivered / failed) are ignored under the code of their kind. */
+function statusUpdate(status, site, context) {
+    const read = isRecord(status) && status.status === 'read' ? readUpdate(status, site, context) : null;
+    return read ?? ignored(statusCode(status));
+}
 /** The updates of one `changes[]` entry: of this number only, `messages` and `statuses` read, any other field ignored. */
 function changeUpdates(change, site, context) {
     if (!isRecord(change) || !isRecord(change.value))
@@ -160,7 +171,7 @@ function changeUpdates(change, site, context) {
     if (number !== site.instance)
         return [ignored('OTHER_NUMBER')];
     const messages = (Array.isArray(value.messages) ? value.messages.slice(0, exports.MAX_UPDATES) : []).map((message) => messageUpdate(message, value, site, context));
-    const statuses = (Array.isArray(value.statuses) ? value.statuses.slice(0, exports.MAX_UPDATES) : []).map(statusUpdate);
+    const statuses = (Array.isArray(value.statuses) ? value.statuses.slice(0, exports.MAX_UPDATES) : []).map((status) => statusUpdate(status, site, context));
     return [...messages, ...statuses, ...(value.errors === undefined ? [] : [ignored('ACCOUNT_ERROR')])];
 }
 /**
