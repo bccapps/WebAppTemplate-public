@@ -15,6 +15,8 @@ export declare class DiscordSender {
     send(request: ExecuteRequest): Promise<ExecuteOutcome>;
     /** Files already in hand, sent on their own (a voice answer, a picture); refused before any call when one is empty or too large. */
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
+    /** « The bot is typing » at `target`. */
+    typing(target: ChannelTarget): Promise<DeliveryResult>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
     /**

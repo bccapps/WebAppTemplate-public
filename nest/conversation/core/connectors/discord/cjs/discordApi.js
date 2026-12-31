@@ -94,6 +94,10 @@ class DiscordApi {
     createMessage(channel, payload) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, payload, lane: 'send', idempotent: false, bot: true });
     }
+    /** « The bot is typing » in a channel: Discord shows it for ten seconds, or until the bot's next message there. */
+    typing(channel, timeoutMs) {
+        return this.#call({ method: 'POST', path: `/channels/${channel}/typing`, lane: 'typing', idempotent: false, bot: true, timeoutMs });
+    }
     /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
     createMessageWithFiles(channel, multipart, timeoutMs) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, multipart, lane: 'send', idempotent: false, bot: true, timeoutMs });

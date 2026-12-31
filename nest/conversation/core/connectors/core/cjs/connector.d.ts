@@ -169,6 +169,12 @@ export interface Connector {
      */
     acknowledge?(origin: PressOrigin, text?: string): Promise<DeliveryResult>;
     /**
+     * Only for a channel that shows « … is typing »: shows it once in the conversation, for a few seconds (Telegram 5, Discord 10) or until
+     * the next message there. The host says it again before it fades, while an answer is being prepared. Best effort: never retried,
+     * never in the queue of the messages, bounded by a short deadline of its own, never throws.
+     */
+    typing?(target: ChannelTarget): Promise<DeliveryResult>;
+    /**
      * Replaces earlier messages. A connector WITHOUT it cannot edit: the registry answers an `edit: true` delivery with
      * `failed/permanent/EDIT_UNSUPPORTED` and never calls `execute` for it; the host sends a changed state as a NEW
      * delivery under a new key.

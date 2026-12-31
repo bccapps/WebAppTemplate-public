@@ -146,6 +146,14 @@ class TelegramSender {
             return { status: 'skipped', code: 'NOTHING_TO_DELETE' };
         return (await this.#dropSurplus(chatId, ids)) ?? (0, index_js_1.sentResult)('DELETED');
     }
+    /** « typing… » in a chat: Telegram shows it for five seconds, or until the bot's next message there. */
+    async typing(address) {
+        const chatId = (0, outbound_js_1.chatIdOf)(address);
+        if (chatId === null)
+            return (0, index_js_1.failedResult)('permanent', 'BAD_ADDRESS');
+        const outcome = await this.#api.call('sendChatAction', { chat_id: chatId, action: 'typing' }, { lane: 'typing', timeoutMs: 4_000 });
+        return isFailure(outcome) ? (0, failures_js_1.failureResult)(outcome) : (0, index_js_1.sentResult)();
+    }
     /** Closes the progress bar of a pressed button (`text`: a short notice, masked by the connector's `Redactor`, 200 characters at most). */
     async answer(callbackQueryId, text) {
         if (!CALLBACK_ID.test(callbackQueryId))

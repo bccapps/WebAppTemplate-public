@@ -16,7 +16,7 @@ export declare function isBotToken(token: unknown): token is string;
 /** The bot's user id, which the first part of its token spells (base64url), or null when it does not: only a mention is judged by it, never a right. */
 export declare function botUserIdOf(token: string): string | null;
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages are spaced together, acknowledgements apart. */
-export type DiscordLane = 'send' | 'answer' | 'gateway' | 'file' | 'servers';
+export type DiscordLane = 'send' | 'typing' | 'answer' | 'gateway' | 'file' | 'servers';
 /** What a failed call was, chosen from fixed codes (`code` of Discord's JSON error, the status); the text is dropped. */
 export type DiscordFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CANNOT_DM_USER' | 'MISSING_ACCESS' | 'NO_PERMISSION' | 'FORBIDDEN' | 'CHANNEL_NOT_FOUND' | 'MESSAGE_GONE' | 'USER_NOT_FOUND' | 'INTERACTION_EXPIRED' | 'NOT_FOUND' | 'NO_TEXT' | 'BAD_PAYLOAD' | 'BAD_RECIPIENT' | 'MESSAGE_LOCKED' | 'SERVER_NOT_FOUND' | 'SERVER_FULL' | 'UNAVAILABLE' | 'OTHER';
 export interface DiscordFailure {
@@ -42,6 +42,8 @@ export declare class DiscordApi {
     #private;
     constructor(token: string, application: string, http: HttpClient, userAgent: string);
     createMessage(channel: string, payload: Readonly<Record<string, unknown>>): Promise<DiscordOutcome>;
+    /** « The bot is typing » in a channel: Discord shows it for ten seconds, or until the bot's next message there. */
+    typing(channel: string, timeoutMs: number): Promise<DiscordOutcome>;
     /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
     createMessageWithFiles(channel: string, multipart: MultipartBody, timeoutMs: number): Promise<DiscordOutcome>;
     /** One message of a channel the bot is in (the fresh, signed addresses of its files are only there). */

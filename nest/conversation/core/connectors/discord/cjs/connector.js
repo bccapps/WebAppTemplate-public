@@ -105,6 +105,15 @@ class DiscordConnector {
     fetchAttachment(ref, options = {}) {
         return this.#files.fetch(ref, options);
     }
+    /** `Connector.typing`: outside the application's queue (a message that waits its turn must not hold it back, nor the reverse). */
+    async typing(target) {
+        try {
+            return await this.#sender.typing(target);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'DISCORD_ERROR');
+        }
+    }
     /** Files the host has in hand (a voice answer), sent in the application's queue. */
     sendFiles(target, files) {
         return this.#queued(() => this.#sender.sendFiles(target, files));

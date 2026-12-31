@@ -15,6 +15,8 @@ export declare class TelegramSender {
     send(request: ExecuteRequest): Promise<ExecuteOutcome>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
+    /** « typing… » in a chat: Telegram shows it for five seconds, or until the bot's next message there. */
+    typing(address: string): Promise<DeliveryResult>;
     /** Closes the progress bar of a pressed button (`text`: a short notice, masked by the connector's `Redactor`, 200 characters at most). */
     answer(callbackQueryId: string, text?: string): Promise<DeliveryResult>;
 }

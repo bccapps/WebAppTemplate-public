@@ -13,6 +13,7 @@ const ACK_TIMEOUT_MS = 2_000;
 const INTERACTION_TTL_MS = 14 * 60_000;
 /** Users whose direct message channel is remembered (a DM channel with a user never changes; the oldest is forgotten first). */
 const DM_CACHE_MAX = 500;
+const TYPING_TIMEOUT_MS = 4_000;
 /** The deadline of a message that carries files. */
 const UPLOAD_TIMEOUT_MS = 60_000;
 const NO_MENTIONS = { parse: [] };
@@ -138,6 +139,19 @@ class DiscordSender {
             return { result: { status: 'skipped', code: 'NOTHING_TO_SEND' }, sent: [] };
         const channel = await this.#channelOf(target.address, target.thread);
         return typeof channel === 'string' ? this.#postAll(this.#uploads(channel, bodies), channel, target.address) : { result: channel, sent: [] };
+    }
+    /** « The bot is typing » at `target`. */
+    async typing(target) {
+        if (target.thread !== undefined && !(0, ids_js_1.isSnowflake)(target.thread))
+            return (0, index_js_1.failedResult)('permanent', 'BAD_THREAD');
+        const channel = await this.#channelOf(target.address, target.thread);
+        if (typeof channel !== 'string')
+            return channel;
+        const outcome = await this.#api.typing(channel, TYPING_TIMEOUT_MS);
+        if (!isFailure(outcome))
+            return (0, index_js_1.sentResult)();
+        this.#forgetDm(target.address);
+        return (0, failures_js_1.failureResult)(outcome, this.#clock());
     }
     #uploads(channel, bodies) {
         return bodies.map((body) => () => this.#api.createMessageWithFiles(channel, body, UPLOAD_TIMEOUT_MS));

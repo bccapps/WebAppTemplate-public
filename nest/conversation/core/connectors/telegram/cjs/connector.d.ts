@@ -61,6 +61,8 @@ export declare class TelegramConnector implements Connector {
      * (the host wraps it in `acknowledgePress` for a tighter one); a query that went stale is `failed/permanent/QUERY_EXPIRED`.
      */
     acknowledge(origin: PressOrigin, text?: string): Promise<DeliveryResult>;
+    /** `Connector.typing`: outside the bot's queue. Never throws. */
+    typing(target: ChannelTarget): Promise<DeliveryResult>;
     /**
      * `getMe`: the bot behind this connector's token (`id`, `@username`), to show and to link before a personal bot is registered.
      * Refused (`NOT_A_BOT`, `BOT_ID_MISMATCH`) when the answer is not this token's own bot; a bad token is `unauthorized/TOKEN_INVALID`.

@@ -90,6 +90,8 @@ export declare class DiscordConnector implements Connector {
     closeGateway(): void;
     /** The bytes of a file a person sent (`InboundEvent.input.ref`), bounded in size and time. Never throws. */
     fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
+    /** `Connector.typing`: outside the application's queue (a message that waits its turn must not hold it back, nor the reverse). */
+    typing(target: ChannelTarget): Promise<DeliveryResult>;
     /** Files the host has in hand (a voice answer), sent in the application's queue. */
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
     /**

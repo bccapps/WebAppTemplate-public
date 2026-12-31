@@ -93,7 +93,7 @@ function outcomeOf(response) {
         return { ok: true, result: envelope.result };
     return failureOf(response, envelope);
 }
-const NON_IDEMPOTENT = new Set(['sendMessage', 'sendDocument', 'sendPhoto', 'sendVoice']);
+const NON_IDEMPOTENT = new Set(['sendMessage', 'sendDocument', 'sendPhoto', 'sendVoice', 'sendChatAction']);
 /**
  * Whether a second identical call is harmless (`HttpRequest.idempotent`): everything but the sends (`sendMessage`, and the file
  * sends), which would send a second message. A repeated edit to the same text answers `message is not modified`, a repeated
