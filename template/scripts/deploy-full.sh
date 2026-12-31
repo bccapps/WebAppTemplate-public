@@ -183,6 +183,7 @@ success() { printf "${GREEN}==> %s${NC}\n" "$*"; }
 
 # Recap printed last when the deploy fails: step, cause, what is already live (lib/deploy-report.sh).
 source "${SCRIPT_DIR}/lib/deploy-report.sh"
+source "${SCRIPT_DIR}/lib/deploy-guards.sh"
 trap 'dr_report "$?"' EXIT   # extended below once there is something to clean up
 # Versioning, database backup and rollback (tag previous, state files, automatic/manual rollback).
 source "${SCRIPT_DIR}/lib/deploy-versions.sh"
@@ -497,6 +498,7 @@ NO_CACHE_FLAG=""
 resolve_db_engine
 resolve_compose_file_path "${DEFAULT_COMPOSE_FILE}"
 assert_compose_matches_db_engine "${COMPOSE_FILE_PATH}"
+if [[ "${ROLLBACK_MODE}" != "1" && "${DEPLOY_TARGET}" != "front" ]]; then dg_assert_redis_password "${COMPOSE_FILE_PATH}"; fi
 resolve_compose_override_path
 if [[ "${VOICE_ENGINE_ENABLED}" -eq 1 && "${VOICE_ENGINE_FROM_MAIN}" -eq 1 && "${DEPLOY_TARGET}" != "front" && -z "${COMPOSE_OVERRIDE_PATH}" ]]; then
   err "VOICE_ENGINE_VERSION=main needs a project compose override (COMPOSE_OVERRIDE_FILE, default scripts-local/docker-compose.override.yml) that gives voice-engine its build context: none is in use. Nothing was deployed."
@@ -2589,7 +2591,7 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
   if [[ -x "./front/node_modules/.bin/wrangler" ]]; then
     WRANGLER_CMD=("./front/node_modules/.bin/wrangler")
   fi
-  dr_run "${WRANGLER_CMD[@]}" pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
+  dr_run dg_wrangler "${WRANGLER_CMD[@]}" pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
   dt_record "front: Cloudflare Pages upload" "${__t0}"
   dr_live "front on Cloudflare Pages"
 
