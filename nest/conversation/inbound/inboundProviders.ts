@@ -37,7 +37,6 @@ import {
   resolveInboundOptions,
   type ConversationInboundOptions,
   type InboundInstanceSource,
-  type InboundRuntimeOptions,
 } from './inboundOptions';
 import { InboundLinkCodeHandler, InboundUpdateRouter } from './InboundUpdateRouter';
 import { InboundWebhooks } from './InboundWebhooks';
@@ -68,7 +67,6 @@ export class InboundRegistration implements OnApplicationBootstrap {
     private readonly signalFleet: SignalFleet,
     private readonly discordFleet: DiscordFleet,
     @Optional() @Inject(CONVERSATION_INBOUND_SOURCE) private readonly source: InboundInstanceSource | null,
-    @Inject(CONVERSATION_INBOUND_OPTIONS) private readonly options: Pick<InboundRuntimeOptions, 'discordCodes'>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -81,7 +79,7 @@ export class InboundRegistration implements OnApplicationBootstrap {
     if (this.source === null) return;
     this.channels.register(this.slack);
     this.channels.register(this.email);
-    if (this.options.discordCodes) this.channels.register(this.discord);
+    this.channels.register(this.discord);
     this.channels.register(this.matrix);
     this.channels.register(this.whatsapp);
     this.channels.register(this.signal);
@@ -137,11 +135,8 @@ export function conversationInboundProviders(options: ConversationInboundOptions
   ];
 }
 
-/**
- * What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. `CONVERSATION_DISCORD_HTTP`: the guarded client
- * of Discord's API, for what an app asks about a bot before it runs (`readApplication`).
- */
-export const CONVERSATION_INBOUND_EXPORTS = [CONVERSATION_DISCORD_HTTP, InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, ConversationSeenMarks, ConversationReadReceipts, MatrixFleet, SignalFleet, SignalChallenges, DiscordFleet, DiscordSalons];
+/** What the module exports for the app's code (its handlers, its deliveries, its admin view): inject these, never import the module. */
+export const CONVERSATION_INBOUND_EXPORTS = [InboundInstances, InboundUpdateRouter, InboundWebhooks, ConversationChannelDeliveries, ConversationSeenMarks, ConversationReadReceipts, MatrixFleet, SignalFleet, SignalChallenges, DiscordFleet, DiscordSalons];
 
 /**
  * The webhook controller, only when the app declares webhook channels (`inbound`): a module that receives nothing exposes no public route. Its budget is

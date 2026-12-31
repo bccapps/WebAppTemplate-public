@@ -14,7 +14,7 @@ export { ConversationInboundController, INBOUND_WEBHOOK_PATH, inboundControllerO
 export { DiscordChannelProvider, EmailChannelProvider, MatrixChannelProvider, SignalChannelProvider, SlackChannelProvider, WhatsAppChannelProvider } from './InboundChannelProviders';
 export { DISCORD_PRESS_RULE, EMAIL_PRESS_RULE, HANDSHAKE_CHANNELS, INBOUND_CHANNELS, INBOUND_ROUTES, MATRIX_PRESS_RULE, SLACK_PRESS_RULE, WHATSAPP_PRESS_RULE, acceptsMethod, isInboundChannel, isInstanceOf, isLinkCode, linkCodeOf, signalPressRule } from './inboundConstants';
 export type { InboundChannel } from './inboundConstants';
-export { InboundInstances, serves } from './InboundInstances';
+export { InboundInstances } from './InboundInstances';
 export type { InboundInstance, InboundInstanceStatus, DiscordPollConnector, MatrixPollConnector, SignalPollConnector } from './InboundInstances';
 export { matrixServersOf, signalEndpointOf } from './InboundInstances';
 export { MatrixFleet } from './MatrixFleet';

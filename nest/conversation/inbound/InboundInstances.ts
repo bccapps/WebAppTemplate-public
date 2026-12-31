@@ -67,12 +67,7 @@ export interface InboundInstance {
    * health that says « wrong account » and is older than this belongs to the previous token (`MatrixFleet.sendRefusal`).
    */
   verifiedAt?: number;
-  /** Discord: the one person this bot serves (`DiscordInstanceSpec.ownerUserId`); absent = everybody who links. */
-  ownerUserId?: number;
 }
-
-/** Whether an instance may know this person and write to her: it runs, and is not somebody else's own. */
-export const serves = (running: Pick<InboundInstance, 'ownerUserId'> | undefined, userId: number): boolean => running !== undefined && (running.ownerUserId === undefined || running.ownerUserId === userId);
 
 /** A connector built from a spec. */
 interface BuiltInstance {
@@ -196,8 +191,6 @@ export class InboundInstances implements OnApplicationShutdown {
   private readonly tokenRefs = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private syncing: Promise<void> | null = null;
-  /** The pass that follows the one under way, when somebody asked for one meanwhile. */
-  private nextSync: Promise<void> | null = null;
   /** The Discord connectors that hold a line in this process (`discordPollConnector`): a voice channel is joined through them. */
   private readonly discordLines = new Map<string, DiscordConnector>();
 
@@ -241,19 +234,10 @@ export class InboundInstances implements OnApplicationShutdown {
     this.timer = null;
   }
 
-  /**
-   * Reads the app's list and applies it (new, changed, removed instances). One pass at a time; a list that fails changes nothing. Asked for during a pass, which may have read the
-   * list before the caller changed it, one more follows (one for all who ask meanwhile): what is resolved here was read after the call.
-   */
+  /** Reads the app's list and applies it (new, changed, removed instances). One at a time; a list that fails changes nothing. */
   async sync(): Promise<void> {
     if (this.source === null) return;
-    if (this.syncing !== null) {
-      this.nextSync ??= this.syncing.catch(() => undefined).then(() => {
-        this.nextSync = null;
-        return this.sync();
-      });
-      return this.nextSync;
-    }
+    if (this.syncing !== null) return this.syncing;
     this.syncing = this.apply().finally(() => {
       this.syncing = null;
     });
@@ -400,7 +384,7 @@ export class InboundInstances implements OnApplicationShutdown {
       }
       // The public address people write to: an inbound mailbox's, a Matrix bot's account id (the one a person invites to a direct room).
       const address = spec.channel === 'email' || spec.channel === 'whatsapp' ? (spec.address ?? null) : spec.channel === 'matrix' ? `@${spec.instance}` : null;
-      this.running.set(key, { fingerprint, spec, ...(signal === undefined ? {} : { signal }), instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(verifiedAt === null ? {} : { verifiedAt }), ...(spec.channel === 'discord' && spec.ownerUserId !== undefined ? { ownerUserId: spec.ownerUserId } : {}) } });
+      this.running.set(key, { fingerprint, spec, ...(signal === undefined ? {} : { signal }), instance: { channel: spec.channel, instance: spec.instance, connector, label: spec.label ?? null, address, ...(verifiedAt === null ? {} : { verifiedAt }) } });
       traceChannel(this.log, spec.channel, 'inbound', 'info', { code: 'INSTANCE_READY', instance: spec.instance });
     } catch (error) {
       const code = setupCodeOf(error);

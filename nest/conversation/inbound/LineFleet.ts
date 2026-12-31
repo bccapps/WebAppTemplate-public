@@ -98,8 +98,8 @@ export interface LineFleetDeps {
 /**
  * The poll loop of a channel whose polling connector holds a LINE of its own (Signal: C9.6; Discord's Gateway: 2026-12-26), on the shared loop (`PollLoop`) and the shared
  * state (`ConnectorStateStore`, `conv_connector_state`). What every such channel has in common:
- *  - ONE worker reads an instance at a time across processes (the lease: a conditional UPDATE, the loser reads nothing); the lease is taken again at each cycle, renewed after a
- *    poll that read something and BEFORE each update handed to the handlers, and every health write is the owner's (`report` is conditional on the lease owner);
+ *  - ONE worker reads an instance at a time across processes (the lease: a conditional UPDATE, the loser reads nothing); the lease is renewed after each poll and BEFORE each
+ *    update handed to the handlers, and every health write is the owner's (`report` is conditional on the lease owner);
  *  - the polling connector is built when the lease is TAKEN, with its own line, the configuration judged again and the secrets read by reference again; it is closed when the
  *    lease is lost, the instance goes or the loop stops;
  *  - the registered connector (what a delivery speaks through) never polls; updates are handed to the router with it as their connector;
@@ -354,8 +354,8 @@ export abstract class LineFleet<C extends LineConnector> implements OnModuleDest
     // A line closed under a waiting poll (the instance stops) is no failure.
     if (result.ok === false) return slot.stopped ? this.stopped() : this.failed(slot, poll, result.detail ?? result.code, health);
     this.afterPoll(slot.instance, poll);
-    // Whatever was read is in hand now: the lease must still be ours to hand any of it on. A quiet line writes nothing here: many of them are most of the day's writes.
-    if ((result.updates.length > 0 && !(await this.renewed(slot))) || !(await this.handledUpTo(slot, poll, 0))) return this.lost(slot, 0, result.updates.length);
+    // Whatever was read is in hand now: the lease must still be ours to hand any of it on.
+    if (!(await this.renewed(slot)) || !(await this.handledUpTo(slot, poll, 0))) return this.lost(slot, 0, result.updates.length);
     return this.process(slot, poll, result.updates, health);
   }
 

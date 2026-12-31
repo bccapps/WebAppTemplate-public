@@ -257,7 +257,7 @@ export class ConversationChannelDeliveries {
   }
 
   private async liveLinks(userId: number, channel: InboundChannel): Promise<ConvChannelLinkEntity[]> {
-    return (await this.links.linksOf(userId, channel)).filter((link) => serves(this.instances.get(channel, link.instance), userId));
+    return (await this.links.linksOf(userId, channel)).filter((link) => this.instances.get(channel, link.instance) !== undefined);
   }
 
   /** The link a send goes to: the instance preferred, else the oldest; an `address` given is exact (hers, or nothing). */
