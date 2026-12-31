@@ -121,10 +121,11 @@ export class ConversationLinkService {
   }
 
   /**
-   * A code of this bot was seen where others may read it: spent on the spot, linking nobody (whoever read it could link THEIR account with it). True when it was still good.
+   * Codes of this bot were seen where others may read them: spent on the spot, linking nobody (whoever read one could link THEIR account with it). True when one was still good.
    */
-  async cancelCode({ channel, instance, code }: Pick<RedeemInput, 'channel' | 'instance' | 'code'>, now: number = Date.now()): Promise<boolean> {
-    const spent = await this.codes.update({ codeHash: hashOf(code), channel, instance, usedAt: IsNull() }, { usedAt: now, outcome: CODE_SEEN });
+  async cancelCodes({ channel, instance, codes }: Pick<RedeemInput, 'channel' | 'instance'> & { codes: readonly string[] }, now: number = Date.now()): Promise<boolean> {
+    if (codes.length === 0) return false;
+    const spent = await this.codes.update({ codeHash: In(codes.map(hashOf)), channel, instance, usedAt: IsNull() }, { usedAt: now, outcome: CODE_SEEN });
     return (spent.affected ?? 0) > 0;
   }
 

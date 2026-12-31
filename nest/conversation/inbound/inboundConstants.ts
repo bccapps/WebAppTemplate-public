@@ -213,3 +213,15 @@ export function linkCodeOf(text: string): string | null {
   if (words.length === 2 && LEADS.has(words[0].toLowerCase()) && isLinkCode(words[1])) return words[1];
   return null;
 }
+
+/** The most code-shaped words of one message that are looked up. */
+const CODES_SEEN_MAX = 5;
+
+/** A word shaped like a code, or one in italics or underlined (`_…_`, `__…__`: a code may itself start or end with that sign). */
+const codesOfWord = (word: string): string[] =>
+  isLinkCode(word) ? [word] : [1, 2, 3].filter((marks) => word.startsWith('_'.repeat(marks)) && word.endsWith('_'.repeat(marks))).map((marks) => word.slice(marks, -marks)).filter(isLinkCode);
+
+/** Every word of a text shaped like a link code, wherever it stands: what others may have read of it (`cancelCodes`), never what is redeemed (`linkCodeOf`). */
+export function linkCodesIn(text: string): string[] {
+  return [...new Set(text.split(/[^A-Za-z0-9_-]+/).flatMap(codesOfWord))].slice(0, CODES_SEEN_MAX);
+}

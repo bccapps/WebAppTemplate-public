@@ -77,13 +77,21 @@ export class DiscordSalons {
   }
 
   /**
-   * The hub user linked as this Discord user on this bot (keyed reference of the code link), active accounts only, or null. A read that fails THROWS: a caller that acts on
-   * « nobody » (leaves a server) must not take a database that is down for an answer.
+   * The hub user linked as this Discord user on this bot (keyed reference of the code link), WHATEVER the state of their account, or null. A read that fails THROWS: a caller that
+   * acts on « nobody » (leaves a server) must not take a database that is down for an answer.
+   */
+  async linkedAs(instance: string, discordUserId: string): Promise<number | null> {
+    if (!isSnowflake(discordUserId)) return null;
+    return (await this.links.linkOfSender(DISCORD, instance, this.keys.refHasher().ref(DISCORD, userRawId(discordUserId))))?.userId ?? null;
+  }
+
+  /**
+   * The same, for an active account only. Null is « not to be trusted now », not « nobody »: an app's directory may answer « inactive » when it cannot read its accounts. Never leave
+   * nor forget anything on it: `linkedAs`, then your own read of the account.
    */
   async userOf(instance: string, discordUserId: string): Promise<number | null> {
-    if (!isSnowflake(discordUserId)) return null;
-    const link = await this.links.linkOfSender(DISCORD, instance, this.keys.refHasher().ref(DISCORD, userRawId(discordUserId)));
-    return link !== null && (await this.directory.isActive(link.userId)) ? link.userId : null;
+    const userId = await this.linkedAs(instance, discordUserId);
+    return userId !== null && (await this.directory.isActive(userId)) ? userId : null;
   }
 
   changed(instance: string, change: ServerChange): void {

@@ -21,7 +21,7 @@ import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, t
 import { connectorTracerOf } from '../telegram/connectorTracer';
 import { DiscordSalons, isSalonAddress } from './DiscordSalons';
 import { WhatsAppWindows } from './whatsappWindows';
-import { linkCodeOf, REDELIVERY_DEDUPED_CHANNELS, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
+import { linkCodeOf, linkCodesIn, REDELIVERY_DEDUPED_CHANNELS, sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { CONVERSATION_INBOUND_OPTIONS, type InboundRuntimeOptions } from './inboundOptions';
 import { SeenUpdates } from './seenUpdates';
 
@@ -250,21 +250,23 @@ export class InboundUpdateRouter {
   }
 
   /**
-   * Why an update of `salon` is nobody's to handle, or null. A link code is never redeemed there, whoever's channel it is: others may read it, so it is cancelled. A salon obeys the ONE person it was
+   * Why an update of `salon` is nobody's to handle, or null. A link code is never redeemed there, whoever's channel it is and wherever it stands in the text: others may read it, so it is cancelled. A salon obeys the ONE person it was
    * opened for, from an account she linked to this bot, while her own is active. A press names its channel whether or not it is the direct message's: one that is no
    * salon of the app's goes on (the button itself says who may press it, and where).
    */
   private async salonRefusalOf(update: IngestedUpdate, instance: string, salon: string): Promise<string | null> {
-    const code = update.type === 'inbound' ? linkAttemptOf(update) : null;
-    if (code !== null) {
-      await this.links.cancelCode({ channel: 'discord', instance, code });
-      return 'LINK_CODE_IN_SALON';
-    }
+    if (update.type === 'inbound' && (await this.showsCode(update, instance))) return 'LINK_CODE_IN_SALON';
     const owner = await this.salonOwnerOf(instance, salon);
     if (owner === null) return update.type === 'press' ? null : 'UNKNOWN_SALON';
     const link = await this.links.linkOfSender('discord', instance, senderRefOf(update) ?? '');
     if (link?.userId !== owner) return 'NOT_SALON_OWNER';
     return (await this.directory.isActive(owner)) ? null : 'INACTIVE';
+  }
+
+  /** Whether a message of a server is a link code, or shows a live one: cancelled either way. A word that only looks like one is a word like any other. */
+  private async showsCode(update: InboundMessage, instance: string): Promise<boolean> {
+    const live = await this.links.cancelCodes({ channel: 'discord', instance, codes: linkCodesIn(attemptTextOf(update) ?? '') });
+    return live || linkAttemptOf(update) !== null;
   }
 
   private async salonOwnerOf(instance: string, salon: string): Promise<number | null> {

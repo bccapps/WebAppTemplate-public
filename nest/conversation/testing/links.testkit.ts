@@ -83,7 +83,8 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
 
     it('a code seen where others may read it is cancelled: it links nobody any more; another bot\'s, an unknown or a used one changes nothing', async () => {
       const { code } = await issue(7, OP);
-      const cancel = (instance: string, text = code) => rig.links.cancelCode({ channel: 'telegram', instance, code: text });
+      const cancel = (instance: string, text = code) => rig.links.cancelCodes({ channel: 'telegram', instance, codes: ['x'.repeat(43), text] });
+      expect(await rig.links.cancelCodes({ channel: 'telegram', instance: OP, codes: [] })).toBe(false);
       expect(await cancel(P1)).toBe(false);
       expect(await cancel(OP, `${code}x`)).toBe(false);
       expect(await cancel(OP)).toBe(true);

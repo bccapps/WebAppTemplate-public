@@ -79,7 +79,11 @@ describe('DiscordSalons', () => {
     expect(await salons.userOf(DISCORD_APP, `user:${DISCORD_USER}`)).toBeNull();
     world.inactive.add(ALICE);
     expect(await salons.userOf(DISCORD_APP, DISCORD_USER)).toBeNull();
+    // Whose link it is stays known: « inactive » is not « nobody ».
+    expect(await salons.linkedAs(DISCORD_APP, DISCORD_USER)).toBe(ALICE);
+    expect(await salons.linkedAs(DISCORD_APP, DISCORD_FRIEND)).toBeNull();
     world.down = true;
+    await expect(salons.linkedAs(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
     await expect(salons.userOf(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
   });
 
@@ -94,10 +98,10 @@ describe('DiscordSalons', () => {
     const host = new FakeSalonsHost();
     salons.register(failing);
     salons.register(host);
-    salons.changed(DISCORD_APP, { kind: 'present', server: DISCORD_SERVER });
+    salons.changed(DISCORD_APP, { kind: 'present', server: DISCORD_SERVER, owner: null });
     salons.reading(DISCORD_APP, { content: false });
     salons.unread(DISCORD_APP, DISCORD_SALON);
-    expect(host.told).toEqual([['changed', DISCORD_APP, { kind: 'present', server: DISCORD_SERVER }], ['reading', DISCORD_APP, { content: false }], ['unread', DISCORD_APP, DISCORD_SALON]]);
+    expect(host.told).toEqual([['changed', DISCORD_APP, { kind: 'present', server: DISCORD_SERVER, owner: null }], ['reading', DISCORD_APP, { content: false }], ['unread', DISCORD_APP, DISCORD_SALON]]);
     await settled();
     expect(log.records.filter((trace) => trace.outcome === 'violation').map((trace) => trace.fields.call).sort()).toEqual(['changed', 'reading', 'unread']);
     expect(log.records.filter((trace) => trace.outcome === 'ok').map((trace) => trace.fields)).toEqual([{ instance: DISCORD_APP, code: 'CONTENT_NOT_READ' }]);

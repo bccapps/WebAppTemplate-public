@@ -70,7 +70,7 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
       world.redeemed.push(input);
       return 'linked';
     },
-    cancelCode: async ({ code }: Pick<RedeemInput, 'code'>) => (world.cancelled ??= []).push(code) > 0,
+    cancelCodes: async ({ codes }: { codes: readonly string[] }) => (world.cancelled ??= []).push(...codes) > 0 && codes.includes(CODE),
   } as unknown as ConversationLinkService;
   const refs = {
     lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`),
@@ -315,6 +315,14 @@ describe('InboundUpdateRouter — Discord\'s salons: a channel obeys the person 
     expect(codes()).toEqual(Array(4).fill('LINK_CODE_IN_SALON'));
     expect([reached, world.redeemed, world.cancelled]).toEqual([[], [], Array(4).fill(CODE)]);
     expect(JSON.stringify(traces)).not.toContain(CODE);
+  });
+
+  it('a live code shown inside a sentence is cancelled too, and the sentence goes no further; a word that only looks like one stops nothing', async () => {
+    const { say, reached, codes, world } = open();
+    await say(1, discordSalonMessage(`my code is "${CODE}", what do I do with it?`), discordSalonMessage(`or __${CODE}__ ?`), discordSalonMessage(`why did build ${'b'.repeat(43)} fail?`));
+    expect(codes().slice(0, 2)).toEqual(['LINK_CODE_IN_SALON', 'LINK_CODE_IN_SALON']);
+    expect(world.cancelled).toEqual([CODE, CODE, 'b'.repeat(43)]);
+    expect([reached.length, world.redeemed]).toEqual([1, []]);
   });
 
   it('an update handed over again: hers runs once; a refused one is refused again, and takes no place among the seen ones', async () => {

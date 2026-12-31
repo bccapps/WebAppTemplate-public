@@ -461,7 +461,7 @@ export function describeDiscordFleet(name: string, database: () => HarnessDataba
         gateway().push({ t: 'GUILD_CREATE', d: { id: DISCORD_SERVER } }, { t: 'CHANNEL_DELETE', d: { id: DISCORD_SALON, guild_id: DISCORD_SERVER } }, { t: 'GUILD_DELETE', d: { id: DISCORD_SERVER } });
         await tick();
         expect(rig.salons.told).toEqual([
-          ['changed', DISCORD_APP, { kind: 'present', server: DISCORD_SERVER }],
+          ['changed', DISCORD_APP, { kind: 'present', server: DISCORD_SERVER, owner: null }],
           ['changed', DISCORD_APP, { kind: 'salon_deleted', server: DISCORD_SERVER, salon: DISCORD_SALON }],
           ['changed', DISCORD_APP, { kind: 'gone', server: DISCORD_SERVER }],
         ]);
