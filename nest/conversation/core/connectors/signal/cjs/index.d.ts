@@ -15,6 +15,7 @@ export { SEND_UNCONFIRMED, PROOF_REQUIRED, UNTRUSTED_IDENTITY, backoffMs, interp
 export type { SendInterpretation } from './failures.js';
 export { INBOUND_MAX_CHARS, boundText, commandOf, dropControls } from './format.js';
 export { isInstanceLabel, isPhoneNumber, isSignalTimestamp, looksLikePhoneNumber, messageRawId, updateRawId, userRawId, uuidOf } from './ids.js';
+export { MAX_DOWNLOAD_BYTES, attachmentRefOf, parseAttachmentRef, replyBytesOf } from './files.js';
 export { LineReader } from './lineReader.js';
 export { ACCOUNT_MISMATCH, MAX_LINE_CHARS, MIN_SPACING_MS, POLL_WAIT_MS, SignalPollError, decodeLines } from './poller.js';
 export type { PollHealth, SignalBatch } from './poller.js';

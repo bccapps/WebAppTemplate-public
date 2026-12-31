@@ -20,25 +20,36 @@ import { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationSecrets } from '../host/ConversationSecrets';
 import { DiscordFleet, FATAL_RETRY_MS, HELD_WAIT_MAX_MS } from '../inbound/DiscordFleet';
+import { DiscordSalons } from '../inbound/DiscordSalons';
 import { InboundInstances } from '../inbound/InboundInstances';
 import { resolveInboundOptions, type DiscordInstanceSpec, type InboundInstanceSpec, type InboundRuntimeOptions } from '../inbound/inboundOptions';
 import type { InboundUpdateRouter } from '../inbound/InboundUpdateRouter';
 import type { WhatsAppWindows } from '../inbound/whatsappWindows';
+import type { ConversationLinkService } from '../links/ConversationLinkService';
 import { NotifyKeys } from '../notify/NotifyKeys';
+import type { ConversationDirectory } from '../ports';
 import { ConnectorStateStore } from '../telegram/ConnectorStateStore';
 import { MemoryLog, useTestKeyEnv, type HarnessDatabase, type OpenDatabase } from './conversationHarness';
 import {
   DISCORD_APP,
   DISCORD_DM,
   DISCORD_INTERACTION_TOKEN,
+  DISCORD_OTHER_SALON,
+  DISCORD_SALON,
+  DISCORD_SERVER,
   DISCORD_SESSION,
   DISCORD_USER,
+  DISCORD_VOICE_ROOM,
   FakeDiscordGateway,
   FakeDiscordRest,
+  FakeSalonsHost,
+  FakeVoiceSalonsHost,
   RESUME_HOST,
   discordDm,
   discordOwnMessage,
   discordPress,
+  discordSalonMessage,
+  discordVoiceState,
   discordWaits,
   fakeDiscordToken,
   type DiscordWaits,
@@ -60,6 +71,10 @@ export interface DiscordRig {
   instances: InboundInstances;
   states: ConnectorStateStore;
   router: RecordingRouter;
+  /** The app's side of the salons, as this process tells it. */
+  salons: FakeSalonsHost;
+  /** The module's door to the apps' salons hosts. */
+  door: DiscordSalons;
   log: MemoryLog;
   registered: Connector[];
   unregistered: string[];
@@ -95,11 +110,15 @@ export async function buildDiscordRig(db: OpenDatabase, shared?: DiscordShared):
   const states = new ConnectorStateStore(db.dataSource.getRepository(ConvConnectorStateEntity));
   const router = new RecordingRouter();
   const role = { isWorker: () => true } as unknown as InstanceRoleService;
-  const fleet = new DiscordFleet(instances, states, router as unknown as InboundUpdateRouter, new ConversationKeyService(), options, { background: false }, log, role);
+  const keys = new ConversationKeyService();
+  const door = new DiscordSalons({} as unknown as ConversationLinkService, keys, {} as unknown as ConversationDirectory, log);
+  const salons = new FakeSalonsHost();
+  door.register(salons);
+  const fleet = new DiscordFleet(instances, states, router as unknown as InboundUpdateRouter, keys, options, { background: false }, log, role, door);
   fleet.clock = () => common.clock.now;
   await instances.start();
   await fleet.begin();
-  return { fleet, instances, states, router, log, registered, unregistered, options, shared: common };
+  return { fleet, instances, states, router, salons, door, log, registered, unregistered, options, shared: common };
 }
 
 const until = async (done: () => boolean): Promise<void> => {
@@ -413,6 +432,115 @@ export function describeDiscordFleet(name: string, database: () => HarnessDataba
       const { pollToken, ...row } = (await stateOf()) as ConvConnectorStateEntity;
       expect(pollToken).toContain(DISCORD_SESSION);
       for (const value of [fakeDiscordToken(), DISCORD_SESSION]) expect(JSON.stringify(row)).not.toContain(value);
+    });
+
+    describe('salons', () => {
+      const [DIRECT, WITH_SERVERS, CONTENT, VOICE] = [1 << 12, (1 << 12) | (1 << 0) | (1 << 9), 1 << 15, 1 << 7];
+      const intentsAsked = () => gateway().sockets.flatMap((socket) => socket.sent.filter((frame) => frame.op === 2).map((frame) => frame.d.intents));
+      const salonTraces = () => rig.log.of('conversation.discord.salons').map(({ outcome, fields }) => [outcome, fields]);
+      const ignoredTraces = () => rig.log.of('conversation.channel.discord.inbound').filter((trace) => String(trace.fields.code).startsWith('IGNORED_')).map((trace) => trace.fields.code);
+      const openSalons = async (): Promise<void> => {
+        rig.shared.list.current = [discordSpec({ salons: true })];
+        await rig.instances.sync();
+        await rig.fleet.reconcile();
+      };
+
+      it('an application without salons asks Discord for the direct messages alone; what is said in a server is not read, and the app is told nothing', async () => {
+        await tick();
+        gateway().push(discordSalonMessage('in a server'), { t: 'GUILD_CREATE', d: { id: DISCORD_SERVER } });
+        expect(await tick()).toMatchObject({ status: 'polled', updates: 1, handled: 0, ignored: 1 });
+        expect(intentsAsked()).toEqual([DIRECT]);
+        expect(rig.salons.told).toEqual([]);
+      });
+
+      it('with them, what is written in a server is handed on with its channel, and the app hears once that it is read with its text, then what changes in the servers', async () => {
+        await openSalons();
+        await tick();
+        gateway().push(discordSalonMessage('hello'));
+        expect(await tick()).toMatchObject({ status: 'polled', updates: 1, handled: 1 });
+        expect(intentsAsked()).toEqual([WITH_SERVERS | CONTENT]);
+        expect(rig.router.seen).toMatchObject([{ type: 'inbound', reply: { address: DISCORD_SALON } }]);
+        expect(rig.salons.told).toEqual([['reading', DISCORD_APP, { content: true }]]);
+        expect(salonTraces()).toEqual([['ok', { instance: DISCORD_APP, code: 'CONTENT_READ' }]]);
+        rig.salons.told.length = 0;
+        gateway().push({ t: 'GUILD_CREATE', d: { id: DISCORD_SERVER } }, { t: 'CHANNEL_DELETE', d: { id: DISCORD_SALON, guild_id: DISCORD_SERVER } }, { t: 'GUILD_DELETE', d: { id: DISCORD_SERVER } });
+        await tick();
+        expect(rig.salons.told).toEqual([
+          ['changed', DISCORD_APP, { kind: 'present', server: DISCORD_SERVER, owner: null }],
+          ['changed', DISCORD_APP, { kind: 'salon_deleted', server: DISCORD_SERVER, salon: DISCORD_SALON }],
+          ['changed', DISCORD_APP, { kind: 'gone', server: DISCORD_SERVER }],
+        ]);
+      });
+
+      it('a new line tells it again (another process may have told something else since)', async () => {
+        await openSalons();
+        await tick();
+        expireLease();
+        const other = await otherWorker();
+        expect(await tick(other)).toMatchObject({ status: 'polled' });
+        // A RESUME (op 6), and the app is told all the same: when to read who is already in a voice channel.
+        expect(gateway().sockets.at(-1)?.sent[0]?.op).toBe(6);
+        expect(other.salons.told).toEqual([['reading', DISCORD_APP, { content: true }]]);
+      });
+
+      it('without the text: a salon of the app\'s written in is told to it; any other channel is counted without a word, and never told', async () => {
+        rig.shared.rest.flags = 0;
+        await openSalons();
+        await tick();
+        const unknown = discordSalonMessage('', { channel_id: '100000000000000077' });
+        gateway().push(discordSalonMessage(''), unknown, discordSalonMessage('', { channel_id: DISCORD_OTHER_SALON }));
+        expect(await tick()).toMatchObject({ status: 'polled', updates: 3, handled: 0, ignored: 3 });
+        expect(intentsAsked()).toEqual([WITH_SERVERS]);
+        expect(rig.salons.told).toEqual([['reading', DISCORD_APP, { content: false }], ['unread', DISCORD_APP, DISCORD_SALON], ['unread', DISCORD_APP, DISCORD_OTHER_SALON]]);
+        expect(ignoredTraces()).toEqual(['IGNORED_EMPTY', 'IGNORED_EMPTY']);
+        const traced = JSON.stringify(rig.log.records);
+        for (const id of [DISCORD_SERVER, DISCORD_SALON, DISCORD_OTHER_SALON, '100000000000000077', DISCORD_USER]) expect(traced).not.toContain(id);
+      });
+
+      it('with the text, an empty message is only an empty message (a sticker)', async () => {
+        await openSalons();
+        await tick();
+        gateway().push(discordSalonMessage(''));
+        await tick();
+        expect(rig.salons.told).toEqual([['reading', DISCORD_APP, { content: true }]]);
+      });
+
+      it('a host that hears voice makes the line ask for it: it is told who enters and leaves, and the line of this process gives a voice adapter', async () => {
+        rig.salons.told.length = 0;
+        const host = new FakeVoiceSalonsHost();
+        rig.door.register(host);
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toBeNull();
+        await openSalons();
+        await tick();
+        gateway().push(discordVoiceState(DISCORD_VOICE_ROOM), discordVoiceState(null));
+        expect(await tick()).toMatchObject({ status: 'polled', updates: 0 });
+        expect(intentsAsked()).toEqual([WITH_SERVERS | CONTENT | VOICE]);
+        expect(host.told.filter(([what]) => what === 'voice')).toEqual([
+          ['voice', DISCORD_APP, { server: DISCORD_SERVER, user: DISCORD_USER, channel: DISCORD_VOICE_ROOM }],
+          ['voice', DISCORD_APP, { server: DISCORD_SERVER, user: DISCORD_USER, channel: null }],
+        ]);
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toEqual(expect.any(Function));
+        await rig.fleet.stop();
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toBeNull();
+        const traces = rig.log.of('conversation.discord.voice').map(({ outcome, fields }) => [outcome, fields.code]);
+        expect(traces).toEqual([['info', 'NO_LINE'], ['ok', 'LISTENING'], ['info', 'NO_LINE']]);
+        expect(JSON.stringify(rig.log.records)).not.toContain(DISCORD_USER);
+      });
+
+      it('the text refused by Discord although its flags allowed it: CONTENT_REFUSED, not final; the next line does without and says so', async () => {
+        // Before the line is built: the connector keeps the clock it finds then (a new session is spaced from the last).
+        const now = jest.spyOn(Date, 'now').mockImplementation(() => rig.shared.clock.now);
+        gateway().refuseContent = true;
+        await openSalons();
+        expect(await tick()).toMatchObject({ status: 'failed', code: 'CONTENT_REFUSED', delayMs: 5_000 });
+        expect(await stateOf()).toMatchObject({ failures: 1, lastCode: 'CONTENT_REFUSED' });
+        expect(violations()).toEqual([]);
+        rig.shared.clock.now += 10_000;
+        expect(await tick()).toMatchObject({ status: 'polled' });
+        now.mockRestore();
+        expect(intentsAsked()).toEqual([WITH_SERVERS | CONTENT, WITH_SERVERS]);
+        expect(rig.salons.told).toEqual([['reading', DISCORD_APP, { content: false }]]);
+      });
     });
 
     it('the real loop: started, it connects, reads what arrives while it waits and stops cleanly', async () => {

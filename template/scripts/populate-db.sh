@@ -41,9 +41,8 @@ if [[ ! -f "./back/.env" ]]; then
 fi
 
 # Load env (local + remote settings)
-set -a
-source ./back/.env
-set +a
+source "${SCRIPT_DIR}/lib/env-file.sh"
+load_env_file ./back/.env || exit 1
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/db-engine.sh"
 resolve_db_engine
@@ -196,11 +195,11 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
     exit 1
   fi
 
-  DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" exec -i "${REMOTE_PG_CONTAINER}" \
-    sh -c "PGPASSWORD='${DB_PASSWORD}' psql -U '${DB_USER}' -d '${DB_NAME}' -v ON_ERROR_STOP=1 -c \"DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;\""
+  DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" exec -i -e PGPASSWORD="${DB_PASSWORD}" "${REMOTE_PG_CONTAINER}" \
+    psql -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"
 
-  DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" exec -i "${REMOTE_PG_CONTAINER}" \
-    sh -c "PGPASSWORD='${DB_PASSWORD}' psql -U '${DB_USER}' -d '${DB_NAME}' -v ON_ERROR_STOP=1" < "${DUMP_FILE}"
+  DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" exec -i -e PGPASSWORD="${DB_PASSWORD}" "${REMOTE_PG_CONTAINER}" \
+    psql -U "${DB_USER}" -d "${DB_NAME}" -v ON_ERROR_STOP=1 < "${DUMP_FILE}"
 
   echo "==> [BACK:${target_host}] Remote database populated successfully"
 done

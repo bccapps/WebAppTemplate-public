@@ -105,7 +105,7 @@ class TelegramFiles {
         const chatId = (0, outbound_js_1.chatIdOf)(target.address);
         if (chatId === null)
             return refused('BAD_ADDRESS');
-        const prepared = (0, uploads_js_1.prepareUpload)(chatId, file, options, { maxBytes: this.#maxUpload(), redact: this.#options.redact });
+        const prepared = (0, uploads_js_1.prepareUpload)(chatId, file, target.silent === true ? { ...options, silent: true } : options, { maxBytes: this.#maxUpload(), redact: this.#options.redact });
         if (typeof prepared === 'string')
             return refused(prepared);
         const outcome = await this.#api.upload(prepared.method, prepared.body, { lane: 'send', timeoutMs: UPLOAD_TIMEOUT_MS });

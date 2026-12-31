@@ -10,6 +10,8 @@ export { MAX_QUEUED_PER_ROOM, MatrixConnector, homeserverBase } from './connecto
 export type { MatrixConnectorOptions } from './connector.js';
 export { isAccessToken, outcomeOf } from './api.js';
 export type { MatrixFailure, MatrixOutcome } from './api.js';
+export { MAX_DOWNLOAD_BYTES, attachmentRefOf, mediaOf, parseAttachmentRef } from './files.js';
+export type { Media } from './files.js';
 export { backoffMs, failureResult, pollCodeOf } from './failures.js';
 export { contentDigest, eventRawId, instanceOfUser, isEventId, isRoomId, isUserId, sameUser, serverOf, txnIdOf } from './ids.js';
 export { decodeEntities, escapeHtml, htmlToPlain, isAllowedHref, neutraliseRoomPing, sanitizeMatrixHtml } from './html.js';

@@ -66,7 +66,8 @@ export function isUncertainResult(result: DeliveryRecord['result']): boolean {
   return UNCERTAIN_CODES.has(code) || /^HTTP_5\d\d$/.test(code);
 }
 
-const parseRefs = (text: string): string[] => {
+/** The channel's own ids a delivery row keeps (`sent_refs`); none when it is unreadable. */
+export const parseRefs = (text: string): string[] => {
   try {
     const value: unknown = JSON.parse(text);
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];

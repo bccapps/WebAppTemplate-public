@@ -17,6 +17,7 @@ const KIND_RESULTS = {
     NO_TEXT: ['permanent', 'NO_TEXT'],
     MISSING_SCOPE: ['permanent', 'MISSING_SCOPE'],
     NO_PERMISSION: ['permanent', 'NO_PERMISSION'],
+    FILE_GONE: ['permanent', 'FILE_GONE'],
     UNAVAILABLE: ['transient', 'SLACK_UNAVAILABLE'],
 };
 /**

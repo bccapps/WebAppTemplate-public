@@ -12,7 +12,8 @@
 
 import { jest } from '@jest/globals';
 import type { HttpClient, HttpRequest, HttpResponse } from '../core/connectors/core/cjs';
-import { API_BASE, POLL_WAIT_MS, type GatewaySocket } from '../core/connectors/discord/cjs';
+import { API_BASE, POLL_WAIT_MS, type GatewaySocket, type ServerChange, type VoicePresence } from '../core/connectors/discord/cjs';
+import type { DiscordSalonsHost } from '../inbound/DiscordSalons';
 import type { DiscordSocketFactory } from '../inbound/inboundOptions';
 
 /** The application of the specs. */
@@ -20,6 +21,15 @@ export const DISCORD_APP = '100000000000000001';
 /** The person of the specs, and her direct message with the bot. */
 export const DISCORD_USER = '100000000000000002';
 export const DISCORD_DM = '100000000000000003';
+/** Her own server and one of its salons; the salon of a server that is somebody else's; the friend she invited in hers. */
+export const DISCORD_SERVER = '100000000000000020';
+export const DISCORD_SALON = '100000000000000021';
+export const DISCORD_OTHER_SALON = '100000000000000031';
+export const DISCORD_FRIEND = '100000000000000005';
+export const DISCORD_VOICE_ROOM = '100000000000000022';
+/** What the application's `flags` say when the text of the servers may be read, and the intent that asks for it. */
+export const DISCORD_CONTENT_FLAG = 1 << 19;
+const CONTENT_INTENT = 1 << 15;
 /** Every session id of the fake Gateway starts with this: no trace may carry it. */
 export const DISCORD_SESSION = 'FAKEsession0123456789';
 export const DISCORD_INTERACTION_TOKEN = ['FAKEinteraction', 'token', '0123456789abcdefghijklmnopqrstuvwxyz'].join('-');
@@ -52,6 +62,56 @@ export function discordDm(content: string, over: Record<string, unknown> = {}): 
 
 /** What the bot itself posted comes back to it over the Gateway. */
 export const discordOwnMessage = (content = 'the hub speaking'): DiscordEvent => discordDm(content, { author: { id: DISCORD_APP, username: 'hub', bot: true } });
+
+/** A message written in a channel of a server, by the person unless `author` says another. */
+export const discordSalonMessage = (content: string, over: Record<string, unknown> = {}): DiscordEvent =>
+  discordDm(content, { channel_id: DISCORD_SALON, channel_type: 0, guild_id: DISCORD_SERVER, member: { roles: [] }, ...over });
+
+export const discordAuthor = (id: string): Record<string, unknown> => ({ author: { id, username: 'zoe_example', global_name: 'Zoe' } });
+
+/** A button of one of the bot's messages in a salon, pressed by `user`. */
+export function discordSalonPress(customId: string, user = DISCORD_USER, salon = DISCORD_SALON): DiscordEvent {
+  const { t, d } = discordPress(customId);
+  const { user: _direct, ...rest } = d;
+  return { t, d: { ...rest, context: 0, guild_id: DISCORD_SERVER, channel_id: salon, channel: { id: salon, type: 0 }, member: { user: { ...AUTHOR, id: user } } } };
+}
+
+/** The app's side of the salons: who each was opened for, and all it was told. */
+export class FakeSalonsHost implements DiscordSalonsHost {
+  readonly owners = new Map<string, number>([[DISCORD_SALON, 7], [DISCORD_OTHER_SALON, 8]]);
+  readonly told: unknown[][] = [];
+  /** How many times it was asked whose a channel is. */
+  asked = 0;
+
+  async ownerOf(_instance: string, salon: string): Promise<number | null> {
+    this.asked += 1;
+    return this.owners.get(salon) ?? null;
+  }
+
+  changed(instance: string, change: ServerChange): void {
+    this.told.push(['changed', instance, change]);
+  }
+
+  reading(instance: string, state: { content: boolean }): void {
+    this.told.push(['reading', instance, state]);
+  }
+
+  unread(instance: string, salon: string): void {
+    this.told.push(['unread', instance, salon]);
+  }
+}
+
+/** An app that hears voice too: its lines ask Discord for it. */
+export class FakeVoiceSalonsHost extends FakeSalonsHost {
+  voice(instance: string, presence: VoicePresence): void {
+    this.told.push(['voice', instance, presence]);
+  }
+}
+
+/** Somebody entering (or leaving, `null`) a voice channel of the person's server. */
+export const discordVoiceState = (channel: string | null, user = DISCORD_USER): DiscordEvent => ({
+  t: 'VOICE_STATE_UPDATE', d: { guild_id: DISCORD_SERVER, user_id: user, channel_id: channel, session_id: 'voice-session' },
+});
 
 /** A button of one of the bot's messages, pressed by the person in her direct message. */
 export function discordPress(customId: string): DiscordEvent {
@@ -127,6 +187,8 @@ export class FakeDiscordGateway implements DiscordSocketFactory {
   applicationId = DISCORD_APP;
   /** When set, every handshake is answered by closing the connection with this code. */
   refuseWith: number | null = null;
+  /** True: a session that asks for the text of the servers is refused (4014), whatever the application's flags said. */
+  refuseContent = false;
   /** Hosts that no longer answer: a connection to one ends before any word. */
   readonly deadHosts = new Set<string>();
   private readonly sessions = new Map<string, Session>();
@@ -155,6 +217,7 @@ export class FakeDiscordGateway implements DiscordSocketFactory {
     queueMicrotask(() => {
       if (frame.op === 1) return socket.frame(11);
       if (this.refuseWith !== null) return socket.drop(this.refuseWith);
+      if (frame.op === 2 && this.refuseContent && (Number(frame.d.intents) & CONTENT_INTENT) !== 0) return socket.drop(4014);
       if (frame.op === 2) return this.identify(socket);
       if (frame.op === 6) return this.resume(socket, frame.d);
       return undefined;
@@ -166,7 +229,7 @@ export class FakeDiscordGateway implements DiscordSocketFactory {
     const session: Session = { seq: 1, events: [], socket };
     this.sessions.set(id, session);
     this.latest = session;
-    socket.frame(0, { session_id: id, resume_gateway_url: `wss://${RESUME_HOST}`, application: { id: this.applicationId } }, 'READY', 1);
+    socket.frame(0, { session_id: id, resume_gateway_url: `wss://${RESUME_HOST}`, application: { id: this.applicationId }, user: { id: this.applicationId } }, 'READY', 1);
   }
 
   private resume(socket: FakeDiscordSocket, d: Record<string, unknown>): void {
@@ -192,6 +255,8 @@ export class FakeDiscordRest implements HttpClient {
   /** What `/gateway/bot` answers: its status, and the `Identify` calls left for the day. */
   gatewayStatus = 200;
   remaining = 900;
+  /** The application's `flags`: the text of the servers may be read, unless a spec says otherwise. */
+  flags = DISCORD_CONTENT_FLAG;
 
   callsTo(path: string): DiscordRestCall[] {
     return this.calls.filter((call) => call.path.startsWith(path));
@@ -205,6 +270,8 @@ export class FakeDiscordRest implements HttpClient {
       if (this.gatewayStatus !== 200) return answer(this.gatewayStatus, { message: 'refused', code: 0 });
       return answer(200, { url: 'wss://gateway.discord.gg', shards: 1, session_start_limit: { total: 1000, remaining: this.remaining, reset_after: 1000, max_concurrency: 1 } });
     }
+    if (path === '/users/@me') return answer(200, { id: DISCORD_APP });
+    if (path === '/applications/@me') return answer(200, { id: DISCORD_APP, flags: this.flags });
     if (path.startsWith('/interactions/')) return { status: 204, body: '', headers: {} };
     if (path === '/users/@me/channels') return answer(200, { id: DISCORD_DM, type: 1 });
     return answer(200, { id: discordId(), channel_id: DISCORD_DM });

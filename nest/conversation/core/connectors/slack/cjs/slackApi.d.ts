@@ -6,16 +6,16 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { HttpClient, HttpErrorCode, HttpResponse } from '../../core/cjs/index.js';
-/** The one host the token is ever sent to (Web API, `https://slack.com/api/<method>`). */
+import type { AttachmentFetch, DownloadSpan, HttpClient, HttpErrorCode, HttpResponse } from '../../core/cjs/index.js';
+/** The Web API (`https://slack.com/api/<method>`); a file is also downloaded from `FILE_HOSTS` (`files.ts`), with the token. */
 export declare const API_BASE = "https://slack.com/api";
 /** A bot token shaped like Slack's (`xoxb-…`): anything else never reaches a header. */
 export declare function isBotToken(token: unknown): token is string;
-export type SlackMethod = 'chat.postMessage' | 'chat.update' | 'chat.delete' | 'chat.postEphemeral';
+export type SlackMethod = 'chat.postMessage' | 'chat.update' | 'chat.delete' | 'chat.postEphemeral' | 'reactions.add';
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages of a workspace are spaced together, acknowledgements apart. */
-export type SlackLane = 'send' | 'answer';
+export type SlackLane = 'send' | 'seen' | 'answer' | 'files';
 /** What a failed call was, chosen from the fixed words of Slack's `error`; the string itself is dropped. */
-export type SlackFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CHANNEL_NOT_FOUND' | 'USER_NOT_FOUND' | 'NOT_IN_CHANNEL' | 'CHANNEL_ARCHIVED' | 'MESSAGE_GONE' | 'MESSAGE_LOCKED' | 'EDIT_WINDOW_CLOSED' | 'TEXT_TOO_LONG' | 'BAD_BLOCKS' | 'NO_TEXT' | 'MISSING_SCOPE' | 'NO_PERMISSION' | 'UNAVAILABLE' | 'OTHER';
+export type SlackFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CHANNEL_NOT_FOUND' | 'USER_NOT_FOUND' | 'NOT_IN_CHANNEL' | 'CHANNEL_ARCHIVED' | 'MESSAGE_GONE' | 'MESSAGE_LOCKED' | 'EDIT_WINDOW_CLOSED' | 'TEXT_TOO_LONG' | 'BAD_BLOCKS' | 'NO_TEXT' | 'MISSING_SCOPE' | 'NO_PERMISSION' | 'ALREADY_MARKED' | 'FILE_GONE' | 'UNAVAILABLE' | 'OTHER';
 export interface SlackFailure {
     readonly ok: false;
     /** HTTP status (0 = no answer, then `transport` says why). */
@@ -42,4 +42,8 @@ export declare class SlackApi {
     constructor(token: string, instance: string, http: HttpClient);
     /** One POST of `payload` as JSON to `method`: the bearer header is built here and goes to the client only. */
     call(method: SlackMethod, payload: Readonly<Record<string, unknown>>, options: SlackCallOptions): Promise<SlackOutcome>;
+    /** `files.info` of one file: a `GET` with the id in the query (the method ignores a JSON body). */
+    fileInfo(file: string, span: DownloadSpan): Promise<SlackOutcome>;
+    /** The bytes at a file address, with the token. The caller has judged `url` against `FILE_HOSTS`. */
+    download(url: string, span: DownloadSpan, nowMs: number): Promise<AttachmentFetch>;
 }

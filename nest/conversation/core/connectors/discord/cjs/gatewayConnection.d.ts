@@ -6,6 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
+import type { VoiceStateRequest } from './voice.js';
 /** What the line needs of a socket: the WHATWG `WebSocket` of Node (its own type is wider), or a test's double. */
 export interface GatewaySocket {
     addEventListener(type: 'open' | 'message' | 'close' | 'error', listener: (event: {
@@ -63,6 +64,8 @@ export declare class GatewayConnection {
     open(): Promise<boolean>;
     /** The line saw READY or RESUMED go by. */
     markReady(): void;
+    /** Asks to join or leave a voice channel (op 4), the one thing sent besides the handshake and the heartbeats; false once the connection ended. */
+    voiceState(d: VoiceStateRequest): boolean;
     /** Ends the connection, once: timers cleared, the socket closed so that the session stays resumable, the cause told to the line. */
     end(cause: GatewayEnd): void;
 }

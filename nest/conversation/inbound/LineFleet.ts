@@ -36,6 +36,8 @@ export interface LineConnector {
 /** A polling connector with the way to close its line, or the code of why it could not be built. */
 export type LineBuilt<C> = { ok: true; connector: C; close: () => void } | { ok: false; code: string };
 
+export type IgnoredUpdate = Extract<IngestedUpdate, { type: 'ignored' }>;
+
 /** What one poll cycle of one instance did. `delayMs` is how long the loop waits before the next one. */
 export type LineTickOutcome =
   | { status: 'unknown' | 'busy' | 'elsewhere' | 'stopped'; delayMs: number }
@@ -140,6 +142,11 @@ export abstract class LineFleet<C extends LineConnector> implements OnModuleDest
 
   /** After each good poll, before its updates are handed over. */
   protected afterPoll(_instance: string, _poll: C): void {}
+
+  /** An ignored update, before it is counted. True: not to be traced on its own (the channel knows what it is). */
+  protected async isQuiet(_slot: LineSlot<C>, _poll: C, _update: IgnoredUpdate): Promise<boolean> {
+    return false;
+  }
 
   /** The host is done with the first `count` updates of the batch in hand (0: none, or an empty batch). False when the lease is no longer ours. */
   protected async handledUpTo(_slot: LineSlot<C>, _poll: C, _count: number): Promise<boolean> {
@@ -383,7 +390,7 @@ export abstract class LineFleet<C extends LineConnector> implements OnModuleDest
     const tally = { handled: 0, unhandled: 0, failed: 0, ignored: 0 };
     for (const [at, update] of updates.entries()) {
       if (slot.stopped || !this.isCurrent(slot) || !(await this.renewed(slot))) return this.lost(slot, tally.handled, updates.length - at);
-      if (update.type === 'ignored') this.ignore(slot, update.code, tally);
+      if (update.type === 'ignored') await this.ignore(slot, poll, update, tally);
       else tally[await this.dispatch(update, context)] += 1;
       if (!(await this.handledUpTo(slot, poll, at + 1))) return this.lost(slot, tally.handled, updates.length - at - 1);
     }
@@ -393,10 +400,11 @@ export abstract class LineFleet<C extends LineConnector> implements OnModuleDest
     return { status: 'polled', delayMs: health.nextDelayMs, updates: updates.length, ...tally };
   }
 
-  /** What the channel sends all the time (`quiet`) is counted, never traced one by one; any other ignored code is traced. */
-  private ignore(slot: LineSlot<C>, code: string, tally: { ignored: number }): void {
+  /** What the channel sends all the time (`quiet`, `isQuiet`) is counted, never traced one by one; any other ignored code is traced. */
+  private async ignore(slot: LineSlot<C>, poll: C, update: IgnoredUpdate, tally: { ignored: number }): Promise<void> {
+    const { code } = update;
     tally.ignored += 1;
-    if (!this.settings.quiet.has(code)) traceChannel(this.deps.log, this.settings.channel, 'inbound', 'info', { code: `IGNORED_${code}`.slice(0, 64), instance: slot.instance });
+    if (!this.settings.quiet.has(code) && !(await this.isQuiet(slot, poll, update))) traceChannel(this.deps.log, this.settings.channel, 'inbound', 'info', { code: `IGNORED_${code}`.slice(0, 64), instance: slot.instance });
   }
 
   private async dispatch(update: IngestedUpdate, context: ReturnType<InboundUpdateRouter['contextFor']>): Promise<InboundVerdict> {

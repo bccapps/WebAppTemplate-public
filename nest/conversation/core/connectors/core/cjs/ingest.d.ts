@@ -45,6 +45,8 @@ export interface IngestOptions {
     readonly redactor?: Redactor;
 }
 export declare function refuse(connector: Connector, code: IngestRefusal, tracer: ConnectorTracer | undefined, detail?: string): IngestResult;
+/** Messages one receipt may name. */
+export declare const MAX_RECEIPT_REFS = 500;
 /** The verified body parsed and every update forced to the untrusted state; `source` only with `via: 'host'` (the door). Package-internal. */
 export declare function parseVerified(connector: Connector, body: unknown, via: VerifiedVia, options: IngestOptions, source?: string): IngestResult;
 /**

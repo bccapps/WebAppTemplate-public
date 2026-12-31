@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+ad8baae",
+  "stamp": "0.1.0+77bed13",
   "coreApi": 1,
   "schemaVersion": "1.17.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "daaae219a475e561a811426bf9126a847c4af2763ba059c24b8c6b891deb350f",
+      "sha256": "64309f5138850acafb79dc4fe17375ef023a5ef4e0bc12937a168a32e4b11d92",
       "path": "VERSION"
     },
     {
@@ -164,7 +164,7 @@
       "path": "connectors/core/cjs/buttons.js"
     },
     {
-      "sha256": "846bbdcda0f3123864af1f7a6d8410d105964426b5d9417d863dfa740f9f2d00",
+      "sha256": "8b42ef905e499dad3ec52b01d38f49b1460bd851edbec6a6798bc7baf62441e1",
       "path": "connectors/core/cjs/connector.d.ts"
     },
     {
@@ -178,6 +178,14 @@
     {
       "sha256": "64cff5af7f03e0aa094831136cb6083cfca1ef0c957e7bb2bb01bf50db22ae9e",
       "path": "connectors/core/cjs/delivery.js"
+    },
+    {
+      "sha256": "4ac57771bf12e016e7e9342222f9448e1596fe0a8a4eaeab3407438b54d59991",
+      "path": "connectors/core/cjs/download.d.ts"
+    },
+    {
+      "sha256": "509765f04fddddbebc490314433d4c863b1f1c3486a5abdfa71545b5699012dd",
+      "path": "connectors/core/cjs/download.js"
     },
     {
       "sha256": "16d231657cdac1ad9e33de7666678b1ac0b766dd025263769fc8f6ee50f9e54b",
@@ -204,19 +212,19 @@
       "path": "connectors/core/cjs/inboundMeta.js"
     },
     {
-      "sha256": "2053fc2f6f8c541eb9b986cff05f344765114c0f962621fd0616646955ab4298",
+      "sha256": "4e9bcd70eccc784179338d0c723bac0994e1cc13442facc376259f2a086d6dc4",
       "path": "connectors/core/cjs/index.d.ts"
     },
     {
-      "sha256": "50ca949402b5f3423aea4bdc7bf713f3d72cc6e1c0553a35423d40e743d65ca0",
+      "sha256": "b35f68cc776e721477ef231748c16fbdebef3003d191ffd19594bec5c4f6295a",
       "path": "connectors/core/cjs/index.js"
     },
     {
-      "sha256": "d442be938bc8d663f572bec22c59610437c9dab8e3b52649ffdee95eabe35485",
+      "sha256": "e811cda730c8bd7a126d210c2e0b8b4133431c15369d7bf5f01b9c48ae520277",
       "path": "connectors/core/cjs/ingest.d.ts"
     },
     {
-      "sha256": "3f6ad5fc78da7abf8514c18d3b1729ac5dafafd182ee09d44d4c9d55bc5cab2e",
+      "sha256": "4b9a49e06ebb5ff8eb90affa56ec480dc2fc88dc363ac7a27b8ad760eba03786",
       "path": "connectors/core/cjs/ingest.js"
     },
     {
@@ -296,6 +304,14 @@
       "path": "connectors/core/cjs/secret.js"
     },
     {
+      "sha256": "0d131e3adaf382efc895e41181ee5f7c05d2a087fa5dc544ab91de9e5902e00e",
+      "path": "connectors/core/cjs/seen.d.ts"
+    },
+    {
+      "sha256": "47e0fdc421c606e0d75817ada5770eb6cb96fc46695aea62cf7098db2bd212fc",
+      "path": "connectors/core/cjs/seen.js"
+    },
+    {
       "sha256": "49381da528a6cffbccf7efdf3f7146107920afd5b4a8241d3afabda23b737635",
       "path": "connectors/core/cjs/testing.d.ts"
     },
@@ -352,7 +368,7 @@
       "path": "connectors/core/esm/buttons.js"
     },
     {
-      "sha256": "846bbdcda0f3123864af1f7a6d8410d105964426b5d9417d863dfa740f9f2d00",
+      "sha256": "8b42ef905e499dad3ec52b01d38f49b1460bd851edbec6a6798bc7baf62441e1",
       "path": "connectors/core/esm/connector.d.ts"
     },
     {
@@ -366,6 +382,14 @@
     {
       "sha256": "5f9ec4ee70d945b8d4bae867179e4e05265c774d4ecbae343e751cbf352eaeae",
       "path": "connectors/core/esm/delivery.js"
+    },
+    {
+      "sha256": "4ac57771bf12e016e7e9342222f9448e1596fe0a8a4eaeab3407438b54d59991",
+      "path": "connectors/core/esm/download.d.ts"
+    },
+    {
+      "sha256": "92de63c1ff624c18d694f95225bf3990bd2a12cfab6a7f84fff34d6ef22f4409",
+      "path": "connectors/core/esm/download.js"
     },
     {
       "sha256": "16d231657cdac1ad9e33de7666678b1ac0b766dd025263769fc8f6ee50f9e54b",
@@ -392,19 +416,19 @@
       "path": "connectors/core/esm/inboundMeta.js"
     },
     {
-      "sha256": "2053fc2f6f8c541eb9b986cff05f344765114c0f962621fd0616646955ab4298",
+      "sha256": "4e9bcd70eccc784179338d0c723bac0994e1cc13442facc376259f2a086d6dc4",
       "path": "connectors/core/esm/index.d.ts"
     },
     {
-      "sha256": "78fb7bb79918f40fd1d5a001605867a2ca99afabf5926638237e4ab6ccd0b1a6",
+      "sha256": "97f6a2d386aa3b246b87192bb76790e28df840ff6a79c4560aa309d52d28bd80",
       "path": "connectors/core/esm/index.js"
     },
     {
-      "sha256": "d442be938bc8d663f572bec22c59610437c9dab8e3b52649ffdee95eabe35485",
+      "sha256": "e811cda730c8bd7a126d210c2e0b8b4133431c15369d7bf5f01b9c48ae520277",
       "path": "connectors/core/esm/ingest.d.ts"
     },
     {
-      "sha256": "e0a847fb278fb9bbab83bfb9ae6c053b97921b657512ba7813480c032be88324",
+      "sha256": "a425e334da928ee6919458b7dc7aa374fdc2f58538aecf17c4722fe58eef6aff",
       "path": "connectors/core/esm/ingest.js"
     },
     {
@@ -484,6 +508,14 @@
       "path": "connectors/core/esm/secret.js"
     },
     {
+      "sha256": "0d131e3adaf382efc895e41181ee5f7c05d2a087fa5dc544ab91de9e5902e00e",
+      "path": "connectors/core/esm/seen.d.ts"
+    },
+    {
+      "sha256": "741a4f0c9c79c6ed68b546b5b7d7673e8232628a39c2a3c922ed8f21b24b4058",
+      "path": "connectors/core/esm/seen.js"
+    },
+    {
       "sha256": "49381da528a6cffbccf7efdf3f7146107920afd5b4a8241d3afabda23b737635",
       "path": "connectors/core/esm/testing.d.ts"
     },
@@ -532,6 +564,14 @@
       "path": "connectors/discord/cjs/answers.js"
     },
     {
+      "sha256": "5ec72d3524bcac3d76bff015b102f3c31119dc7f3324498be03b266c8912b8c9",
+      "path": "connectors/discord/cjs/application.d.ts"
+    },
+    {
+      "sha256": "8206e42721a3bf2e478382dd25c239aef47cff9814f4ef0ca459782b0b3f038b",
+      "path": "connectors/discord/cjs/application.js"
+    },
+    {
       "sha256": "2e8be54c7dc2efe3ec008d18d4b9ce6f693b3b84ae5c7edab9a4e54014c32a86",
       "path": "connectors/discord/cjs/blocks.d.ts"
     },
@@ -540,19 +580,19 @@
       "path": "connectors/discord/cjs/blocks.js"
     },
     {
-      "sha256": "e3bce423cefb9a0fb6251f94770aae9116c459fd8302cf1fc36aa4a56ae738f6",
+      "sha256": "ba918a3949f07681f1a41bea6b4568fb7205e2ddb6827cbf5d10f1e85cbc3d6a",
       "path": "connectors/discord/cjs/connector.d.ts"
     },
     {
-      "sha256": "0fdaba71757f8bd049413feb9667eba611ae7b4870ba83bb381349c06c7802a9",
+      "sha256": "3cc7358d16b39c7da844f3b3fb171d5ad33d909edae61642664f9a76984bc8b2",
       "path": "connectors/discord/cjs/connector.js"
     },
     {
-      "sha256": "bc040770711d29cf52907d393e62e097c928a72f8905c06575d25774c8ff9e94",
+      "sha256": "1abbc7dfa1c94c67b869e179c8cbfe6f528a4cf7164505fa0b88f3a790612404",
       "path": "connectors/discord/cjs/discordApi.d.ts"
     },
     {
-      "sha256": "87316387adba8068cce40abba50af561a40f2e18b96da3633f8146025c7bb825",
+      "sha256": "a9dc4b575ca0adc2696b355e6077963206832fbbc736d5c0d434bcaba69e09aa",
       "path": "connectors/discord/cjs/discordApi.js"
     },
     {
@@ -560,39 +600,47 @@
       "path": "connectors/discord/cjs/failures.d.ts"
     },
     {
-      "sha256": "3ef5c1eeda00f37b027fca9a8f3ee3dd7b0f4e75a290c78730fac950cbfca302",
+      "sha256": "42cd6de984004b75c11a065944fb4ea04fe9d20d36ca2805b6054c0839312562",
       "path": "connectors/discord/cjs/failures.js"
     },
     {
-      "sha256": "cc49607d8ba631bfc382ddfdbfac7ed84f89d5b240fbe5ea5bafad28e9cce28a",
+      "sha256": "54f6c26fe5eb0a4da0f7ef9ae3bc05db8d647593d7cdaca1cb23f6699ac3cc4d",
       "path": "connectors/discord/cjs/files.d.ts"
     },
     {
-      "sha256": "2595a6b178653a4eaca0e1c69dcd3785fa81d81e52cd6cee9f9ad14aac8a7bba",
+      "sha256": "0c0eb0fd396ce7fe30ca5d237b7e148d158a4e046268594b2b1bd855298ad8c7",
       "path": "connectors/discord/cjs/files.js"
     },
     {
-      "sha256": "1d51976fd329e17343be44ff6a0520dce6c56a7e360f74ce86f1631cec584a57",
+      "sha256": "442ff5a38f26ea8882c2291702b26b5ac57456032b06e93a30ce9ba7f1e2de23",
       "path": "connectors/discord/cjs/gateway.d.ts"
     },
     {
-      "sha256": "fad0c66fc6ec578f06e15974bfe23b3a767e5f877fd1e02e66e08883755363de",
+      "sha256": "72286f11ce13e08ea16f67efc5af3888e211162e753cadc73b651f817902487f",
       "path": "connectors/discord/cjs/gateway.js"
     },
     {
-      "sha256": "2f670bc143c26ae3ac51ff30f78aaaadbe7e77552ff0b97f01fb0df1a15c0aa6",
+      "sha256": "4ce6e256a46781ae26b55874568cf1f4368c1ecb0bd34a895c9f123dbcd1d81d",
       "path": "connectors/discord/cjs/gatewayConnection.d.ts"
     },
     {
-      "sha256": "7d281c97245e4a8027d89a6e9afa0a3e3e9ba684a3aef213c481a17882e7f8cf",
+      "sha256": "4ff3f10104ca6b14a90c7201eb221452a3c0ed3dccfd4ec83d38b5a5539fc297",
       "path": "connectors/discord/cjs/gatewayConnection.js"
     },
     {
-      "sha256": "47383cc1fdcedb176523dc95e8b81cfa1d61e36575dc0b871ebc3952aa81750c",
+      "sha256": "1d9c6c1bbb6168c34ce36189edf06b0af85b4aa9d03e6e5a542ba79965fa6b8a",
+      "path": "connectors/discord/cjs/gatewayIntents.d.ts"
+    },
+    {
+      "sha256": "a398e020e882dac0fe7a7bd84f729dc027aa3ac89dbffb2e36b5733b58aa8f27",
+      "path": "connectors/discord/cjs/gatewayIntents.js"
+    },
+    {
+      "sha256": "1bc4b114430544fd87dd78d009f6dc08a39c4013d2945f89100bff45fda2c41c",
       "path": "connectors/discord/cjs/gatewaySession.d.ts"
     },
     {
-      "sha256": "117c0f9d6d5acbb8a941a1266fe4220ec49535263553609781ba224fbee97827",
+      "sha256": "bba10d7d5c94b53c31420681cb5b71bdf81eaace17382c4ceb7e23d8d1efb8db",
       "path": "connectors/discord/cjs/gatewaySession.js"
     },
     {
@@ -604,11 +652,11 @@
       "path": "connectors/discord/cjs/ids.js"
     },
     {
-      "sha256": "aa67a50c534c96d9273a67218f54c1d0458c7260756d2a10bcee2164aed4910c",
+      "sha256": "a8108b11975466465c2f4a92c5e44b1a9c9d4c614e3af37614f27d1176a12544",
       "path": "connectors/discord/cjs/index.d.ts"
     },
     {
-      "sha256": "01d20ea74f73ac6ea3ae6f6aefcabcc612ca7e56aafbcf889906d1f5fb984c6f",
+      "sha256": "28f25e892c9106a25cf2c19bb7c1cfb3bc26269fb6dc5328f0cf2f4df5ed01c4",
       "path": "connectors/discord/cjs/index.js"
     },
     {
@@ -620,11 +668,11 @@
       "path": "connectors/discord/cjs/md.js"
     },
     {
-      "sha256": "4852dcd095cd10ee68a7efe2f98ef6309f5b89dd902fa58b94d7138997de9de6",
+      "sha256": "d9b93d8696ffa952fa122dcbe990a7cb41058470ae29afb101026f2d5ba1cd66",
       "path": "connectors/discord/cjs/messages.d.ts"
     },
     {
-      "sha256": "4e002f5c7094f73af91353aac56d7b39f7bcb00d996f636e50002fe233b3ad36",
+      "sha256": "e76dbe10b55199a678470ba36840728978fd2abd237f6cfc83fb195f1079a61e",
       "path": "connectors/discord/cjs/messages.js"
     },
     {
@@ -640,12 +688,20 @@
       "path": "connectors/discord/cjs/poller.js"
     },
     {
-      "sha256": "d99b34e93db51fe734b4cdbf3bd5345d72403b3c5f61e43965d7e4d6d9b6f29e",
+      "sha256": "66cb5f13d9267697cb8994743aea866fa96b96529b81e67c1bc2165fc26b65c1",
       "path": "connectors/discord/cjs/sender.d.ts"
     },
     {
-      "sha256": "6dfc3df10b52e2827488917f7e37a3b3cc66cfbbae91fadd25c6b43c7bc0ae83",
+      "sha256": "9cecb55e4d17444b30439b2355485cd3ab2be2b2d743904188f2b1dec2442b8d",
       "path": "connectors/discord/cjs/sender.js"
+    },
+    {
+      "sha256": "87c96e791d45e56d8098752a87a571df32f9e5c10fc7070c1b35c4ee36b23a10",
+      "path": "connectors/discord/cjs/servers.d.ts"
+    },
+    {
+      "sha256": "0d0112e4854de3e26702d3da66a53b4cdb27612b3297e71765b0c8234ac73720",
+      "path": "connectors/discord/cjs/servers.js"
     },
     {
       "sha256": "414886af3913651e98f52491d47135ac4f471ac55d1d957cec20fb0626414752",
@@ -656,12 +712,28 @@
       "path": "connectors/discord/cjs/updates.js"
     },
     {
+      "sha256": "02905dc9bf4c63e92a6f0b40556c51bfb6d88c77ad6e91c3b6b66ae77e0c3042",
+      "path": "connectors/discord/cjs/voice.d.ts"
+    },
+    {
+      "sha256": "122a40b5200ad9423a9bfac49e8b166419597707d805332047ffc0dad5472d10",
+      "path": "connectors/discord/cjs/voice.js"
+    },
+    {
       "sha256": "c6b64e3c71f3624c93b9070441462197183177601e0a982ef6695f4f60f50e70",
       "path": "connectors/discord/esm/answers.d.ts"
     },
     {
       "sha256": "56526e8a910bc363d69c265d5b535615c258d8e7bbebb7c3d26f0001422a22d3",
       "path": "connectors/discord/esm/answers.js"
+    },
+    {
+      "sha256": "fb6192436a8a6e7f22fcbc9f02e711ffe673ee0d317f516dce875feac48f586d",
+      "path": "connectors/discord/esm/application.d.ts"
+    },
+    {
+      "sha256": "15a0c60a1497d8c73ff9584c2777b63a8674aa167d0e38bb1b4e1c8e905a194b",
+      "path": "connectors/discord/esm/application.js"
     },
     {
       "sha256": "a5d1fc1ceacebd9fe8aa3d60b63e8ba392566687719103aa4333d86f8386c244",
@@ -672,19 +744,19 @@
       "path": "connectors/discord/esm/blocks.js"
     },
     {
-      "sha256": "a564ae9fe9cbfb54de4a343095bc17c9ae9df100cb7ee44c99cae21b7869cec1",
+      "sha256": "cb3dd6e1b84205db006e3eaab2850b6e958dc31a6a70000471c50a673c17ae3f",
       "path": "connectors/discord/esm/connector.d.ts"
     },
     {
-      "sha256": "c2e2874f94753a2e05d50d98bb20b3168368ea965f3e4c284999e29cc635969a",
+      "sha256": "9f8cc648022ea1a4b78b3c9e530e4e4a1a78e0a01e90f5e4095bd30572c3cfbc",
       "path": "connectors/discord/esm/connector.js"
     },
     {
-      "sha256": "a2aa4893865216bba37905685862d6e63aca8bfd52f3169c1864054df32e99fd",
+      "sha256": "9eb046e95e7a72abdaf39271217b577ea001eb18c474a22bf3b6b2ffaa104a88",
       "path": "connectors/discord/esm/discordApi.d.ts"
     },
     {
-      "sha256": "328ed519059323a3b5fc1595107e5375d2d1dd6ac02304024a5a5c1c86d70096",
+      "sha256": "abe6fe09997e47aae667ce45677a8f2580500e233f4d726ae3998c238ae1efed",
       "path": "connectors/discord/esm/discordApi.js"
     },
     {
@@ -692,39 +764,47 @@
       "path": "connectors/discord/esm/failures.d.ts"
     },
     {
-      "sha256": "c271c477a9483a03400fb1892b810223843e1866d6d2370a38eb69266d99fe7b",
+      "sha256": "224dc5c730ef0aeb242b8665d654c647c00eab9eb864f004b475ad8ed10536ef",
       "path": "connectors/discord/esm/failures.js"
     },
     {
-      "sha256": "ef291045e0af4b9cf724e2bb1f8661ebc5372e30c7d64848136d0a457c1186c2",
+      "sha256": "42702017280cf5e48d0ac44d3ab6fce2dcf8c7ea183949f89f12615dfeb52f1b",
       "path": "connectors/discord/esm/files.d.ts"
     },
     {
-      "sha256": "53f560943ae5c347dd0e6be892bb21e96110a51337d28d2a605e054b69a093e8",
+      "sha256": "ae129d6a51a71ae1fef1b8f642090aafc26608c34facc031178acc6eda7808b0",
       "path": "connectors/discord/esm/files.js"
     },
     {
-      "sha256": "1d51976fd329e17343be44ff6a0520dce6c56a7e360f74ce86f1631cec584a57",
+      "sha256": "442ff5a38f26ea8882c2291702b26b5ac57456032b06e93a30ce9ba7f1e2de23",
       "path": "connectors/discord/esm/gateway.d.ts"
     },
     {
-      "sha256": "82a5c9f8e7e4cfdefee878f2cf45d9934c4b86dbe27636fc422d3d482570388e",
+      "sha256": "7eaa016542dc9d551f74563085c837af554982c803fda925f7220d27dd731608",
       "path": "connectors/discord/esm/gateway.js"
     },
     {
-      "sha256": "2f670bc143c26ae3ac51ff30f78aaaadbe7e77552ff0b97f01fb0df1a15c0aa6",
+      "sha256": "4ce6e256a46781ae26b55874568cf1f4368c1ecb0bd34a895c9f123dbcd1d81d",
       "path": "connectors/discord/esm/gatewayConnection.d.ts"
     },
     {
-      "sha256": "e62cd0764a085e4226c3abc72795a96ac994b467ac421c87415c74d5b5a7db07",
+      "sha256": "1d019228151e0ef30e407744ac9611b4953315ccafe9ef3e979ee391e99273ed",
       "path": "connectors/discord/esm/gatewayConnection.js"
     },
     {
-      "sha256": "47383cc1fdcedb176523dc95e8b81cfa1d61e36575dc0b871ebc3952aa81750c",
+      "sha256": "1d9c6c1bbb6168c34ce36189edf06b0af85b4aa9d03e6e5a542ba79965fa6b8a",
+      "path": "connectors/discord/esm/gatewayIntents.d.ts"
+    },
+    {
+      "sha256": "fa56c143ff959e87feb276485aad1e6470d59fc7e8378876cf8d87d3bfb37383",
+      "path": "connectors/discord/esm/gatewayIntents.js"
+    },
+    {
+      "sha256": "1bc4b114430544fd87dd78d009f6dc08a39c4013d2945f89100bff45fda2c41c",
       "path": "connectors/discord/esm/gatewaySession.d.ts"
     },
     {
-      "sha256": "e25a528498e64cf901366536ffa629ddeddca4759e939877751f0196d38d9730",
+      "sha256": "070faa6640160b818d5ab388a262deec03180b9474b008cbbcd2b3975ec10452",
       "path": "connectors/discord/esm/gatewaySession.js"
     },
     {
@@ -736,11 +816,11 @@
       "path": "connectors/discord/esm/ids.js"
     },
     {
-      "sha256": "aa67a50c534c96d9273a67218f54c1d0458c7260756d2a10bcee2164aed4910c",
+      "sha256": "a8108b11975466465c2f4a92c5e44b1a9c9d4c614e3af37614f27d1176a12544",
       "path": "connectors/discord/esm/index.d.ts"
     },
     {
-      "sha256": "d987951e4f1393aadd3dae4b29de2648a7f4c3f9d43d8e9cfb259df1dc70414b",
+      "sha256": "08a2a2a1f3ec03a6b85e653a47e9d3a965e70fd5d529f741ac824545acdaf710",
       "path": "connectors/discord/esm/index.js"
     },
     {
@@ -752,11 +832,11 @@
       "path": "connectors/discord/esm/md.js"
     },
     {
-      "sha256": "187fc019473978ff0b8f997f2b18a3790721d1e3a894e16a02a76167e9baad08",
+      "sha256": "cc8bdff0904897134967c3acc2e43a42c66dcb68139c080939480f3e9858485a",
       "path": "connectors/discord/esm/messages.d.ts"
     },
     {
-      "sha256": "6c1c9d7339bd60538fba52e1b4aa68cfe7a8056ef462e008927276fdfc287ccf",
+      "sha256": "a6a9f1c39ba92ef40a18505a2ab4d08ce0f5bd719e7f74cceeaf480cd288d863",
       "path": "connectors/discord/esm/messages.js"
     },
     {
@@ -772,12 +852,20 @@
       "path": "connectors/discord/esm/poller.js"
     },
     {
-      "sha256": "74c6916fea81f3d5b8681e53186c792fab5ab53b1890c2cc90ffd9624b8c8ec0",
+      "sha256": "c6c19906317bb9a3d9ff532c445c56d0b21dab8bb7b89318d3e7ae5c8f2dd80d",
       "path": "connectors/discord/esm/sender.d.ts"
     },
     {
-      "sha256": "4cd74229f4f5ae69c2cd864684dd928946c7987cccc63e488156521c0471d84c",
+      "sha256": "e0203c2a81cbdc1eaa0c4d8cb37f21612942ee4d8b0747cdc8fa2feb87f77f78",
       "path": "connectors/discord/esm/sender.js"
+    },
+    {
+      "sha256": "0c18a5987bba38f8b46ab2d3334153042ad89b010a895da9a9f3eba1f9706b24",
+      "path": "connectors/discord/esm/servers.d.ts"
+    },
+    {
+      "sha256": "bf2d43cb00e48589785b6cf40e813d26cf8d55f7106aa201c0a4f57c2f9906dc",
+      "path": "connectors/discord/esm/servers.js"
     },
     {
       "sha256": "aa83b22c07f84ac548600f4477fc9865454f3f4175f59bf9a6af33d8663a7c32",
@@ -786,6 +874,14 @@
     {
       "sha256": "d85996bd6aa5a44c7e893cb51d74660de020f5658ea95ea3fb6fb5c89080f412",
       "path": "connectors/discord/esm/updates.js"
+    },
+    {
+      "sha256": "02905dc9bf4c63e92a6f0b40556c51bfb6d88c77ad6e91c3b6b66ae77e0c3042",
+      "path": "connectors/discord/esm/voice.d.ts"
+    },
+    {
+      "sha256": "aaff4df4bf726786c4f3ef57016b6975965cefc4a82b0dc744d9be2ce5ace9f2",
+      "path": "connectors/discord/esm/voice.js"
     },
     {
       "sha256": "e535f00b39ca9432d0f5a3be8b7d4e1629efe37969d534d1ab174b4e3ffc1387",
@@ -1004,27 +1100,27 @@
       "path": "connectors/email/esm/types.js"
     },
     {
-      "sha256": "a2843386e1ca94dd8105d0c72c3ba2b6e9aefe6b2fa038046612731bc486596d",
+      "sha256": "bb9ad2505811fc37a2cbcfd9a86b8b336f39f114970c83ef9d15e3a9dbd3ee9f",
       "path": "connectors/matrix/cjs/api.d.ts"
     },
     {
-      "sha256": "2f7c3daab6309703f80aebaf26bd02b9c070b007a39bfad572c59a1b8c67e24f",
+      "sha256": "1b89462051855f3da1722878f5c49bf9f3999c07729c04ee92d2766bfb41ab75",
       "path": "connectors/matrix/cjs/api.js"
     },
     {
-      "sha256": "269c1aed45e7d3907044eab23169dc146312b1556220d7912b9b8cacf3d9c6d6",
+      "sha256": "3e310beb36d08b0472d77826d6e8891af35241b5cacac19550972678d4dd2066",
       "path": "connectors/matrix/cjs/connector.d.ts"
     },
     {
-      "sha256": "73b809b27e9d0d2f136d9f73909f20aef96f5816cadfc7b7a84054b118916bb4",
+      "sha256": "b0c63a83e778a0aa6c89f861ce76aedf64adb5d6b9e51191d6514d094ad0874f",
       "path": "connectors/matrix/cjs/connector.js"
     },
     {
-      "sha256": "2e393ae64251425d150a3f88e43bd1cc66708b6e9b250460dc337b509980c4e1",
+      "sha256": "91e4e326d0de898b36b7d0a66c2691d0d522153c4bd6be58d7e6d52b1a440bf5",
       "path": "connectors/matrix/cjs/content.d.ts"
     },
     {
-      "sha256": "97a35ffa8824d1795fc1a03c6db1d7b323891017e1066387452319a8bc7ba4d7",
+      "sha256": "47a7bb9b526127305e1efbf22525e7299b6b76401b297d0ba0468ef69482ebb6",
       "path": "connectors/matrix/cjs/content.js"
     },
     {
@@ -1032,7 +1128,7 @@
       "path": "connectors/matrix/cjs/events.d.ts"
     },
     {
-      "sha256": "d1c2e9fddd2130d908dc6076b08b25d11172619f10de3188455835a689279486",
+      "sha256": "30eb5c4e7ba5350d5ff56839ba3aa026b63a22e06049768b973665397340ea53",
       "path": "connectors/matrix/cjs/events.js"
     },
     {
@@ -1042,6 +1138,14 @@
     {
       "sha256": "ed07aa7fb73b4fee0d7afa7a7f18db80387e1cf6dc0cd34e8a371f16a602a71a",
       "path": "connectors/matrix/cjs/failures.js"
+    },
+    {
+      "sha256": "e35bb6912b2eac057679b057a70770c6f757b0a568a5b5e439a69b4905d85ad9",
+      "path": "connectors/matrix/cjs/files.d.ts"
+    },
+    {
+      "sha256": "802c2facee04c8913728b2acf1200270720c67dcf85aeea941ba661271b24d72",
+      "path": "connectors/matrix/cjs/files.js"
     },
     {
       "sha256": "ad185740c666e54bd4f40a380fb963fbc0eff9468aea57cc6584517cd10e524c",
@@ -1060,11 +1164,11 @@
       "path": "connectors/matrix/cjs/ids.js"
     },
     {
-      "sha256": "6b5a2074ce82a3041b05346aac1ab17192b173e5ee5a095908d3a496d4eccb40",
+      "sha256": "b40da8623a5fa6e39161cd447e50c713c3e58f644320d546a0e30071d49f70d8",
       "path": "connectors/matrix/cjs/index.d.ts"
     },
     {
-      "sha256": "e7860e76e68d3d5d9bee94ca122497072933a7bd80b2460bc27c541067be4770",
+      "sha256": "8ba909b67f96d2e1523ca32b96fa36b981a551b36fe6a5d14a3db7fa06b13366",
       "path": "connectors/matrix/cjs/index.js"
     },
     {
@@ -1088,19 +1192,19 @@
       "path": "connectors/matrix/cjs/rooms.js"
     },
     {
-      "sha256": "6e63b186a8c9e2e7102f51ce714adcd890be1dad9b10fab6bd569635f957332e",
+      "sha256": "34584cf3fac677cfc07ac9652564e831000e91f3a42752367385315f141fe4f5",
       "path": "connectors/matrix/cjs/sender.d.ts"
     },
     {
-      "sha256": "84b095ec6dce056cac9949a779094c2a8cf1bed38d2a8262fc9069f3f2a44747",
+      "sha256": "6f40951600921a8731163a43ff1f989faf97332001ffa678aa24971d7bcf39bd",
       "path": "connectors/matrix/cjs/sender.js"
     },
     {
-      "sha256": "da6da1760f3d5ed9df42bfcce42cc12a30ff9491016d2b448b9a4c2c1a11d3f5",
+      "sha256": "c6233125f2b730e800e06515ccb726e21573908fa3d5fd11481fee8944ec9a64",
       "path": "connectors/matrix/cjs/syncBody.d.ts"
     },
     {
-      "sha256": "3f186023905f2cc268021deb2304a9d99203c079b9c6637da8cfe8fc7b1d3541",
+      "sha256": "16c501f26cb981a8fae50f96cb87ed9fe1cfc6038c731b6c869c71dd120d36ac",
       "path": "connectors/matrix/cjs/syncBody.js"
     },
     {
@@ -1108,7 +1212,7 @@
       "path": "connectors/matrix/cjs/syncer.d.ts"
     },
     {
-      "sha256": "0871a62a87010d797bcb0875b8e78dd58fc25657d468b7b16d0c186092cdad39",
+      "sha256": "12688999e2d74c15206b28adadc0c14d57ff1cee417c49abb92391130d4a0256",
       "path": "connectors/matrix/cjs/syncer.js"
     },
     {
@@ -1120,27 +1224,27 @@
       "path": "connectors/matrix/cjs/text.js"
     },
     {
-      "sha256": "a5a8cf1d568aca26e5287a4cc4905d7c38e8ad11ad44a782019cff270383cbde",
+      "sha256": "640d2266b604ea93e22d5858cfbcc6561484da5f52d88f5bcc1a757288abd386",
       "path": "connectors/matrix/esm/api.d.ts"
     },
     {
-      "sha256": "d1df6206de34d2bfee6dab0af5c8447b2ef96d360b8ffc3cc6de038f07cc2776",
+      "sha256": "9e8c3bb66cd94d3f57caea8fb8996d2bcaba6a03e6f78b39049d6fd3633862ec",
       "path": "connectors/matrix/esm/api.js"
     },
     {
-      "sha256": "d70704c29865aa19846d949cb1d70488dd2aa5d0354a410e5453999d2504febf",
+      "sha256": "e82b4fc66a47a12f6a93fe5086376298f35e2fcd5850315da530e8fbd31f0847",
       "path": "connectors/matrix/esm/connector.d.ts"
     },
     {
-      "sha256": "bf09d9b13d6a79b64825024c8cf7c63974de661b0d06b9e2f9461eec39af30c5",
+      "sha256": "e433ba2fd8080824fac14fd04f7e93bf4c118ea6d3626b95fa3343e86db3bc23",
       "path": "connectors/matrix/esm/connector.js"
     },
     {
-      "sha256": "95760c62bb042ab1430258e002867d4f310a6f11e301906fbfb21db23a5f7284",
+      "sha256": "4e707582f04d334561c623675dab8f9e7d20f7770bb46ba1c0a6efda4cba9be2",
       "path": "connectors/matrix/esm/content.d.ts"
     },
     {
-      "sha256": "f852fd80217c40bf8120f0b465e8b9c2669dc40e063429c3791cb6483923c576",
+      "sha256": "c66fffe9a0e89988742eef40c23acee4dfb9fd4fb9850b34fc32042f89368bb5",
       "path": "connectors/matrix/esm/content.js"
     },
     {
@@ -1148,7 +1252,7 @@
       "path": "connectors/matrix/esm/events.d.ts"
     },
     {
-      "sha256": "30919dc83bdf586c79454d72249835f7d8f0cd32f4878630f50b3fe51d4629c6",
+      "sha256": "619ec8729c47e44aa2379a7618cb78143d23bcf112f9652f49a3aa667847dfb1",
       "path": "connectors/matrix/esm/events.js"
     },
     {
@@ -1158,6 +1262,14 @@
     {
       "sha256": "b4028f2eb6165c034a274195b75b0a355d60ec79f769ea70b0f8fc15663920e7",
       "path": "connectors/matrix/esm/failures.js"
+    },
+    {
+      "sha256": "de588bfd323b99a3f370b93883a687545eb7bad4058aa9f37ba5f1141365b6c1",
+      "path": "connectors/matrix/esm/files.d.ts"
+    },
+    {
+      "sha256": "81f388b8b79889162b7e0ec7fd6de0c7398c33c95fd8639930129674ceff0e14",
+      "path": "connectors/matrix/esm/files.js"
     },
     {
       "sha256": "ad185740c666e54bd4f40a380fb963fbc0eff9468aea57cc6584517cd10e524c",
@@ -1176,11 +1288,11 @@
       "path": "connectors/matrix/esm/ids.js"
     },
     {
-      "sha256": "6b5a2074ce82a3041b05346aac1ab17192b173e5ee5a095908d3a496d4eccb40",
+      "sha256": "b40da8623a5fa6e39161cd447e50c713c3e58f644320d546a0e30071d49f70d8",
       "path": "connectors/matrix/esm/index.d.ts"
     },
     {
-      "sha256": "d4f77d4760578b01339e16a623375a93324857c7c205a154ed7acd6f698abd8f",
+      "sha256": "c1d62eaf276750e5c664125dbc177efb0b16a8a315096028e64036c430c5ad7e",
       "path": "connectors/matrix/esm/index.js"
     },
     {
@@ -1204,19 +1316,19 @@
       "path": "connectors/matrix/esm/rooms.js"
     },
     {
-      "sha256": "f97073fb58d77824a2aeeffa98e088781101d7b18b6d0ef5e564629f13a74b62",
+      "sha256": "ab947fd2036f20eeeff0bf2e5c6ee2251e92c9fea4b1d26111aa041988cb44aa",
       "path": "connectors/matrix/esm/sender.d.ts"
     },
     {
-      "sha256": "d08213439ed7e4c98f830e4a04afda38fd58ebdf495895a10a21d4078c746322",
+      "sha256": "2d3cb5e981a73c231f920360270cc30ea22e6ffb0c4b3da139381c776ad384b7",
       "path": "connectors/matrix/esm/sender.js"
     },
     {
-      "sha256": "da6da1760f3d5ed9df42bfcce42cc12a30ff9491016d2b448b9a4c2c1a11d3f5",
+      "sha256": "c6233125f2b730e800e06515ccb726e21573908fa3d5fd11481fee8944ec9a64",
       "path": "connectors/matrix/esm/syncBody.d.ts"
     },
     {
-      "sha256": "8ec29b319996241d130c198491e29d78e4d4887b29d2ec6d2d76a987482333b0",
+      "sha256": "bf6bae5c2753d4a95364cd1db9035c50e0d65f651f74cfe3788a5986a56dd3ea",
       "path": "connectors/matrix/esm/syncBody.js"
     },
     {
@@ -1224,7 +1336,7 @@
       "path": "connectors/matrix/esm/syncer.d.ts"
     },
     {
-      "sha256": "fc90a88c93a4fde4f435db93cb9a7eb78ee01214ea86f04952fdaf514e05284b",
+      "sha256": "4defa4ffbf9141a911cfc6edb3b31c62e27160333a36c16cdac8c3589fba2380",
       "path": "connectors/matrix/esm/syncer.js"
     },
     {
@@ -1244,11 +1356,11 @@
       "path": "connectors/signal/cjs/accountGuard.js"
     },
     {
-      "sha256": "77da2b4a314ce6d00477e2b7057d32391fbe27e33e56b034082902f06379b271",
+      "sha256": "1774269538f705957291b80df45f46305f7514db2f81c856815849c23b63fdce",
       "path": "connectors/signal/cjs/connector.d.ts"
     },
     {
-      "sha256": "849fac73fd2c9a6f220f54b40c60240d404c005d90779e9fb1156393cc77952d",
+      "sha256": "e9935f8851b833d24555b3502cebdca4e2d2888b8bc3e04623e1b60ac90b93fa",
       "path": "connectors/signal/cjs/connector.js"
     },
     {
@@ -1268,6 +1380,14 @@
       "path": "connectors/signal/cjs/failures.js"
     },
     {
+      "sha256": "4f30b9d4da9dc0ce6100d4e3f35628c36879198c0ff624b245361f49d547ac25",
+      "path": "connectors/signal/cjs/files.d.ts"
+    },
+    {
+      "sha256": "607e5ccd05b1bfd084024f9cf67ee16ee6e0c18e0a494010ac82b45588cfc186",
+      "path": "connectors/signal/cjs/files.js"
+    },
+    {
       "sha256": "0ff91e9043d586c624e67356843f4840c806572558a11d4f5a90b912b140ae8b",
       "path": "connectors/signal/cjs/format.d.ts"
     },
@@ -1284,19 +1404,19 @@
       "path": "connectors/signal/cjs/ids.js"
     },
     {
-      "sha256": "c8298e78ae406598b2ff564a55750bf24828fd7c7e151c4d6624ba82a6177745",
+      "sha256": "7e9f53cc08d2873f8b501c4364eec58aff8d3958eccaafe7df8bda4192e32d4e",
       "path": "connectors/signal/cjs/index.d.ts"
     },
     {
-      "sha256": "056883b704b24220c438b0d14b2591780aac7a7f4fd5205260d9350a9ad14bdb",
+      "sha256": "f3a5f0606f59b3fefa4769c667a48f5501d879ea2e5d80b2ea955edd344a15ad",
       "path": "connectors/signal/cjs/index.js"
     },
     {
-      "sha256": "af7f8b206ecdfcd89a5004fc36c657f2ba99443e32812219eda5ff390a6e3346",
+      "sha256": "149a284a07591f61060d86cbad01ffb57aba0264080d40199e70b92c151e6f0e",
       "path": "connectors/signal/cjs/lineReader.d.ts"
     },
     {
-      "sha256": "676df00ca1ca81035c77ba1f0a956da75cf47f6705e5af20e01e2a54e3505a3c",
+      "sha256": "44d8e62f71242709801931223483cb3724832aebd8c5fda6f1f00ab245e33d56",
       "path": "connectors/signal/cjs/lineReader.js"
     },
     {
@@ -1324,7 +1444,7 @@
       "path": "connectors/signal/cjs/socket.d.ts"
     },
     {
-      "sha256": "37f7d9c4a6f5c10ce8abb58bbd7de6fde64be5595b880a804a975466fb8fcae0",
+      "sha256": "2123e2e4d1ad9843c2d8fda26534adc6d25a95ad0d476a4cc20ec85828185a03",
       "path": "connectors/signal/cjs/socket.js"
     },
     {
@@ -1336,7 +1456,7 @@
       "path": "connectors/signal/cjs/socketSafety.js"
     },
     {
-      "sha256": "256c3944f04e9ee662c825b4f09a43a3b6c169a103e58ed0ca76300b260fa754",
+      "sha256": "9e7a34b4fef82db8e2f21f2df89ce4c10540157b5a7b7f179bf5531c6e4b9cd7",
       "path": "connectors/signal/cjs/transport.d.ts"
     },
     {
@@ -1348,7 +1468,7 @@
       "path": "connectors/signal/cjs/updates.d.ts"
     },
     {
-      "sha256": "d3a4d4338eb3e8564863de389dc420099574d787e4fadb4616a29a024429f810",
+      "sha256": "2c925b8fa664bfcd791ca9a0674f0ba36117dc8f306fdf97873ac27a6ba47d03",
       "path": "connectors/signal/cjs/updates.js"
     },
     {
@@ -1360,11 +1480,11 @@
       "path": "connectors/signal/esm/accountGuard.js"
     },
     {
-      "sha256": "55df97a4689689c15057d08bb88b4e6530772c1c8e7d8f9c6e57d74373cbbb31",
+      "sha256": "eaf514a4807e3368714438887825ec68f4aadc1b755f51095041ff7c42744b38",
       "path": "connectors/signal/esm/connector.d.ts"
     },
     {
-      "sha256": "651bf013609366b4a0ce6ef92abe7d7df9e5192cba9339ccb04abca13ed3c3bd",
+      "sha256": "38758289ea4c3338eb4499a1db0f64e9426c455c808b6493a8168d2d96d374ac",
       "path": "connectors/signal/esm/connector.js"
     },
     {
@@ -1384,6 +1504,14 @@
       "path": "connectors/signal/esm/failures.js"
     },
     {
+      "sha256": "91340b49cc338169c2c8c0c448d7818036497e8423b9f789af30fbee365bac1b",
+      "path": "connectors/signal/esm/files.d.ts"
+    },
+    {
+      "sha256": "ebd4c2e7d73f60cc49983f1b9f687c30e2aec1d9f055612e60289d5754ad9cff",
+      "path": "connectors/signal/esm/files.js"
+    },
+    {
       "sha256": "0ff91e9043d586c624e67356843f4840c806572558a11d4f5a90b912b140ae8b",
       "path": "connectors/signal/esm/format.d.ts"
     },
@@ -1400,19 +1528,19 @@
       "path": "connectors/signal/esm/ids.js"
     },
     {
-      "sha256": "c8298e78ae406598b2ff564a55750bf24828fd7c7e151c4d6624ba82a6177745",
+      "sha256": "7e9f53cc08d2873f8b501c4364eec58aff8d3958eccaafe7df8bda4192e32d4e",
       "path": "connectors/signal/esm/index.d.ts"
     },
     {
-      "sha256": "52df6cb257a9b0cea9158e84a024ff869927bb79e2321cfd7e52209095cbf229",
+      "sha256": "7c6bb1045b2e7d66f9663bec4213223296e907baec98ee2ec5386537b7881d08",
       "path": "connectors/signal/esm/index.js"
     },
     {
-      "sha256": "af7f8b206ecdfcd89a5004fc36c657f2ba99443e32812219eda5ff390a6e3346",
+      "sha256": "149a284a07591f61060d86cbad01ffb57aba0264080d40199e70b92c151e6f0e",
       "path": "connectors/signal/esm/lineReader.d.ts"
     },
     {
-      "sha256": "b7bb01f687131878fb7458cc7b2f41999804c1b3ef2f536bf7491e2af2572369",
+      "sha256": "3f6fc360f80899174fb2f104bbd04b1c80b103872b8ed8f685cf038197f3c54f",
       "path": "connectors/signal/esm/lineReader.js"
     },
     {
@@ -1440,7 +1568,7 @@
       "path": "connectors/signal/esm/socket.d.ts"
     },
     {
-      "sha256": "5746d11fd4bb65875fe96950f66d647aa8ba559d347c2ed0dcecaa23b753768c",
+      "sha256": "c1fb3b983ca69161f6386b1c0f11bb049fb7743fb365b34bafdbca05137b22bd",
       "path": "connectors/signal/esm/socket.js"
     },
     {
@@ -1452,7 +1580,7 @@
       "path": "connectors/signal/esm/socketSafety.js"
     },
     {
-      "sha256": "256c3944f04e9ee662c825b4f09a43a3b6c169a103e58ed0ca76300b260fa754",
+      "sha256": "9e7a34b4fef82db8e2f21f2df89ce4c10540157b5a7b7f179bf5531c6e4b9cd7",
       "path": "connectors/signal/esm/transport.d.ts"
     },
     {
@@ -1464,7 +1592,7 @@
       "path": "connectors/signal/esm/updates.d.ts"
     },
     {
-      "sha256": "b256d627d3327219713aa57284ce5e8619d9cbb9f92087abd09950e5e00ac7ed",
+      "sha256": "b7375bd79f0bdcee24d6e9a0e3de8e3ff59e8ef6e96e28d2a6511313d2cb5ba5",
       "path": "connectors/signal/esm/updates.js"
     },
     {
@@ -1476,11 +1604,11 @@
       "path": "connectors/slack/cjs/blocks.js"
     },
     {
-      "sha256": "53e91739d30324c177d9b7e0fe054b462578f03d1527bdfedf2eb37be194ba4d",
+      "sha256": "e6f2fd98a03d2041fbbf326f44f1e3d6d795a9a82bd9b3e5b06c7906e40f8f6a",
       "path": "connectors/slack/cjs/connector.d.ts"
     },
     {
-      "sha256": "b1308ee7ae8ee9230b710372de7c5c040052c90625f487c6a98ca7c00201428b",
+      "sha256": "e102302ab33a78df1ad079b81c26585e27d1d47cdc2820dfba329fa3a09e6a29",
       "path": "connectors/slack/cjs/connector.js"
     },
     {
@@ -1488,23 +1616,31 @@
       "path": "connectors/slack/cjs/failures.d.ts"
     },
     {
-      "sha256": "15d4c2c3c05f65179da0d9f14ae148b183cc260defdbf02160cd68f3c26562f3",
+      "sha256": "e777bd074d0f7d51b33dbf86599b7458faaeaad50a731b45250e3d903ed008e4",
       "path": "connectors/slack/cjs/failures.js"
     },
     {
-      "sha256": "717b1e1e1a07ebd16acbfd34d888de3015ec1456f64fcb656644a5fffcf8c7a6",
+      "sha256": "ee0a69e3ecf4f05ae7cf11b1b41fcf6b545b71d391cf80d32edbea5497a5c3e6",
+      "path": "connectors/slack/cjs/files.d.ts"
+    },
+    {
+      "sha256": "18159ac14abd3d99b061d45e08f26a403e30cd3b96af793d081e5d7568b664c4",
+      "path": "connectors/slack/cjs/files.js"
+    },
+    {
+      "sha256": "a46bb458ac3cd2d8666f265d793fb9658be67b0c54ee4ebbc2f777e3e3eeeb94",
       "path": "connectors/slack/cjs/ids.d.ts"
     },
     {
-      "sha256": "807574f024b99554b7b8e6db2b7fcf544e8f26e7831e3633871ff0fb72320c78",
+      "sha256": "3df47ef7981dde817c8023251453d24bd573658ed18a8dbb40dfe397756111c1",
       "path": "connectors/slack/cjs/ids.js"
     },
     {
-      "sha256": "797dbbdda819d2a5d1d840c93ef7019ef822dd1122f120de2d876723955d5960",
+      "sha256": "df8d560f7407164162df1783c112c4231b047fd645931b2ac1585add59e6ebac",
       "path": "connectors/slack/cjs/index.d.ts"
     },
     {
-      "sha256": "3d9f4ee0885c7b502c6d890b39cb9e1cd604008115eac130b24c24dc033c9edc",
+      "sha256": "326093d6f9a7ebf85054418bae20dfb004db4cfd043e504863af2c4175f038a4",
       "path": "connectors/slack/cjs/index.js"
     },
     {
@@ -1528,19 +1664,19 @@
       "path": "connectors/slack/cjs/package.json"
     },
     {
-      "sha256": "bdb108db7605592de493772ed04680cb034740e9fd6ba49ff5c8905810419a31",
+      "sha256": "ad2deef5db2e563784ed0e6ba20bbd2866342756e2b26d158efa7b1e896cb681",
       "path": "connectors/slack/cjs/sender.d.ts"
     },
     {
-      "sha256": "ba8c089a7071e221e4713ce87034b414e2aec303807a48e4ec8ba157911192e7",
+      "sha256": "72e395a2fe42fc70e1defdfd87f218a2fed8dcf56c6eb00b7886dffcf1e60648",
       "path": "connectors/slack/cjs/sender.js"
     },
     {
-      "sha256": "939d79d04e577c9a470e71eeafe9966f61332e9fe282e145e90747bf438d5e40",
+      "sha256": "0d698c02ea08482e35f222eae91aa0405e724a618846f42fa5c1aa7108ff9fed",
       "path": "connectors/slack/cjs/slackApi.d.ts"
     },
     {
-      "sha256": "c9bccb678c8baa9d1f44aa714510d5d8500eb46018087779187c1c6b748709c5",
+      "sha256": "60fb9e03fe2e1de8ea8f028fbb15d003ff9bc39b67c23a4b84f65443dc39a6bd",
       "path": "connectors/slack/cjs/slackApi.js"
     },
     {
@@ -1548,7 +1684,7 @@
       "path": "connectors/slack/cjs/updates.d.ts"
     },
     {
-      "sha256": "1cbfb14d5d1eea9a42357670fa44f2f06169a56f8c12b5f6f6d146b4b31ed37f",
+      "sha256": "7a59108eccaf16b8c3db5164bfd8b09ab858ddcc65fa6ad9f5d474a286a90bbf",
       "path": "connectors/slack/cjs/updates.js"
     },
     {
@@ -1560,11 +1696,11 @@
       "path": "connectors/slack/esm/blocks.js"
     },
     {
-      "sha256": "8999dbade78d74dc6e30240b34a357da8e7f1fd383ef27a4c87ec6b2dc107ca1",
+      "sha256": "b38b2026bb5a5e32bd7cc55b0bf36e82334c93646d7ca1f5340e42f375c94f65",
       "path": "connectors/slack/esm/connector.d.ts"
     },
     {
-      "sha256": "84bcc08a06fd18e163abbeadee4cc322ec221e3b9bc6795c717199e80b266606",
+      "sha256": "d11c469e0abac20369337c3ec3276aa68cfa4adcab7ef85d2e0e2625013a8f1d",
       "path": "connectors/slack/esm/connector.js"
     },
     {
@@ -1572,23 +1708,31 @@
       "path": "connectors/slack/esm/failures.d.ts"
     },
     {
-      "sha256": "58e2e3da85108af0b8adf1322729033053448a9312254eaaafe74f7b5879ad02",
+      "sha256": "a54346b100aab261ac0377aa5d4e372acd31eaf99f3114110faac50233e8807a",
       "path": "connectors/slack/esm/failures.js"
     },
     {
-      "sha256": "717b1e1e1a07ebd16acbfd34d888de3015ec1456f64fcb656644a5fffcf8c7a6",
+      "sha256": "d409d03c934993572aa186cce25368ee459ed622578cd5495485acc6e851efba",
+      "path": "connectors/slack/esm/files.d.ts"
+    },
+    {
+      "sha256": "e8a62ad292c7d8ea5692265e2cc783c01a5809298c873fca67a18bcc5698e76e",
+      "path": "connectors/slack/esm/files.js"
+    },
+    {
+      "sha256": "a46bb458ac3cd2d8666f265d793fb9658be67b0c54ee4ebbc2f777e3e3eeeb94",
       "path": "connectors/slack/esm/ids.d.ts"
     },
     {
-      "sha256": "6e889f47af3494b64011ec9dd6b5557c64206331301f74f457a95322d3a5ba48",
+      "sha256": "cd33bb9e261b961e014eca47baacc81b135bdfa9fce76052663fea1b869d4a6a",
       "path": "connectors/slack/esm/ids.js"
     },
     {
-      "sha256": "797dbbdda819d2a5d1d840c93ef7019ef822dd1122f120de2d876723955d5960",
+      "sha256": "df8d560f7407164162df1783c112c4231b047fd645931b2ac1585add59e6ebac",
       "path": "connectors/slack/esm/index.d.ts"
     },
     {
-      "sha256": "aee55db43ee5ebc948a71d39d2536454e984b37cbebd268269c2e809e2446875",
+      "sha256": "5d5c459ccbbbb6771601a037880ea11af9a3d0e01cdeaafb52081894a927ff68",
       "path": "connectors/slack/esm/index.js"
     },
     {
@@ -1612,19 +1756,19 @@
       "path": "connectors/slack/esm/package.json"
     },
     {
-      "sha256": "4f4e8dd6e010ccef3760ca4ff3feaf4da5945f9b7b79b3ace1b7a0a871acc291",
+      "sha256": "d01d2e827ce51e364b701877992b6f32f446759e69d0d0b67b03b5c07b70e762",
       "path": "connectors/slack/esm/sender.d.ts"
     },
     {
-      "sha256": "5a3ccd6b724a917d18eada721b97a4ccb5b1ffedd2ed8c332f5ee26949dbea0b",
+      "sha256": "3174e82bf4d25941fc13db0581e3e6f44ae8fb6cbf8a6404c3d544bafa772401",
       "path": "connectors/slack/esm/sender.js"
     },
     {
-      "sha256": "8a851d4f413a1afa5e23bd4034effddf614de9554b2ed0af047f58c1c35f97b5",
+      "sha256": "28ac560a3ecd74c21490cc4fd01a63fdeed0d438e056a523455e34aab9430285",
       "path": "connectors/slack/esm/slackApi.d.ts"
     },
     {
-      "sha256": "1fe6517c791bfe6739e9450106591915dd32ba51b3db56d1c11bb452929d3184",
+      "sha256": "5d66b4ea576c1d8b3878451509d55c70fd25bf70ffc81351c4943e029f9036eb",
       "path": "connectors/slack/esm/slackApi.js"
     },
     {
@@ -1632,23 +1776,23 @@
       "path": "connectors/slack/esm/updates.d.ts"
     },
     {
-      "sha256": "fa1faef8c57d35f7458a891f6c1ad727ca4d060148997ebde084a0f7d0932bec",
+      "sha256": "6464faffd5435b435a8a872b90e2241626b4a577a540ca1b6522f07f4272855d",
       "path": "connectors/slack/esm/updates.js"
     },
     {
-      "sha256": "9587672a0481e1a58e50c310b113ebb2c9fc33f2d27bc60078cd4c014d6aba83",
+      "sha256": "150b5ba0ed9a67b06507ff29ed6c53da59944497befba1bb16a3c1310a1abafb",
       "path": "connectors/telegram/cjs/botApi.d.ts"
     },
     {
-      "sha256": "d08fa0981a6aacef91b1a388d79c4d3c211f5d1a2aef7da7342db5027cf536c4",
+      "sha256": "f07f5b59fa7e6ae5a8e3ae4559b7b59b0254accde7c174b3927c368e900bc39c",
       "path": "connectors/telegram/cjs/botApi.js"
     },
     {
-      "sha256": "1957be6b53bdcc1575bf45f7528b47e4eea46ad73fa653ca475e59c69d4d1a4a",
+      "sha256": "0dd5128977b62164ed220d551c8752f8cbe9bf308480ab4c83d1a84bf483553f",
       "path": "connectors/telegram/cjs/connector.d.ts"
     },
     {
-      "sha256": "145ee446bf408a2da6534087b5bab0e10b410508adb1e04d35ca5abfcd87dde2",
+      "sha256": "39913286f899209d629e12e8cbbacaaa365c82323c6e0898c35f32e56cb988e7",
       "path": "connectors/telegram/cjs/connector.js"
     },
     {
@@ -1660,11 +1804,11 @@
       "path": "connectors/telegram/cjs/failures.js"
     },
     {
-      "sha256": "646ae1d7ddbfd8197b50b3b8d5f3104af10c6b29886e784ec8f8636009ff5b9d",
+      "sha256": "86fa05835146521a57a3f1ee807d17ebe5c8a7bfc3de565bb9abf853e83bf22c",
       "path": "connectors/telegram/cjs/files.d.ts"
     },
     {
-      "sha256": "e735cc508a0fb58211a957f0bb6d899f7467edeae8cfeeb539118bafa305ba60",
+      "sha256": "0dc5a239710093dc2df1e41a4c87770f2ad0532393c25a29dcfe03684e419be9",
       "path": "connectors/telegram/cjs/files.js"
     },
     {
@@ -1712,11 +1856,11 @@
       "path": "connectors/telegram/cjs/poller.js"
     },
     {
-      "sha256": "6ca82263958a88afb6d0910497ba385dafa878d53fd68ed2d0158a83927669f0",
+      "sha256": "2e9db4f55004cdab81653e7c0ccf22e51e88c2e525d52df9ec2426838ac50e97",
       "path": "connectors/telegram/cjs/sender.d.ts"
     },
     {
-      "sha256": "06b1f7c961486ed4d81df5ef952cbb38cc4708df318ebb0913ff4c3a76ebdfb8",
+      "sha256": "38c5edaa27fff68a44e21fd13a22333782daa88c17d6e9d63b0b37936c3ccc36",
       "path": "connectors/telegram/cjs/sender.js"
     },
     {
@@ -1728,27 +1872,27 @@
       "path": "connectors/telegram/cjs/updates.js"
     },
     {
-      "sha256": "e011f02ad220672e6c2da773d03895e4fbd27815bdd0f3d6fc89369ade55f93f",
+      "sha256": "bb3e149e2b3cdcf1b95c55e4dc08012bb44a382e417cfa7cf23a4f5f2eccd6b5",
       "path": "connectors/telegram/cjs/uploads.d.ts"
     },
     {
-      "sha256": "3a668ba2e6a45233c248abad2ce4577efdcd17270f5ce4cc1ff40393472de94d",
+      "sha256": "e05825164411a295683f351a67cb9e481d6c2980c01a0045dfd19e91998fc414",
       "path": "connectors/telegram/cjs/uploads.js"
     },
     {
-      "sha256": "8b77c9e3fe1a4e203be228a5d2684d08e2c6dc28fd6e32a16a0a5c5609eacc4a",
+      "sha256": "b642757d08609b43df23727d108df3c4275991fb7c9e892b84af08138428ebff",
       "path": "connectors/telegram/esm/botApi.d.ts"
     },
     {
-      "sha256": "8255675fb47d3f367b87c2e2f6f1527653af60eaab6f876341efd801711a93da",
+      "sha256": "57741cdd1d129f618cc78b21c11264bc6d3dbe913a6074d7722574e1680bfb70",
       "path": "connectors/telegram/esm/botApi.js"
     },
     {
-      "sha256": "523c805cabb3ad1740fb86cded46e7720636fe94cc8d24eecb3180d0090d391f",
+      "sha256": "c213183f9a9fe26c5d2ac399416afff85372affa939cbe7128bc8ca48f931bc9",
       "path": "connectors/telegram/esm/connector.d.ts"
     },
     {
-      "sha256": "0bc172423e4496a1f850f07a14dc7f041621e63357bb401db22e2619476ae6a7",
+      "sha256": "a9947ee0a711eadd8fa96c9564ccc2c082c7f0e5082707494e4a2f4a83827412",
       "path": "connectors/telegram/esm/connector.js"
     },
     {
@@ -1760,11 +1904,11 @@
       "path": "connectors/telegram/esm/failures.js"
     },
     {
-      "sha256": "92fdb2bca9b0514662ac3bd36685c1ecf3da19cba96fcd9df44128db8738b204",
+      "sha256": "05669a58c33f20e819362cc6e9131ed41d5aa3f52cc58fa74f296e0ab79a8aad",
       "path": "connectors/telegram/esm/files.d.ts"
     },
     {
-      "sha256": "3674bf4d5230d7eab37579f479e48c5ba91142cf7ab7e3c74a48e8f41fd6e8a2",
+      "sha256": "a59662c7735a316ef16ec79dcdaf9fac5a3a722857abe872dcc4c2e4df74cbf3",
       "path": "connectors/telegram/esm/files.js"
     },
     {
@@ -1812,11 +1956,11 @@
       "path": "connectors/telegram/esm/poller.js"
     },
     {
-      "sha256": "befca917f5b7bfb2b62c3597c4f7b6c0d359b8687972a373b444098cb91f640f",
+      "sha256": "366cf36d2aaaab790a6dfae1522d3e79cedd81a58f560f9e7e36a16ba4742f64",
       "path": "connectors/telegram/esm/sender.d.ts"
     },
     {
-      "sha256": "50f8a6154191da3fea2773cf1f73c71f9c7d2f67e73113c19aefa0de630c6a9c",
+      "sha256": "ea6bb6003c3c678e2c4ae8101fb7239f5b755b9a3e2ff7a47a2c7a258efc1f70",
       "path": "connectors/telegram/esm/sender.js"
     },
     {
@@ -1828,11 +1972,11 @@
       "path": "connectors/telegram/esm/updates.js"
     },
     {
-      "sha256": "fd5962c42d15cb298b5d782b058a9d763b321d7dd44f9cf2971842dac0f045d9",
+      "sha256": "45c23b4ea4c3290cb5aa0759bdc316f1c88cb0114dc24a7b6ee7ad73fa7f3d49",
       "path": "connectors/telegram/esm/uploads.d.ts"
     },
     {
-      "sha256": "9bfb4cb6e53842fe9b6b71277b3ea1a9403e2b22003ebb5834229a19ea07ab31",
+      "sha256": "c0cabf5387f94fa8f2c33cc1b879f37b7345c179c14fe796aad4b7010d3270da",
       "path": "connectors/telegram/esm/uploads.js"
     },
     {
@@ -2092,19 +2236,19 @@
       "path": "connectors/webpush/esm/vapid.js"
     },
     {
-      "sha256": "7dc91a14942f2bc1f7860b775db2d4a4558d104797b5367f3b6f42bdcc671995",
+      "sha256": "746547ed3c4fafc0729bf954b1e550e104dd32398803acf885b452b0ccc44213",
       "path": "connectors/whatsapp/cjs/api.d.ts"
     },
     {
-      "sha256": "49ffb7573486368cffa1ea91f069d031059bdc51bd5a3dcb5863fa13d3f4b8a6",
+      "sha256": "c2ed36e06a46854d48429197eaa5f9b20d3468dce905b14a16afc3a29a4f1b45",
       "path": "connectors/whatsapp/cjs/api.js"
     },
     {
-      "sha256": "998b48ea588a89bac284d355a94d4bda314df45a6ac911b9545b9f0c91eb98b6",
+      "sha256": "9c555606fb2d3e730f2ee98291909234ad4fba9ae3902eae4ec9ec2fe06043c2",
       "path": "connectors/whatsapp/cjs/connector.d.ts"
     },
     {
-      "sha256": "d25a94d2c1494b4356e2d83acedbabd09f22692e2a53c029a82af500d920d12e",
+      "sha256": "903cdaebf9f19d4662299fbfbc5da8a95cdad942e62d66c5eb44ffa2bc6b309a",
       "path": "connectors/whatsapp/cjs/connector.js"
     },
     {
@@ -2116,6 +2260,14 @@
       "path": "connectors/whatsapp/cjs/failures.js"
     },
     {
+      "sha256": "3de76adfc7b1c4037c236a993ac2596b0ca69f8e67b860a3de12792f3945642c",
+      "path": "connectors/whatsapp/cjs/files.d.ts"
+    },
+    {
+      "sha256": "cb8d0a76be693f8423edb1025c0d588eb2ca6fab9d4f991110e4f07b27412b53",
+      "path": "connectors/whatsapp/cjs/files.js"
+    },
+    {
       "sha256": "0047121c341c950f0dbebfcc8ec9242241d27ed460407800dc7d095dad12c0dc",
       "path": "connectors/whatsapp/cjs/format.d.ts"
     },
@@ -2124,19 +2276,19 @@
       "path": "connectors/whatsapp/cjs/format.js"
     },
     {
-      "sha256": "7d629c97e7996f45f76e71fb06ff81593291eaf594ba0b88c5dd712059520401",
+      "sha256": "4570c7cc31938366340010af3a245019e947edb8d1e1dc0c5fbe79d45acd02c0",
       "path": "connectors/whatsapp/cjs/ids.d.ts"
     },
     {
-      "sha256": "39668618307706432904db565fb035daae224095c836d99c52e6a9461dd89290",
+      "sha256": "0b7a7d7375d869f4ce85c50ff877acc2d0187fb6c40ac7b90b4c632fbe13f6fd",
       "path": "connectors/whatsapp/cjs/ids.js"
     },
     {
-      "sha256": "2eb48dbcd964bec767636512c1c4bbb0cd86abf0e9adf76eba34e2a75fc8d557",
+      "sha256": "8636780124dbd4259a1f8d7a6f2464b935414b1e4c89e80c14462ab46ae4507b",
       "path": "connectors/whatsapp/cjs/index.d.ts"
     },
     {
-      "sha256": "d477dd2db4f4609d4588f4495f4e9730e4afe24b977a9b1aaf38b32f52770107",
+      "sha256": "ae80b07a1cad198ed66d3610b98304244089c0ed380b3d114ce78d89dc45a8af",
       "path": "connectors/whatsapp/cjs/index.js"
     },
     {
@@ -2164,7 +2316,7 @@
       "path": "connectors/whatsapp/cjs/updates.d.ts"
     },
     {
-      "sha256": "5e8ed786dab11850974c1b11d788571b377bc8aed643347abc13cf1383197ad6",
+      "sha256": "7f686aa0ab4b880c6e9e00d8cc011a903e698edd79c51f6705ad00f8e7c1dfac",
       "path": "connectors/whatsapp/cjs/updates.js"
     },
     {
@@ -2176,19 +2328,19 @@
       "path": "connectors/whatsapp/cjs/window.js"
     },
     {
-      "sha256": "417714eb3ec2dfef871c2ac266a6f8c42c3261e1ec41f2018f86bccd7f8fecbd",
+      "sha256": "7f87216b330307df97faca569b918f85832386c1fd2af98c73c164444f57e271",
       "path": "connectors/whatsapp/esm/api.d.ts"
     },
     {
-      "sha256": "5ff6f9c2d175da2ea709ce1c4647785cb0e316a3a2cb646e9055670ccef628db",
+      "sha256": "0ed9ef5033f58b12795c1fe8b0452712e919eed51d23b6d6692b405ce6c08905",
       "path": "connectors/whatsapp/esm/api.js"
     },
     {
-      "sha256": "56cc4f933aeb40345b2b31cddc02f663188019d3cc46777cbffb8b3a2670645d",
+      "sha256": "bea42cf9632afee77363badf5144ff57e7744d40a997ac124d786f0d291c438b",
       "path": "connectors/whatsapp/esm/connector.d.ts"
     },
     {
-      "sha256": "621db8e4e504fbbd64291a3e65bc71923131b8653bd5aa0c19aa161d86ae0b1d",
+      "sha256": "8887743353d536109ed430d044478a72565bdbd99e0bc0d59acafa7d92c04ea2",
       "path": "connectors/whatsapp/esm/connector.js"
     },
     {
@@ -2200,6 +2352,14 @@
       "path": "connectors/whatsapp/esm/failures.js"
     },
     {
+      "sha256": "608670cc827e4bfc65f6d1c16d1c77e6308730b6bcbc51e6284ce61b8e999c19",
+      "path": "connectors/whatsapp/esm/files.d.ts"
+    },
+    {
+      "sha256": "128331c0b93d929ff313357c56c63c6c3ea54e5b4c6bd041011065a9f8eb200f",
+      "path": "connectors/whatsapp/esm/files.js"
+    },
+    {
       "sha256": "0047121c341c950f0dbebfcc8ec9242241d27ed460407800dc7d095dad12c0dc",
       "path": "connectors/whatsapp/esm/format.d.ts"
     },
@@ -2208,19 +2368,19 @@
       "path": "connectors/whatsapp/esm/format.js"
     },
     {
-      "sha256": "7d629c97e7996f45f76e71fb06ff81593291eaf594ba0b88c5dd712059520401",
+      "sha256": "4570c7cc31938366340010af3a245019e947edb8d1e1dc0c5fbe79d45acd02c0",
       "path": "connectors/whatsapp/esm/ids.d.ts"
     },
     {
-      "sha256": "be9e49626d4766b480da66b568fb0551659ec68c34b10bc50d9b80b2043790b2",
+      "sha256": "263e473dab624bda7371f7efce7d565fa8860bd75713e32f7dd5fba1092355f8",
       "path": "connectors/whatsapp/esm/ids.js"
     },
     {
-      "sha256": "2eb48dbcd964bec767636512c1c4bbb0cd86abf0e9adf76eba34e2a75fc8d557",
+      "sha256": "8636780124dbd4259a1f8d7a6f2464b935414b1e4c89e80c14462ab46ae4507b",
       "path": "connectors/whatsapp/esm/index.d.ts"
     },
     {
-      "sha256": "05d494d1eeebbf1001e790901c1c08d20ff1f08b8ff1889c59ead995eab629f8",
+      "sha256": "d86ea8f3e632c810c1cf6064e085867e03a0a820d491bd03843a967ad84c90ae",
       "path": "connectors/whatsapp/esm/index.js"
     },
     {
@@ -2248,7 +2408,7 @@
       "path": "connectors/whatsapp/esm/updates.d.ts"
     },
     {
-      "sha256": "aa616daa942a6241522c03ae302ab9c831e534f71d81885aefc8c28a1935c102",
+      "sha256": "15bbac43821e5720127d9712c309cc1bd83425b0949e0ed98fae86f039a579f3",
       "path": "connectors/whatsapp/esm/updates.js"
     },
     {

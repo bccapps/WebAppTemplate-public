@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.readNotification = exports.parseSignalBody = exports.parseNotification = exports.daemonAccountOf = exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = exports.isSignalTransport = exports.isTrustedEntry = exports.isSafeUnixSocket = exports.isSafeAncestor = exports.connectSignalTransport = exports.SignalSocketTransport = exports.recipientOf = exports.SEND_TIMEOUT_MS = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.decodeLines = exports.SignalPollError = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.ACCOUNT_MISMATCH = exports.LineReader = exports.uuidOf = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.looksLikePhoneNumber = exports.isSignalTimestamp = exports.isPhoneNumber = exports.isInstanceLabel = exports.dropControls = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.pollCodeOf = exports.interpretSendReply = exports.backoffMs = exports.UNTRUSTED_IDENTITY = exports.PROOF_REQUIRED = exports.SEND_UNCONFIRMED = exports.parseSignalEndpoint = exports.isLoopbackLiteral = exports.MAX_SOCKET_PATH_BYTES = exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.MAX_QUEUED = exports.DEFAULT_SEND_SPACING_MS = exports.SignalAccountGuard = void 0;
+exports.daemonAccountOf = exports.MAX_NOTIFICATIONS = exports.BATCH_KIND = exports.isSignalTransport = exports.isTrustedEntry = exports.isSafeUnixSocket = exports.isSafeAncestor = exports.connectSignalTransport = exports.SignalSocketTransport = exports.recipientOf = exports.SEND_TIMEOUT_MS = exports.MAX_TEXT_UNITS = exports.MAX_CHUNKS = exports.decodeLines = exports.SignalPollError = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_LINE_CHARS = exports.ACCOUNT_MISMATCH = exports.LineReader = exports.replyBytesOf = exports.parseAttachmentRef = exports.attachmentRefOf = exports.MAX_DOWNLOAD_BYTES = exports.uuidOf = exports.userRawId = exports.updateRawId = exports.messageRawId = exports.looksLikePhoneNumber = exports.isSignalTimestamp = exports.isPhoneNumber = exports.isInstanceLabel = exports.dropControls = exports.commandOf = exports.boundText = exports.INBOUND_MAX_CHARS = exports.pollCodeOf = exports.interpretSendReply = exports.backoffMs = exports.UNTRUSTED_IDENTITY = exports.PROOF_REQUIRED = exports.SEND_UNCONFIRMED = exports.parseSignalEndpoint = exports.isLoopbackLiteral = exports.MAX_SOCKET_PATH_BYTES = exports.SignalConnector = exports.MIN_SEND_SPACING_MS = exports.MAX_QUEUED = exports.DEFAULT_SEND_SPACING_MS = exports.SignalAccountGuard = void 0;
+exports.readNotification = exports.parseSignalBody = exports.parseNotification = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -41,6 +42,11 @@ Object.defineProperty(exports, "messageRawId", { enumerable: true, get: function
 Object.defineProperty(exports, "updateRawId", { enumerable: true, get: function () { return ids_js_1.updateRawId; } });
 Object.defineProperty(exports, "userRawId", { enumerable: true, get: function () { return ids_js_1.userRawId; } });
 Object.defineProperty(exports, "uuidOf", { enumerable: true, get: function () { return ids_js_1.uuidOf; } });
+var files_js_1 = require("./files.js");
+Object.defineProperty(exports, "MAX_DOWNLOAD_BYTES", { enumerable: true, get: function () { return files_js_1.MAX_DOWNLOAD_BYTES; } });
+Object.defineProperty(exports, "attachmentRefOf", { enumerable: true, get: function () { return files_js_1.attachmentRefOf; } });
+Object.defineProperty(exports, "parseAttachmentRef", { enumerable: true, get: function () { return files_js_1.parseAttachmentRef; } });
+Object.defineProperty(exports, "replyBytesOf", { enumerable: true, get: function () { return files_js_1.replyBytesOf; } });
 var lineReader_js_1 = require("./lineReader.js");
 Object.defineProperty(exports, "LineReader", { enumerable: true, get: function () { return lineReader_js_1.LineReader; } });
 var poller_js_1 = require("./poller.js");

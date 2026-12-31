@@ -21,6 +21,8 @@ export interface MessageContent {
 }
 /** The message of one chunk: html sanitised with its plain body, or plain text alone. */
 export declare function textContent(chunk: string, markup: RenderPlan['markup']): MessageContent;
+/** The same content without a sound: `m.notice`, which the push rules every account starts with never notify (`.m.rule.suppress_notices`). */
+export declare function silentContent(content: MessageContent): MessageContent;
 /** A fixed notice of the host (an encrypted room is refused): `m.notice`, plain, never a ping. */
 export declare function noticeContent(text: string): MessageContent;
 /** Without its html when it is too large; null when even the plain body is (the chunk is refused, `TEXT_TOO_LONG`). */

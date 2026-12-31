@@ -140,7 +140,7 @@ function makeScenario({ fakeChild = true, engine = 'sqlite', oldChild = '', trac
 
   const app = path.join(base, 'seed-app');
   git(base, ['init', '-q', app], env);
-  write(path.join(app, '.gitignore'), 'node_modules\ndist\n.env*\n!.env.example\n/backups/\nmodules_shared\n*.tgz\nkeys/\ncerts/\n');
+  write(path.join(app, '.gitignore'), 'node_modules\ndist\nmodels/\n.env*\n!.env.example\n/backups/\nmodules_shared\n*.tgz\nkeys/\ncerts/\n');
   for (const [f, c] of Object.entries(tracked)) write(path.join(app, f), c);
   write(path.join(app, 'back/src/main.ts'), 'export const where = "main";\n');
   write(path.join(app, 'back/package.json'), '{"name":"back"}\n');
@@ -224,7 +224,7 @@ SECRET_TOKEN=s3cr3t
   write(path.join(wc, 'front/.env'), 'VITE_PORT=3900\n');
   write(path.join(wc, 'front/.env.production'), 'VITE_MODE_FILE=1\n');
   write(path.join(wc, 'back/certs/ca.crt'), 'CERT\n');
-  write(path.join(wc, 'keys/deploy.pem'), 'KEY\n', 0o600);
+  write(path.join(wc, 'keys/deploy.pem'), '-----BEGIN TEST KEY-----\n', 0o600);
   write(path.join(wc, 'back/local-pkg.tgz'), 'TGZ\n');
   // node_modules: front lock = main's lock (shadow expected); back lock differs (install expected)
   for (const s of ['front', 'back']) {
@@ -567,6 +567,75 @@ dfmTest('backups: main tracks the dump folder itself: stops before the deploy; n
       assert.equal(runDeploy(s, args, env).status, 0);
       assert.ok(!lstatSync(path.join(`${s.record}.tree`, 'backups/deploy-prod')).isSymbolicLink());
       rmSync(`${s.record}.tree`, { recursive: true, force: true });
+    }
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('the caller asked for main: the env file neither turns it off, names another ref, nor runs a command', () => {
+  const s = makeScenario();
+  const envFile = path.join(s.wc, 'back/.env');
+  const original = readFileSync(envFile, 'utf8');
+  const caller = { DEPLOY_FROM_MAIN: 'true' };
+  try {
+    writeFileSync(envFile, `${original.replace('DEPLOY_FROM_MAIN=true', 'DEPLOY_FROM_MAIN=false')}DEPLOY_GIT_REF=dev\nDEPLOY_REVISION=fake\nDEPLOY_FROM_MAIN_COPY=back/dist\nPATH=/nowhere\n`);
+    write(path.join(s.wc, 'back/dist/x.js'), 'x\n');
+    const r = runDeploy(s, ['--target=back'], caller);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /DEPLOY_GIT_REF, DEPLOY_REVISION, DEPLOY_FROM_MAIN_COPY, PATH not taken from this file/);
+    assert.equal(existsSync(path.join(`${s.record}.tree`, 'back/dist/x.js')), false);
+    assert.equal(kv(s.record).DEPLOY_REVISION, s.MAIN2.slice(0, 7));
+    assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/src/main.ts'), 'utf8'), 'export const where = "main v2";\n');
+
+    rmSync(s.record);
+    const ran = path.join(s.base, 'ran');
+    for (const line of [`X=$(touch ${ran})`, `touch ${ran}`, `X=1; touch ${ran}`]) {
+      writeFileSync(envFile, `${original}${line}\n`);
+      const refused = runDeploy(s, ['--target=back'], caller);
+      assert.deepEqual([refused.status, existsSync(ran), existsSync(s.record)], [1, false, false], refused.out);
+      assert.match(refused.out, /\[env-file\] .*line \d+/);
+    }
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('a program or a compose file named by the env file is one main holds: never a file of the working copy that reached the tree', () => {
+  const s = makeScenario({ fakeChild: false });
+  const envFile = path.join(s.wc, 'back/.env');
+  const original = readFileSync(envFile, 'utf8');
+  const ran = path.join(s.base, 'ran');
+  try {
+    write(path.join(s.wc, 'back/.env.x'), `#!/usr/bin/env bash\ntouch ${ran}\n`, 0o755);
+    write(path.join(s.wc, 'back/dist/x.sh'), `#!/usr/bin/env bash\ntouch ${ran}\n`, 0o755);
+    write(path.join(s.wc, 'front/.npmrc'), 'script-shell=/x\n');
+    write(path.join(s.wc, 'back/.npmrc'), 'script-shell=/x\n');
+    for (const [line, said] of [
+      ['PRE_DEPLOY_HOOK=./back/.env.x', /PRE_DEPLOY_HOOK: .*is not a file of the commit/],
+      ['BACK_BUILD_HOOK=./back/.env.x', /BACK_BUILD_HOOK: .*is not a file of the commit/],
+      ['COMPOSE_FILE_NAME=back/.env.x', /COMPOSE_FILE_NAME: .*is not a file of the commit/],
+      ['SSH_KEY_FILE=front/.npmrc', /SSH_KEY_FILE: .*is not a private key/],
+      ['DB_SSLROOTCERT=.npmrc', /DB_SSLROOTCERT: .*is not a certificate/],
+    ]) {
+      writeFileSync(envFile, `${original}${line}\n`);
+      const r = runDeploy(s, ['--target=back']);
+      assert.deepEqual([line, r.status, existsSync(ran), existsSync(s.record)], [line, 1, false, false], r.out);
+      assert.match(r.out, said);
+    }
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('DEPLOY_FROM_MAIN_COPY brings what git ignores, never a file of the working copy in place of main\'s or beside them', () => {
+  const s = makeScenario();
+  try {
+    write(path.join(s.wc, 'back/dist/model.bin'), 'big\n');
+    write(path.join(s.wc, 'back/models/m.bin'), 'big\n');
+    const ok = runDeploy(s, ['--target=back'], { DEPLOY_FROM_MAIN_COPY: 'back/dist back/models' });
+    assert.equal(ok.status, 0, ok.out);
+    assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/models/m.bin'), 'utf8'), 'big\n');
+    assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/dist/model.bin'), 'utf8'), 'big\n');
+    rmSync(s.record);
+    for (const rel of ['back/src/main.ts', 'back/src', 'back/src/agent-new.ts', 'back/.libs/vx-lib/lib.txt']) {
+      const r = runDeploy(s, ['--target=back'], { DEPLOY_FROM_MAIN_COPY: rel });
+      assert.deepEqual([rel, r.status, existsSync(s.record)], [rel, 1, false], r.out);
+      assert.match(r.out, /is not ignored by git in origin\/main/);
     }
   } finally { rmSync(s.base, { recursive: true, force: true }); }
 });

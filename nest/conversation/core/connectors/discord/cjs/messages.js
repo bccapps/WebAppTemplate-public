@@ -10,22 +10,32 @@ const updates_js_1 = require("./updates.js");
 /** The kind that marks a batch the connector's own `poll()` built. */
 exports.GATEWAY_BATCH = 'discord.gateway/1';
 const DM_CHANNEL = 1;
+const TEXT_CHANNEL = 0;
 const TYPE_DEFAULT = 0;
 const TYPE_REPLY = 19;
 const REFERENCE_FORWARD = 1;
 /** The flag of a voice message, recorded in the client when it was sent (`flags`, 1 << 13). */
 const FLAG_VOICE_MESSAGE = 8_192;
+const USER_MENTION = /<@!?(\d{17,20})>[ \t]?/g;
+/** A role has no name in a message, and the one people pick is the bot's own (Discord makes one with its name). */
+const ROLE_MENTION = /<@&\d{17,20}>[ \t]?/g;
 const COMMAND = /^\/([A-Za-z0-9_-]{1,32})(?:\s+([\s\S]*))?$/;
 const MIME = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,60}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,60}/;
 const NAME_MAX = 100;
+const inServer = (message) => message.guild_id !== undefined || message.member !== undefined;
+/** Why the place of a message is not one the bot listens in, or null. */
+function placeRefusalOf(message, servers) {
+    if (inServer(message) && !(servers && (0, ids_js_1.isSnowflake)(message.guild_id)))
+        return 'NOT_DIRECT';
+    return message.channel_type === undefined || message.channel_type === (inServer(message) ? TEXT_CHANNEL : DM_CHANNEL) ? null : 'NOT_DIRECT';
+}
 /** Why a message is not a person writing to the bot, or null when it is one. */
-function refusalOf(message, author) {
+function refusalOf(message, author, servers) {
     if (!(0, ids_js_1.isSnowflake)(message.id) || !(0, ids_js_1.isSnowflake)(message.channel_id))
         return 'MALFORMED_MESSAGE';
-    if (message.guild_id !== undefined || message.member !== undefined)
-        return 'NOT_DIRECT';
-    if (message.channel_type !== undefined && message.channel_type !== DM_CHANNEL)
-        return 'NOT_DIRECT';
+    const place = placeRefusalOf(message, servers);
+    if (place !== null)
+        return place;
     if (message.webhook_id !== undefined)
         return 'BOT_SENDER';
     if (author === null || !(0, ids_js_1.isSnowflake)(author.id))
@@ -52,9 +62,21 @@ function fileOf(message) {
         name: name === '' ? 'file' : name, size: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : 0,
     };
 }
+/** The words of a message, the bot's own name taken out and the other people's written as they are called. */
+function wordsOf(message, self) {
+    if (typeof message.content !== 'string')
+        return '';
+    const named = (Array.isArray(message.mentions) ? message.mentions : []).filter(updates_js_1.isRecord);
+    return message.content.replace(ROLE_MENTION, '').replace(USER_MENTION, (token, id) => {
+        if (self.includes(id))
+            return '';
+        const { senderLabel } = (0, updates_js_1.labelOf)(named.find((user) => user.id === id) ?? {});
+        return senderLabel === undefined ? token : `@${(0, md_js_1.boundCodePoints)((0, md_js_1.cleanInbound)(senderLabel), NAME_MAX)} `;
+    });
+}
 /** What the person sent: her words first (a file beside them is not read), else the file alone; null when there is neither. */
-function inputOf(message) {
-    const text = typeof message.content === 'string' ? (0, md_js_1.boundCodePoints)((0, md_js_1.cleanInbound)(message.content), updates_js_1.INBOUND_MAX_CHARS).trim() : '';
+function inputOf(message, self) {
+    const text = (0, md_js_1.boundCodePoints)((0, md_js_1.cleanInbound)(wordsOf(message, self)), updates_js_1.INBOUND_MAX_CHARS).trim();
     if (text === '')
         return fileOf(message);
     const command = COMMAND.exec(text);
@@ -86,15 +108,17 @@ function metaOf(message, context) {
 function messageUpdate(message, site, context) {
     const author = (0, updates_js_1.isRecord)(message.author) ? message.author : null;
     const updateRef = (0, ids_js_1.isSnowflake)(message.id) ? (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, `m:${message.id}`) : undefined;
-    const refusal = refusalOf(message, author);
+    const refusal = refusalOf(message, author, site.servers);
     if (refusal !== null || author === null || updateRef === undefined)
         return (0, updates_js_1.ignored)(refusal ?? 'MALFORMED_MESSAGE', updateRef);
-    const input = inputOf(message);
-    if (input === null)
-        return (0, updates_js_1.ignored)('EMPTY', updateRef);
     const user = String(author.id);
+    const reply = { address: inServer(message) ? String(message.channel_id) : (0, ids_js_1.userAddress)(user) };
+    const input = inputOf(message, site.self);
+    // In a server, nothing to read may mean the bot is not given the text (`readsContent`): the host can say so there.
+    if (input === null)
+        return { type: 'ignored', code: 'EMPTY', updateRef, ...(inServer(message) ? { reply } : {}) };
     const inbound = { ...(0, updates_js_1.envelopeOf)(site, context, updateRef, user), input };
-    return { type: 'inbound', inbound, reply: { address: (0, ids_js_1.userAddress)(user) }, ...metaOf(message, context), ...(isAudioFile(message, input) ? { forwarded: true } : {}), ...(0, updates_js_1.labelOf)(author) };
+    return { type: 'inbound', inbound, reply, ...metaOf(message, context), ...(isAudioFile(message, input) ? { forwarded: true } : {}), ...(0, updates_js_1.labelOf)(author) };
 }
 /** True for a batch of the connector's own poll (its `via` is judged by the caller: a webhook body of this shape is never one). */
 function isGatewayBatch(body) {

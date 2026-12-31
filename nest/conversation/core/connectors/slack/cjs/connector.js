@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SlackConnector = exports.SLACK_ACK = exports.MAX_QUEUED_PER_WORKSPACE = exports.TIMESTAMP_HEADER = exports.SIGNATURE_HEADER = void 0;
 const index_js_1 = require("../../core/cjs/index.js");
+const files_js_1 = require("./files.js");
 const ids_js_1 = require("./ids.js");
 const ingest_js_1 = require("./ingest.js");
 const sender_js_1 = require("./sender.js");
@@ -24,6 +25,7 @@ class SlackConnector {
     #appId;
     #clock;
     #sender;
+    #api;
     #queue = new index_js_1.SerialQueue(exports.MAX_QUEUED_PER_WORKSPACE);
     constructor(options) {
         if (!(0, ids_js_1.isTeamId)(options.teamId))
@@ -36,7 +38,8 @@ class SlackConnector {
         this.#signingSecret = options.signingSecret;
         this.#appId = options.appId;
         this.#clock = options.clock ?? Date.now;
-        this.#sender = new sender_js_1.SlackSender(new slackApi_js_1.SlackApi(options.token, this.instance, options.http), options.redactor ?? index_js_1.maskKnownSecrets);
+        this.#api = new slackApi_js_1.SlackApi(options.token, this.instance, options.http);
+        this.#sender = new sender_js_1.SlackSender(this.#api, options.redactor ?? index_js_1.maskKnownSecrets);
     }
     /**
      * Slack's request signing (v0): `X-Slack-Signature` = `v0=` + hex HMAC-SHA256(signing secret, `v0:` + `X-Slack-Request-Timestamp` +
@@ -94,6 +97,19 @@ class SlackConnector {
         catch {
             return (0, index_js_1.failedResult)('transient', 'SLACK_ERROR');
         }
+    }
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    async markSeen(request) {
+        try {
+            return await this.#sender.markSeen(request);
+        }
+        catch {
+            return (0, index_js_1.failedResult)('transient', 'SLACK_ERROR');
+        }
+    }
+    /** `Connector.fetchAttachment`: the bytes of an audio clip or file a person sent (`files.ts`), outside the queue. Needs `files:read`. */
+    fetchAttachment(ref, options) {
+        return (0, files_js_1.fetchFile)(this.#api, ref, this.#clock, options);
     }
     /** Runs a send in the workspace's queue; never throws (a bug is a transient failure the core relaunches). */
     async #queued(work) {

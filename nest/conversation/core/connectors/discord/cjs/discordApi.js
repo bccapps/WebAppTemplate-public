@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.DiscordApi = exports.DEFAULT_USER_AGENT = exports.USER_AGENT_SHAPE = exports.API_BASE = void 0;
 Object.defineProperty(exports, "isBotToken", { enumerable: true, get: function () { return isBotToken; } });
+Object.defineProperty(exports, "botUserIdOf", { enumerable: true, get: function () { return botUserIdOf; } });
 Object.defineProperty(exports, "outcomeOf", { enumerable: true, get: function () { return outcomeOf; } });
 const index_js_1 = require("../../core/cjs/index.js");
 const ids_js_1 = require("./ids.js");
@@ -15,12 +16,17 @@ exports.DEFAULT_USER_AGENT = 'DiscordBot (https://vx-conversation-core.invalid, 
 function isBotToken(token) {
     return typeof token === 'string' && TOKEN_SHAPE.test(token);
 }
-/** The JSON `code`s of Discord's errors this connector tells apart (docs.discord.com topics/opcodes-and-status-codes, read 2026-11-29). */
+/** The bot's user id, which the first part of its token spells (base64url), or null when it does not: only a mention is judged by it, never a right. */
+function botUserIdOf(token) {
+    const id = Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('latin1');
+    return (0, ids_js_1.isSnowflake)(id) ? id : null;
+}
+/** The JSON `code`s of Discord's errors this connector tells apart (docs.discord.com topics/opcodes-and-status-codes, read 2026-11-29; 10065 2026-12-31). */
 const CODE_KINDS = new Map([
-    [10003, 'CHANNEL_NOT_FOUND'], [10008, 'MESSAGE_GONE'], [10013, 'USER_NOT_FOUND'], [10015, 'INTERACTION_EXPIRED'],
+    [10003, 'CHANNEL_NOT_FOUND'], [10004, 'SERVER_NOT_FOUND'], [30013, 'SERVER_FULL'], [10008, 'MESSAGE_GONE'], [10013, 'USER_NOT_FOUND'], [10015, 'INTERACTION_EXPIRED'],
     [10062, 'INTERACTION_EXPIRED'], [50001, 'MISSING_ACCESS'], [50005, 'MESSAGE_LOCKED'], [50006, 'NO_TEXT'],
     [50007, 'CANNOT_DM_USER'], [50278, 'CANNOT_DM_USER'], [50013, 'NO_PERMISSION'], [50027, 'INTERACTION_EXPIRED'], [50033, 'BAD_RECIPIENT'],
-    [50035, 'BAD_PAYLOAD'], [130000, 'UNAVAILABLE'],
+    [50035, 'BAD_PAYLOAD'], [10065, 'NOT_IN_VOICE'], [130000, 'UNAVAILABLE'],
 ]);
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -28,6 +34,8 @@ function isRecord(value) {
 function parseObject(body) {
     try {
         const parsed = JSON.parse(body);
+        if (Array.isArray(parsed))
+            return { items: parsed };
         return isRecord(parsed) ? parsed : null;
     }
     catch {
@@ -86,6 +94,14 @@ class DiscordApi {
     createMessage(channel, payload) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, payload, lane: 'send', idempotent: false, bot: true });
     }
+    /** « The bot is typing » in a channel: Discord shows it for ten seconds, or until the bot's next message there. */
+    typing(channel, timeoutMs) {
+        return this.#call({ method: 'POST', path: `/channels/${channel}/typing`, lane: 'typing', idempotent: false, bot: true, timeoutMs });
+    }
+    /** The bot's own reaction on a message (204; the same one again changes nothing). `emoji`: a plain emoji. */
+    react(channel, message, emoji, timeoutMs) {
+        return this.#call({ method: 'PUT', path: `/channels/${channel}/messages/${message}/reactions/${encodeURIComponent(emoji)}/@me`, lane: 'seen', idempotent: true, bot: true, timeoutMs });
+    }
     /** One message with files: the multipart body holds the payload (`payload_json`) and the files. */
     createMessageWithFiles(channel, multipart, timeoutMs) {
         return this.#call({ method: 'POST', path: `/channels/${channel}/messages`, multipart, lane: 'send', idempotent: false, bot: true, timeoutMs });
@@ -100,6 +116,43 @@ class DiscordApi {
      */
     gatewayBot() {
         return this.#call({ method: 'GET', path: '/gateway/bot', lane: 'gateway', idempotent: false, bot: true });
+    }
+    /** The application of the token (its `flags` say whether the text of the servers may be asked for). Never retried: a doubt costs less than a wait. */
+    application() {
+        return this.#call({ method: 'GET', path: '/applications/@me', lane: 'gateway', idempotent: false, bot: true });
+    }
+    /** The public `flags` of the token's own application; Discord takes the three « limited » intents and refuses any other change. */
+    setApplicationFlags(flags) {
+        return this.#call({ method: 'PATCH', path: '/applications/@me', payload: { flags }, lane: 'gateway', idempotent: true, bot: true });
+    }
+    /** The bot's own user (its id is not always the application's). */
+    me() {
+        return this.#call({ method: 'GET', path: '/users/@me', lane: 'servers', idempotent: true, bot: true });
+    }
+    /** The servers the bot is in, 200 at most a page, after `after`. */
+    servers(after) {
+        return this.#call({ method: 'GET', path: `/users/@me/guilds?limit=200${after === undefined ? '' : `&after=${after}`}`, lane: 'servers', idempotent: true, bot: true });
+    }
+    server(server) {
+        return this.#call({ method: 'GET', path: `/guilds/${server}`, lane: 'servers', idempotent: true, bot: true });
+    }
+    /** The voice state of one person in a server (`NOT_IN_VOICE` when they have none). */
+    voiceState(server, user) {
+        return this.#call({ method: 'GET', path: `/guilds/${server}/voice-states/${user}`, lane: 'servers', idempotent: true, bot: true });
+    }
+    leaveServer(server) {
+        return this.#call({ method: 'DELETE', path: `/users/@me/guilds/${server}`, lane: 'servers', idempotent: true, bot: true });
+    }
+    /** The channels of a server the bot can see. */
+    salons(server) {
+        return this.#call({ method: 'GET', path: `/guilds/${server}/channels`, lane: 'servers', idempotent: true, bot: true });
+    }
+    /** Not idempotent: a second identical call makes a second channel. */
+    createSalon(server, payload) {
+        return this.#call({ method: 'POST', path: `/guilds/${server}/channels`, payload, lane: 'servers', idempotent: false, bot: true });
+    }
+    updateSalon(salon, payload) {
+        return this.#call({ method: 'PATCH', path: `/channels/${salon}`, payload, lane: 'servers', idempotent: false, bot: true });
     }
     /** The first answer of an interaction that came through the Gateway (no HTTP request to answer): no bot token, the interaction's own is in the path. */
     answerInteraction(interaction, interactionToken, payload, timeoutMs) {

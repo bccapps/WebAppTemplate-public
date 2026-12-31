@@ -69,6 +69,10 @@ class MatrixApi {
         });
         return outcomeOf(response);
     }
+    /** The bytes at a path of the homeserver, with the token: same client, same guard, no redirect followed. */
+    download(path, span, nowMs) {
+        return (0, index_js_1.downloadFile)(this.#http, { url: `${this.#base}${path}`, headers: { authorization: `Bearer ${this.#token}` }, sourceId: `${this.#source}:media` }, span, nowMs);
+    }
 }
 Object.defineProperty(exports, "MatrixApi", { enumerable: true, get: function () { return MatrixApi; } });
 /** A path segment (room id, event id, event type, txn id) made safe for a URL path. */

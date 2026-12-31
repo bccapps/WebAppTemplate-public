@@ -6,6 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
+import type { AttachmentFetch, FetchAttachmentOptions } from './download.js';
 import type { InboundMeta } from './inboundMeta.js';
 import type { PressOrigin } from './secret.js';
 import type { DeliveryResult, InboundEvent, RenderButton, RenderPlan } from './types.js';
@@ -18,6 +19,11 @@ export interface ChannelTarget {
     readonly address: string;
     /** A thread or topic within the address (Slack `thread_ts`, e-mail `In-Reply-To`); absent = none. */
     readonly thread?: string;
+    /**
+     * The message arrives without a sound nor a pop-up where the channel has such a thing (Telegram, Discord, Matrix); the others send it as usual. A person already told
+     * elsewhere, for whom this copy only keeps the conversation whole.
+     */
+    readonly silent?: true;
 }
 /** One button of the plan and its signed payload (`ButtonCodec.encode`): the connector sends `data` as the button's value. */
 export interface SignedButton {
@@ -53,6 +59,12 @@ export interface ExecuteOutcome {
     readonly result: DeliveryResult;
     readonly sent: readonly string[];
 }
+/** `markSeen`: the person read these messages of the bot on ANOTHER channel. */
+export interface SeenRequest {
+    readonly target: ChannelTarget;
+    /** The channel message refs of the delivery (what `ExecuteOutcome.sent` returned). */
+    readonly refs: readonly string[];
+}
 /** What `parseUpdate` may use: the receive time and the host's keyed hash of a raw channel id (`ChannelRefHasher`). */
 export interface ParseContext {
     /** Host ms when the update was received (`InboundEvent.t`). */
@@ -86,6 +98,8 @@ export interface HttpAnswer {
  * stamps it on every update it returns (a connector never sets it, and one it sets is overwritten), so a host that queues
  * updates keeps the bot that received each one, answers through `registry.connector(channel, instance)` and checks a press
  * against that instance's audience (`resolvePress`): a payload signed for bot A is refused by bot B.
+ * A `receipt` says the sender READ messages of the bot (`messageRefs`: keyed refs, as a `replyToRef`). Untrusted like the rest:
+ * the host resolves who the sender is, and only ever counts messages it sent that very person. It asks for no answer.
  */
 export type ParsedUpdate = ({
     readonly type: 'inbound';
@@ -99,6 +113,12 @@ export type ParsedUpdate = ({
     readonly data: string;
     readonly origin: PressOrigin;
     readonly reply?: ChannelTarget;
+    readonly answer?: HttpAnswer;
+    readonly instance?: string;
+} | {
+    readonly type: 'receipt';
+    readonly envelope: InboundEnvelope;
+    readonly messageRefs: readonly string[];
     readonly answer?: HttpAnswer;
     readonly instance?: string;
 } | {
@@ -168,6 +188,23 @@ export interface Connector {
      * the host calls it through `acknowledgePress`, which also enforces the deadline. A channel with no such need omits it.
      */
     acknowledge?(origin: PressOrigin, text?: string): Promise<DeliveryResult>;
+    /**
+     * Only for a channel that shows « … is typing »: shows it once in the conversation, for a few seconds (Telegram 5, Discord 10) or until
+     * the next message there. The host says it again before it fades, while an answer is being prepared. Best effort: never retried,
+     * never in the queue of the messages, bounded by a short deadline of its own, never throws.
+     */
+    typing?(target: ChannelTarget): Promise<DeliveryResult>;
+    /**
+     * Only for a channel where a bot can react to its own message without notifying anyone: shows on messages it sent that the person
+     * read them elsewhere (`SEEN_EMOJI`, seen.ts). NEVER edits nor deletes: the conversation stays whole on every channel. Best effort,
+     * like `typing`: outside the queue of the messages, bounded, never throws. Marking twice changes nothing.
+     */
+    markSeen?(request: SeenRequest): Promise<DeliveryResult>;
+    /**
+     * Only for a connector whose updates may carry an `attachment`: the bytes of the file an update named (`input.ref`), read from the
+     * channel when the host wants them. A voice message is an `attachment` whose `mime` is `audio/…`. Bounded in size and time, never throws.
+     */
+    fetchAttachment?(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
     /**
      * Replaces earlier messages. A connector WITHOUT it cannot edit: the registry answers an `edit: true` delivery with
      * `failed/permanent/EDIT_UNSUPPORTED` and never calls `execute` for it; the host sends a changed state as a NEW

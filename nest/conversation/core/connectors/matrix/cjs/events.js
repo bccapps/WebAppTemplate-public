@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 Object.defineProperty(exports, "parseOneEvent", { enumerable: true, get: function () { return parseOneEvent; } });
 Object.defineProperty(exports, "parseMatrixBody", { enumerable: true, get: function () { return parseMatrixBody; } });
 const index_js_1 = require("../../core/cjs/index.js");
+const files_js_1 = require("./files.js");
 const ids_js_1 = require("./ids.js");
 const syncBody_js_1 = require("./syncBody.js");
 const text_js_1 = require("./text.js");
@@ -41,9 +42,46 @@ function editUpdate(at, content, original, site, context) {
     const target = { messageId: context.refOf((0, ids_js_1.eventRawId)(at.roomId, original)), author: envelope.sender.ref, at: typeof ts === 'number' && Number.isSafeInteger(ts) && ts > 0 ? ts : context.t };
     return { type: 'inbound', inbound: { ...envelope, input: { type: 'edit', target, text } }, reply: { address: at.roomId }, messageRef: context.refOf((0, ids_js_1.eventRawId)(at.roomId, at.eventId)) };
 }
+const AUDIO = /^audio\/[a-z0-9.+-]{1,64}/i;
+/** A file name kept (code points). */
+const NAME_MAX = 128;
+/** The keys by which a client says « recorded as a voice message » (MSC3245, unstable then stable). */
+const VOICE_KEYS = ['org.matrix.msc3245.voice', 'm.voice'];
+/** The mime, name, size and caption of an `m.audio` content; null when it declares a type that is not audio. */
+function audioFacts(content, body) {
+    const info = isRecord(content.info) ? content.info : {};
+    const mime = info.mimetype === undefined ? 'audio/ogg' : typeof info.mimetype === 'string' ? AUDIO.exec(info.mimetype)?.[0].toLowerCase() : undefined;
+    if (mime === undefined)
+        return null;
+    const { size } = info;
+    const filename = typeof content.filename === 'string' && content.filename !== '' ? content.filename : null;
+    // Spec « Media captions »: `body` is a caption only when a `filename` is given and differs from it.
+    const caption = filename === null || filename === content.body ? '' : (0, text_js_1.boundText)(body);
+    const name = (0, text_js_1.boundText)(filename ?? body, NAME_MAX).replace(/\s+/g, ' ');
+    return { mime, name: name === '' ? 'audio' : name, size: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 && size < 1e15 ? size : 0, caption };
+}
+/**
+ * A voice message or an audio file of an unencrypted room (`url`, never an encrypted `file`). One not marked as a voice message may be of any day
+ * and of anyone: it is marked `forwarded`, as a forwarded message is (Matrix says nothing of forwarding itself).
+ */
+function audioUpdate(at, content, site, context) {
+    const relation = relationOf(content);
+    const media = content.file === undefined ? (0, files_js_1.mediaOf)(content.url) : null;
+    const body = typeof content.body === 'string' ? content.body : '';
+    const facts = audioFacts(content, relation.replyTo === undefined ? body : (0, text_js_1.stripReplyFallback)(body));
+    if (relation.replaces !== undefined || media === null || facts === null)
+        return { type: 'ignored', code: 'UNSUPPORTED_CONTENT', updateRef: at.updateRef };
+    const { caption, ...file } = facts;
+    const input = { type: 'attachment', ref: (0, files_js_1.attachmentRefOf)(file.size, media), ...file, ...(caption === '' ? {} : { caption }) };
+    const reply = relation.thread === undefined ? { address: at.roomId } : { address: at.roomId, thread: relation.thread };
+    const forwarded = VOICE_KEYS.some((key) => isRecord(content[key])) ? {} : { forwarded: true };
+    return { type: 'inbound', inbound: { ...envelopeOf(site, context, at), input }, reply, ...metaOf(at, relation.replyTo, context), ...forwarded };
+}
 function messageUpdate(at, content, site, context) {
     if (content.msgtype === 'm.notice')
         return { type: 'ignored', code: 'NOTICE', updateRef: at.updateRef };
+    if (content.msgtype === 'm.audio')
+        return audioUpdate(at, content, site, context);
     if (content.msgtype !== 'm.text' || typeof content.body !== 'string')
         return { type: 'ignored', code: 'UNSUPPORTED_CONTENT', updateRef: at.updateRef };
     const relation = relationOf(content);
@@ -70,8 +108,28 @@ function locate(entry, site) {
 }
 /** The person's server is an allowed one (no list: any). */
 const isAllowedPeer = (peer, site) => site.allowedServers === undefined || site.allowedServers.has((0, ids_js_1.serverOf)(peer));
+/**
+ * What the person of the direct room read (the entry the syncer made of an `m.receipt`): the bot's messages up to those, in that room. The same doors as
+ * a message; the raw ids are the ones a reply's `replyToRef` hashes, so an event the hub never sent is simply unknown to the host.
+ */
+function receiptUpdate(entry, event, site, context) {
+    const { roomId } = entry;
+    const read = Array.isArray(event.read) ? event.read.filter(ids_js_1.isEventId) : [];
+    if (!(0, ids_js_1.isRoomId)(roomId) || !(0, ids_js_1.isUserId)(event.sender) || read.length === 0)
+        return { type: 'ignored', code: 'MALFORMED_EVENT' };
+    const room = isRecord(entry.room) ? entry.room : {};
+    if (event.sender === site.self || room.direct !== true || room.peer !== event.sender || !isAllowedPeer(event.sender, site))
+        return { type: 'ignored', code: 'NOT_DIRECT' };
+    if (room.encrypted !== false)
+        return { type: 'ignored', code: 'ENCRYPTED_ROOM' };
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf(`rcp:${roomId}:${event.sender}:${read.join(',')}`));
+    const { sender } = event;
+    return { type: 'receipt', envelope: envelopeOf(site, context, { sender, updateRef }), messageRefs: read.map((eventId) => context.refOf((0, ids_js_1.eventRawId)(roomId, eventId))) };
+}
 /** One batch entry: the room must be direct, the sender its other member, the room unencrypted, the event an `m.text` message. */
 function parseOneEvent(entry, site, context) {
+    if (isRecord(entry) && isRecord(entry.event) && entry.event.type === syncBody_js_1.RECEIPT_TYPE)
+        return receiptUpdate(entry, entry.event, site, context);
     const at = locate(entry, site);
     if ('type' in at)
         return at;

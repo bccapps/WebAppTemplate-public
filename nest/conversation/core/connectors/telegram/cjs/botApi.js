@@ -26,6 +26,7 @@ const DESCRIPTION_KINDS = [
     ['message is not modified', 'NOT_MODIFIED'],
     ['message to edit not found', 'MESSAGE_GONE'],
     ['message to delete not found', 'MESSAGE_GONE'],
+    ['message to react not found', 'MESSAGE_GONE'],
     ["message can't be edited", 'MESSAGE_GONE'],
     ["message can't be deleted", 'CANNOT_DELETE'],
     ['chat not found', 'CHAT_NOT_FOUND'],
@@ -93,7 +94,7 @@ function outcomeOf(response) {
         return { ok: true, result: envelope.result };
     return failureOf(response, envelope);
 }
-const NON_IDEMPOTENT = new Set(['sendMessage', 'sendDocument', 'sendPhoto', 'sendVoice']);
+const NON_IDEMPOTENT = new Set(['sendMessage', 'sendDocument', 'sendPhoto', 'sendVoice', 'sendChatAction']);
 /**
  * Whether a second identical call is harmless (`HttpRequest.idempotent`): everything but the sends (`sendMessage`, and the file
  * sends), which would send a second message. A repeated edit to the same text answers `message is not modified`, a repeated

@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest } from '../../core/cjs/index.js';
+import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, SeenRequest } from '../../core/cjs/index.js';
 import type { MatrixApi } from './api.js';
 import type { RecentSet } from './recent.js';
 import type { RoomDirectory } from './rooms.js';
@@ -23,5 +23,10 @@ export declare class MatrixSender {
     constructor(api: MatrixApi, rooms: RoomDirectory, now: () => number, own: RecentSet);
     send(request: ExecuteRequest): Promise<ExecuteOutcome>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
+    /**
+     * The bot's « seen » reaction on events it sent (`m.reaction`, an annotation: no text, no ping), in the same checked room as a message.
+     * The transaction id comes from the event: marking twice within the homeserver's window is one reaction, later `M_DUPLICATE_ANNOTATION` (done).
+     */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
 }

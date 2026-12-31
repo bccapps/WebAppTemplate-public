@@ -1,7 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.cleanInbound = exports.boundCodePoints = exports.userRawId = exports.userAddress = exports.snowflakeMs = exports.sentRefOf = exports.parseSentRef = exports.parseAttachmentRef = exports.parseAddress = exports.messageRawId = exports.isSnowflake = exports.isInteractionToken = exports.attachmentRefOf = exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = exports.failureResult = exports.isBotToken = exports.USER_AGENT_SHAPE = exports.DEFAULT_USER_AGENT = exports.API_BASE = exports.refusalAnswer = exports.interactionNotices = exports.interactionAnswer = exports.answerOf = exports.MAX_UPLOAD_BYTES = exports.MAX_FILES = exports.MAX_DOWNLOAD_BYTES = exports.FILE_HOSTS = exports.backoffMs = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_EVENTS = exports.DiscordPollError = exports.GATEWAY_BATCH = exports.parsePosition = exports.gatewayHostOf = exports.formatPosition = exports.RESUMABLE_CLOSE = exports.READY_TIMEOUT_MS = exports.MAX_FRAME_CHARS = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = exports.MAX_RESUME_FAILURES = exports.GATEWAY_INTENTS = exports.TIMESTAMP_HEADER = exports.SIGNATURE_HEADER = exports.REPLAY_WINDOW_MS = exports.MAX_QUEUED_PER_APPLICATION = exports.DiscordConnector = void 0;
-exports.richOf = exports.buildMessages = exports.actionRows = exports.MAX_TITLE_UNITS = exports.MAX_ROWS = exports.MAX_PER_ROW = exports.MAX_MESSAGES = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_VALUE_UNITS = exports.MAX_FIELD_NAME_UNITS = exports.MAX_FIELDS = exports.MAX_EMBED_TOTAL_UNITS = exports.MAX_EMBEDS = exports.MAX_DESCRIPTION_UNITS = exports.MAX_CUSTOM_ID_UNITS = exports.MAX_CONTENT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.splitSanitized = exports.splitSafe = exports.sanitizeMd = exports.escapeMarkdown = exports.defuse = exports.cutSafe = void 0;
+exports.interactionAnswer = exports.answerOf = exports.MAX_UPLOAD_BYTES = exports.MAX_FILES = exports.MAX_DOWNLOAD_BYTES = exports.FILE_HOSTS = exports.backoffMs = exports.POLL_WAIT_MS = exports.MIN_SPACING_MS = exports.MAX_EVENTS = exports.DiscordPollError = exports.GATEWAY_BATCH = exports.parsePosition = exports.gatewayHostOf = exports.formatPosition = exports.RESUMABLE_CLOSE = exports.READY_TIMEOUT_MS = exports.MAX_FRAME_CHARS = exports.voiceNameOf = exports.salonNameOf = exports.VOICE_ACCESS = exports.SERVER_PERMISSIONS = exports.SALON_ACCESS = exports.MAX_SALON_TOPIC = exports.MAX_SALON_NAME = exports.MAX_SALONS_PER_CATEGORY = exports.DiscordServers = exports.VOICE_SEND_WINDOW_MS = exports.MAX_VOICE_SENDS = exports.MAX_VOICE_PRESENCES = exports.MAX_VOICE_PER_SERVER = exports.MAX_VOICE_JOINS_PER_SERVER = exports.MAX_VOICE_JOINS = exports.MAX_PENDING_LEAVES = exports.contentAllowed = exports.VOICE_INTENT = exports.SERVER_INTENTS = exports.RENEW_CHECK_MS = exports.GATEWAY_INTENTS = exports.CONTENT_INTENT = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = exports.MAX_SERVER_EVENTS = exports.MAX_SERVER_CHARS = exports.MAX_RESUME_FAILURES = exports.TIMESTAMP_HEADER = exports.SIGNATURE_HEADER = exports.REPLAY_WINDOW_MS = exports.MAX_QUEUED_PER_APPLICATION = exports.DiscordConnector = void 0;
+exports.richOf = exports.buildMessages = exports.actionRows = exports.MAX_TITLE_UNITS = exports.MAX_ROWS = exports.MAX_PER_ROW = exports.MAX_MESSAGES = exports.MAX_LABEL_UNITS = exports.MAX_FIELD_VALUE_UNITS = exports.MAX_FIELD_NAME_UNITS = exports.MAX_FIELDS = exports.MAX_EMBED_TOTAL_UNITS = exports.MAX_EMBEDS = exports.MAX_DESCRIPTION_UNITS = exports.MAX_CUSTOM_ID_UNITS = exports.MAX_CONTENT_UNITS = exports.MAX_CHUNKS = exports.MAX_BUTTONS = exports.splitSanitized = exports.splitSafe = exports.sanitizeMd = exports.escapeMarkdown = exports.defuse = exports.cutSafe = exports.cleanInbound = exports.boundCodePoints = exports.userRawId = exports.userAddress = exports.snowflakeMs = exports.sentRefOf = exports.parseSentRef = exports.parseAttachmentRef = exports.parseAddress = exports.messageRawId = exports.isSnowflake = exports.isInteractionToken = exports.attachmentRefOf = exports.PONG_BODY = exports.MAX_ARGS = exports.INBOUND_MAX_CHARS = exports.failureResult = exports.readApplication = exports.allowMessageContent = exports.isBotToken = exports.USER_AGENT_SHAPE = exports.DEFAULT_USER_AGENT = exports.API_BASE = exports.refusalAnswer = exports.interactionNotices = void 0;
 /**
  * VXFramework — vx-conversation-core
  *
@@ -17,10 +17,36 @@ Object.defineProperty(exports, "REPLAY_WINDOW_MS", { enumerable: true, get: func
 Object.defineProperty(exports, "SIGNATURE_HEADER", { enumerable: true, get: function () { return connector_js_1.SIGNATURE_HEADER; } });
 Object.defineProperty(exports, "TIMESTAMP_HEADER", { enumerable: true, get: function () { return connector_js_1.TIMESTAMP_HEADER; } });
 var gateway_js_1 = require("./gateway.js");
-Object.defineProperty(exports, "GATEWAY_INTENTS", { enumerable: true, get: function () { return gateway_js_1.GATEWAY_INTENTS; } });
 Object.defineProperty(exports, "MAX_RESUME_FAILURES", { enumerable: true, get: function () { return gateway_js_1.MAX_RESUME_FAILURES; } });
+Object.defineProperty(exports, "MAX_SERVER_CHARS", { enumerable: true, get: function () { return gateway_js_1.MAX_SERVER_CHARS; } });
+Object.defineProperty(exports, "MAX_SERVER_EVENTS", { enumerable: true, get: function () { return gateway_js_1.MAX_SERVER_EVENTS; } });
 Object.defineProperty(exports, "MIN_IDENTIFIES_LEFT", { enumerable: true, get: function () { return gateway_js_1.MIN_IDENTIFIES_LEFT; } });
 Object.defineProperty(exports, "YOUNG_SESSION_MS", { enumerable: true, get: function () { return gateway_js_1.YOUNG_SESSION_MS; } });
+var gatewayIntents_js_1 = require("./gatewayIntents.js");
+Object.defineProperty(exports, "CONTENT_INTENT", { enumerable: true, get: function () { return gatewayIntents_js_1.CONTENT_INTENT; } });
+Object.defineProperty(exports, "GATEWAY_INTENTS", { enumerable: true, get: function () { return gatewayIntents_js_1.GATEWAY_INTENTS; } });
+Object.defineProperty(exports, "RENEW_CHECK_MS", { enumerable: true, get: function () { return gatewayIntents_js_1.RENEW_CHECK_MS; } });
+Object.defineProperty(exports, "SERVER_INTENTS", { enumerable: true, get: function () { return gatewayIntents_js_1.SERVER_INTENTS; } });
+Object.defineProperty(exports, "VOICE_INTENT", { enumerable: true, get: function () { return gatewayIntents_js_1.VOICE_INTENT; } });
+Object.defineProperty(exports, "contentAllowed", { enumerable: true, get: function () { return gatewayIntents_js_1.contentAllowed; } });
+var voice_js_1 = require("./voice.js");
+Object.defineProperty(exports, "MAX_PENDING_LEAVES", { enumerable: true, get: function () { return voice_js_1.MAX_PENDING_LEAVES; } });
+Object.defineProperty(exports, "MAX_VOICE_JOINS", { enumerable: true, get: function () { return voice_js_1.MAX_VOICE_JOINS; } });
+Object.defineProperty(exports, "MAX_VOICE_JOINS_PER_SERVER", { enumerable: true, get: function () { return voice_js_1.MAX_VOICE_JOINS_PER_SERVER; } });
+Object.defineProperty(exports, "MAX_VOICE_PER_SERVER", { enumerable: true, get: function () { return voice_js_1.MAX_VOICE_PER_SERVER; } });
+Object.defineProperty(exports, "MAX_VOICE_PRESENCES", { enumerable: true, get: function () { return voice_js_1.MAX_VOICE_PRESENCES; } });
+Object.defineProperty(exports, "MAX_VOICE_SENDS", { enumerable: true, get: function () { return voice_js_1.MAX_VOICE_SENDS; } });
+Object.defineProperty(exports, "VOICE_SEND_WINDOW_MS", { enumerable: true, get: function () { return voice_js_1.VOICE_SEND_WINDOW_MS; } });
+var servers_js_1 = require("./servers.js");
+Object.defineProperty(exports, "DiscordServers", { enumerable: true, get: function () { return servers_js_1.DiscordServers; } });
+Object.defineProperty(exports, "MAX_SALONS_PER_CATEGORY", { enumerable: true, get: function () { return servers_js_1.MAX_SALONS_PER_CATEGORY; } });
+Object.defineProperty(exports, "MAX_SALON_NAME", { enumerable: true, get: function () { return servers_js_1.MAX_SALON_NAME; } });
+Object.defineProperty(exports, "MAX_SALON_TOPIC", { enumerable: true, get: function () { return servers_js_1.MAX_SALON_TOPIC; } });
+Object.defineProperty(exports, "SALON_ACCESS", { enumerable: true, get: function () { return servers_js_1.SALON_ACCESS; } });
+Object.defineProperty(exports, "SERVER_PERMISSIONS", { enumerable: true, get: function () { return servers_js_1.SERVER_PERMISSIONS; } });
+Object.defineProperty(exports, "VOICE_ACCESS", { enumerable: true, get: function () { return servers_js_1.VOICE_ACCESS; } });
+Object.defineProperty(exports, "salonNameOf", { enumerable: true, get: function () { return servers_js_1.salonNameOf; } });
+Object.defineProperty(exports, "voiceNameOf", { enumerable: true, get: function () { return servers_js_1.voiceNameOf; } });
 var gatewayConnection_js_1 = require("./gatewayConnection.js");
 Object.defineProperty(exports, "MAX_FRAME_CHARS", { enumerable: true, get: function () { return gatewayConnection_js_1.MAX_FRAME_CHARS; } });
 Object.defineProperty(exports, "READY_TIMEOUT_MS", { enumerable: true, get: function () { return gatewayConnection_js_1.READY_TIMEOUT_MS; } });
@@ -52,6 +78,9 @@ Object.defineProperty(exports, "API_BASE", { enumerable: true, get: function () 
 Object.defineProperty(exports, "DEFAULT_USER_AGENT", { enumerable: true, get: function () { return discordApi_js_1.DEFAULT_USER_AGENT; } });
 Object.defineProperty(exports, "USER_AGENT_SHAPE", { enumerable: true, get: function () { return discordApi_js_1.USER_AGENT_SHAPE; } });
 Object.defineProperty(exports, "isBotToken", { enumerable: true, get: function () { return discordApi_js_1.isBotToken; } });
+var application_js_1 = require("./application.js");
+Object.defineProperty(exports, "allowMessageContent", { enumerable: true, get: function () { return application_js_1.allowMessageContent; } });
+Object.defineProperty(exports, "readApplication", { enumerable: true, get: function () { return application_js_1.readApplication; } });
 var failures_js_1 = require("./failures.js");
 Object.defineProperty(exports, "failureResult", { enumerable: true, get: function () { return failures_js_1.failureResult; } });
 var updates_js_1 = require("./updates.js");

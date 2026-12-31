@@ -17,6 +17,8 @@ export interface CallRequest {
     readonly params: Readonly<Record<string, unknown>>;
     /** A hard deadline for the whole exchange, ms. */
     readonly timeoutMs: number;
+    /** The answer of THIS request may be a line this long (bytes), above the transport's usual bound (`getAttachment`). Never applies to a notification. */
+    readonly maxReplyBytes?: number;
 }
 /** The response line of the request, as text (the connector parses and bounds it), or why there is none. */
 export type CallReply = {

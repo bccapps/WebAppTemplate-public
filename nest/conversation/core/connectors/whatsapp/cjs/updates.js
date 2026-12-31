@@ -15,7 +15,10 @@ exports.MAX_UPDATES = 1000;
 /** A message dated later than this after the receive time is refused (clock skew allowance). */
 exports.FUTURE_SKEW_MS = 300_000;
 const REPLY_ID = /^[\x21-\x7e]{1,256}$/;
-const MEDIA_TYPES = new Set(['image', 'audio', 'video', 'document', 'sticker']);
+const MEDIA_TYPES = new Set(['image', 'video', 'document', 'sticker']);
+/** An audio media type, its parameters (`; codecs=opus`) left aside. */
+const AUDIO_MIME = /^audio\/[a-z0-9][a-z0-9!#$&^_.+-]{0,60}(?=$|\s*;)/i;
+const EXTENSIONS = { 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/aac': 'aac', 'audio/amr': 'amr' };
 const STATUS_CODES = { sent: 'STATUS_SENT', delivered: 'STATUS_DELIVERED', read: 'STATUS_READ' };
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -42,18 +45,42 @@ function contextId(message) {
     const id = isRecord(message.context) ? message.context.id : undefined;
     return (0, ids_js_1.isWamid)(id) ? id : undefined;
 }
-function textUpdate(message, value, from, id, site, context) {
-    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf((0, ids_js_1.updateRawId)(id)));
+/** The channel facts beside a message: its own ref, the quoted one, the contact's label, when it was sent, and whether WhatsApp says it was forwarded. */
+function metaOf(message, value, from, id, context) {
+    const quoted = contextId(message);
+    const flags = isRecord(message.context) ? message.context : {};
+    return {
+        messageRef: context.refOf((0, ids_js_1.messageRawId)(id)), ...(quoted === undefined ? {} : { replyToRef: context.refOf((0, ids_js_1.messageRawId)(quoted)) }), ...labelOf(value, from),
+        sentAt: Number(message.timestamp) * 1000, ...(flags.forwarded === true || flags.frequently_forwarded === true ? { forwarded: true } : {}),
+    };
+}
+function textInput(message) {
     const body = isRecord(message.text) ? message.text.body : undefined;
     if (typeof body !== 'string')
-        return ignored('UNSUPPORTED_CONTENT', updateRef);
+        return 'UNSUPPORTED_CONTENT';
     const text = boundText(body);
-    if (text === '')
-        return ignored('EMPTY', updateRef);
-    const inbound = { ...envelopeOf(site, context, updateRef, from), input: { type: 'text', text } };
-    const quoted = contextId(message);
-    const meta = { messageRef: context.refOf((0, ids_js_1.messageRawId)(id)), ...(quoted === undefined ? {} : { replyToRef: context.refOf((0, ids_js_1.messageRawId)(quoted)) }), ...labelOf(value, from) };
-    return { type: 'inbound', inbound, reply: { address: from }, ...meta };
+    return text === '' ? 'EMPTY' : { type: 'text', text };
+}
+/** A voice message or an audio file, named by its media id (never by its address, which expires). WhatsApp declares no size. */
+function audioInput(message) {
+    const audio = isRecord(message.audio) ? message.audio : {};
+    const mime = typeof audio.mime_type === 'string' ? AUDIO_MIME.exec(audio.mime_type)?.[0].toLowerCase() : undefined;
+    if (!(0, ids_js_1.isMediaId)(audio.id) || mime === undefined)
+        return 'MEDIA_UNSUPPORTED';
+    const name = `${audio.voice === true ? 'voice' : 'audio'}.${EXTENSIONS[mime] ?? 'bin'}`;
+    return { type: 'attachment', ref: audio.id, mime, name, size: 0 };
+}
+/** An audio FILE (not recorded there and then, `voice` not `true`) may be of any day and of anyone: `forwarded`, as for a forwarded one. */
+function isAudioFile(message) {
+    return message.type === 'audio' && !(isRecord(message.audio) && message.audio.voice === true);
+}
+function inputUpdate(read, message, value, from, id, site, context) {
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf((0, ids_js_1.updateRawId)(id)));
+    const input = read(message);
+    if (typeof input === 'string')
+        return ignored(input, updateRef);
+    const inbound = { ...envelopeOf(site, context, updateRef, from), input };
+    return { type: 'inbound', inbound, reply: { address: from }, ...metaOf(message, value, from, id, context), ...(isAudioFile(message) ? { forwarded: true } : {}) };
 }
 /** A pressed reply button (or list row) of one of our messages: the signed id stays in `data`; the origin names the number, the person and the message. */
 function pressUpdate(message, from, id, site, context) {
@@ -88,7 +115,8 @@ function unusable(message, site, context) {
 }
 function typedUpdate(message, value, from, id, site, context) {
     switch (message.type) {
-        case 'text': return textUpdate(message, value, from, id, site, context);
+        case 'text': return inputUpdate(textInput, message, value, from, id, site, context);
+        case 'audio': return inputUpdate(audioInput, message, value, from, id, site, context);
         case 'interactive': return pressUpdate(message, from, id, site, context);
         default: return ignored(typeof message.type === 'string' && MEDIA_TYPES.has(message.type) ? 'MEDIA_UNSUPPORTED' : 'UNSUPPORTED_TYPE');
     }
@@ -117,8 +145,19 @@ function statusCode(status) {
         return (0, failures_js_1.statusFailureCode)(failedStatusCode(status));
     return STATUS_CODES[status.status] ?? 'UNSUPPORTED_STATUS';
 }
-/** One entry of `statuses[]` (sent / delivered / read / failed): ignored under the code of its kind. */
-const statusUpdate = (status) => ignored(statusCode(status));
+/** One message of ours a person read (`status: read`, only when they share their read receipts): who, and which message; null for a group or a malformed entry. */
+function readUpdate(status, site, context) {
+    const { id, recipient_id: reader, recipient_type: kind } = status;
+    if (!(0, ids_js_1.isWamid)(id) || !(0, ids_js_1.isWaId)(reader) || (kind !== undefined && kind !== 'individual'))
+        return null;
+    const updateRef = (0, index_js_1.namespacedUpdateRef)(site.channel, site.instance, context.refOf(`rcp:${id}`));
+    return { type: 'receipt', envelope: envelopeOf(site, context, updateRef, reader), messageRefs: [context.refOf((0, ids_js_1.messageRawId)(id))] };
+}
+/** One entry of `statuses[]`: a `read` one is a receipt; the others (sent / delivered / failed) are ignored under the code of their kind. */
+function statusUpdate(status, site, context) {
+    const read = isRecord(status) && status.status === 'read' ? readUpdate(status, site, context) : null;
+    return read ?? ignored(statusCode(status));
+}
 /** The updates of one `changes[]` entry: of this number only, `messages` and `statuses` read, any other field ignored. */
 function changeUpdates(change, site, context) {
     if (!isRecord(change) || !isRecord(change.value))
@@ -132,7 +171,7 @@ function changeUpdates(change, site, context) {
     if (number !== site.instance)
         return [ignored('OTHER_NUMBER')];
     const messages = (Array.isArray(value.messages) ? value.messages.slice(0, exports.MAX_UPDATES) : []).map((message) => messageUpdate(message, value, site, context));
-    const statuses = (Array.isArray(value.statuses) ? value.statuses.slice(0, exports.MAX_UPDATES) : []).map(statusUpdate);
+    const statuses = (Array.isArray(value.statuses) ? value.statuses.slice(0, exports.MAX_UPDATES) : []).map((status) => statusUpdate(status, site, context));
     return [...messages, ...statuses, ...(value.errors === undefined ? [] : [ignored('ACCOUNT_ERROR')])];
 }
 /**

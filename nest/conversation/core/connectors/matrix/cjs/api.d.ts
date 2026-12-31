@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { HttpClient, HttpErrorCode, HttpMethod, HttpResponse } from '../../core/cjs/index.js';
+import type { AttachmentFetch, DownloadSpan, HttpClient, HttpErrorCode, HttpMethod, HttpResponse } from '../../core/cjs/index.js';
 /** A token that can sit in a header: visible ASCII, no blank, no line break (anything else never reaches a request). */
 export declare function isAccessToken(token: unknown): token is string;
 /** The spacing lane of a call (`HttpRequest.sourceId`): the long poll apart from sends and room look-ups. */
@@ -47,6 +47,8 @@ export declare class MatrixApi {
     constructor(base: string, token: string, http: HttpClient, source: string);
     /** One call; the URL never carries the token (it goes in the header), whatever `query` says. */
     call(call: MatrixCall): Promise<MatrixOutcome>;
+    /** The bytes at a path of the homeserver, with the token: same client, same guard, no redirect followed. */
+    download(path: string, span: DownloadSpan, nowMs: number): Promise<AttachmentFetch>;
 }
 /** A path segment (room id, event id, event type, txn id) made safe for a URL path. */
 export declare const seg: (value: string) => string;

@@ -29,6 +29,8 @@ export interface UploadOptions {
     readonly replyTo?: string;
     /** Length of a voice note, seconds. */
     readonly durationSec?: number;
+    /** Without a sound (`ChannelTarget.silent`). */
+    readonly silent?: boolean;
 }
 export interface UploadLimits {
     /** Largest file accepted, bytes (default and ceiling `MAX_UPLOAD_BYTES`). */

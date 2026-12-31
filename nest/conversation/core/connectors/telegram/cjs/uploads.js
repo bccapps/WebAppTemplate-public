@@ -45,6 +45,8 @@ function fieldsOf(chatId, kind, options, redact) {
     const { durationSec } = options;
     if (kind === 'voice' && typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0)
         fields.push(['duration', String(Math.min(Math.round(durationSec), 86_400))]);
+    if (options.silent === true)
+        fields.push(['disable_notification', 'true']);
     return fields;
 }
 /**

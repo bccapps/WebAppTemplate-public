@@ -6,15 +6,21 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, UploadFile } from '../../core/cjs/index.js';
+import type { ChannelTarget, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, SeenRequest, UploadFile } from '../../core/cjs/index.js';
 import type { DiscordApi } from './discordApi.js';
 import type { DiscordFiles } from './files.js';
+/** `SUPPRESS_NOTIFICATIONS`: no push nor desktop notification (what `@silent` does in the client). */
+export declare const SUPPRESS_NOTIFICATIONS = 4096;
 export declare class DiscordSender {
     #private;
     constructor(api: DiscordApi, redact: Redactor, application: string, clock: () => number, files: DiscordFiles);
     send(request: ExecuteRequest): Promise<ExecuteOutcome>;
     /** Files already in hand, sent on their own (a voice answer, a picture); refused before any call when one is empty or too large. */
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
+    /** « The bot is typing » at `target`. */
+    typing(target: ChannelTarget): Promise<DeliveryResult>;
+    /** The bot's « seen » reaction on its own messages, each named with its channel by its ref. */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
     /**

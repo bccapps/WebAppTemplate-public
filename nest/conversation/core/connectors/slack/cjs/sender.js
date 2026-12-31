@@ -7,6 +7,8 @@ const failures_js_1 = require("./failures.js");
 const ids_js_1 = require("./ids.js");
 const mrkdwn_js_1 = require("./mrkdwn.js");
 const ACK_MAX_CHARS = 200;
+/** Slack's name of `SEEN_EMOJI`. */
+const SEEN_NAME = 'eyes';
 /** The deadline of the notice of an acknowledged press: Slack wants the interaction answered within 3 s. */
 const ACK_TIMEOUT_MS = 2_000;
 const refused = (code) => ({ result: (0, index_js_1.failedResult)('permanent', code), sent: [] });
@@ -114,6 +116,16 @@ class SlackSender {
         if (located === null)
             return (0, index_js_1.failedResult)('permanent', 'BAD_REF');
         return (await this.#dropAll(located)) ?? (0, index_js_1.sentResult)('DELETED');
+    }
+    /** The bot's « seen » reaction on its own messages (`reactions.add`: scope `reactions:write`, `MISSING_SCOPE` without it). */
+    markSeen(request) {
+        return (0, index_js_1.markEach)(request.refs, async (ref) => {
+            const at = (0, ids_js_1.parseSentRef)(ref);
+            if (at === null)
+                return (0, index_js_1.failedResult)('permanent', 'BAD_REF');
+            const outcome = await this.#api.call('reactions.add', { channel: at.channel, timestamp: at.ts, name: SEEN_NAME }, { lane: 'seen', timeoutMs: index_js_1.SEEN_TIMEOUT_MS });
+            return isFailure(outcome) && outcome.kind !== 'ALREADY_MARKED' ? (0, failures_js_1.failureResult)(outcome) : (0, index_js_1.sentResult)();
+        });
     }
     /**
      * The acknowledgement of a pressed button. The acknowledgement Slack requires (within 3 s) is the HTTP 200 the host gives

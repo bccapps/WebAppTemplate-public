@@ -14,6 +14,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
+source "${SCRIPT_DIR}/lib/env-file.sh"
 cd "${PROJECT_ROOT}"
 
 # ======================
@@ -198,9 +199,7 @@ fi
 # Save original .env for rollback on failure
 cp "${ENV_FILE}" "${ENV_FILE}.migrate-backup"
 
-set -a
-source "${ENV_FILE}"
-set +a
+load_env_file "${ENV_FILE}" || exit 1
 
 COMPOSE_PROJECT_NAME="${PROJECT_NAME:?PROJECT_NAME is required in back/.env}"
 

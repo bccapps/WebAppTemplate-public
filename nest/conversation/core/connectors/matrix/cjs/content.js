@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.MAX_CONTENT_BYTES = void 0;
 Object.defineProperty(exports, "textContent", { enumerable: true, get: function () { return textContent; } });
+Object.defineProperty(exports, "silentContent", { enumerable: true, get: function () { return silentContent; } });
 Object.defineProperty(exports, "noticeContent", { enumerable: true, get: function () { return noticeContent; } });
 Object.defineProperty(exports, "fitted", { enumerable: true, get: function () { return fitted; } });
 Object.defineProperty(exports, "inThread", { enumerable: true, get: function () { return inThread; } });
@@ -18,6 +19,10 @@ function textContent(chunk, markup) {
         return { msgtype: 'm.text', body: (0, html_js_1.neutraliseRoomPing)(chunk), 'm.mentions': {} };
     const formatted = (0, html_js_1.sanitizeMatrixHtml)(chunk);
     return { msgtype: 'm.text', body: (0, html_js_1.htmlToPlain)(formatted), format: HTML_FORMAT, formatted_body: formatted, 'm.mentions': {} };
+}
+/** The same content without a sound: `m.notice`, which the push rules every account starts with never notify (`.m.rule.suppress_notices`). */
+function silentContent(content) {
+    return { ...content, msgtype: 'm.notice' };
 }
 /** A fixed notice of the host (an encrypted room is refused): `m.notice`, plain, never a ping. */
 function noticeContent(text) {

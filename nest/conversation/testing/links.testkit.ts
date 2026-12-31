@@ -19,6 +19,8 @@ import { ConvLinkCodeEntity } from '../entities/ConvLinkCodeEntity';
 import { ConvMessageRefEntity } from '../entities/ConvMessageRefEntity';
 import { ConversationLinkError } from '../links/ConversationLinkService';
 import { ConversationLinkErasure } from '../links/ConversationLinkErasure';
+import type { ConversationChannelDeliveries } from '../inbound/ConversationChannelDeliveries';
+import { ConversationSeenMarks, SEEN_MARKED_MAX } from '../inbound/ConversationSeenMarks';
 import type { LinkAttemptEvent, LinkRemovedEvent } from '../links/linkListeners';
 import { participantOfUser } from '../links/participants';
 import { buildTelegramRig, openTelegramDatabase, seedBot, textUpdate, type TelegramRig } from './telegramRig.testkit';
@@ -79,6 +81,19 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await redeem(code, 1001, P1)).toBe('unknown');
       expect((await codeRows())[0].usedAt).toBeNull();
       expect(await redeem(code, 1001, OP)).toBe('linked');
+    });
+
+    it('a code seen where others may read it is cancelled: it links nobody any more; another bot\'s, an unknown or a used one changes nothing', async () => {
+      const { code } = await issue(7, OP);
+      const cancel = (instance: string, text = code) => rig.links.cancelCodes({ channel: 'telegram', instance, codes: ['x'.repeat(43), text] });
+      expect(await rig.links.cancelCodes({ channel: 'telegram', instance: OP, codes: [] })).toBe(false);
+      expect(await cancel(P1)).toBe(false);
+      expect(await cancel(OP, `${code}x`)).toBe(false);
+      expect(await cancel(OP)).toBe(true);
+      expect(await cancel(OP)).toBe(false);
+      expect(await redeem(code, 1001)).toBe('unknown');
+      expect(await linkRows()).toHaveLength(0);
+      expect((await codeRows())[0]).toMatchObject({ outcome: 'seen' });
     });
 
     it('an expired code is `expired` and consumed; no link', async () => {
@@ -426,6 +441,99 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(JSON.stringify(await db.dataSource.getRepository(ConvMessageRefEntity).find())).not.toContain('1001');
       expect(await rig.messageRefs.purge(1500)).toBe(2);
       expect(await rig.messageRefs.lookup('telegram', OP, ref)).toBeUndefined();
+    });
+
+    it('what a receipt covers: the messages sent to THIS person on this account — each one named, or everything up to it —, per conversation, the newest first; one recorded without a subject is left out', async () => {
+      const at = 1_800_000_000_000;
+      const hash = (raw: string) => rig.keys.refHasher().ref('matrix', raw);
+      const sent = (raw: string, conversationId: string, subject: string, minute: number, userId = 7) =>
+        rig.messageRefs.record({ channel: 'matrix', instance: 'bot', rawMessageId: raw, conversationId, subject, userId, at: at + minute * 60_000 });
+      await sent('e1', 'msg:a', 'a1', 1);
+      await sent('e2', 'msg:b', 'b1', 2);
+      await sent('e3', 'msg:a', 'a2', 3);
+      await sent('e4', 'msg:b', '', 4);
+      await sent('e5', 'msg:a', 'a3', 5);
+      await sent('other', 'msg:a', 'x1', 4, 8);
+      await sent('old', 'msg:c', 'c1', -8 * 24 * 60);
+      const read = (refs: string[], upTo: boolean, userId = 7) => rig.messageRefs.readBy({ channel: 'matrix', instance: 'bot', userId, refs: refs.map(hash), upTo });
+      const byName = (rows: Array<{ conversationId: string; subjects: string[] }>) => [...rows].sort((a, b) => a.conversationId.localeCompare(b.conversationId));
+      expect(byName(await read(['e1', 'e3'], false))).toEqual([{ conversationId: 'msg:a', subjects: ['a2', 'a1'] }]);
+      expect(byName(await read(['e4'], true))).toEqual([{ conversationId: 'msg:a', subjects: ['a2', 'a1'] }, { conversationId: 'msg:b', subjects: ['b1'] }]);
+      expect(await read(['e4'], false)).toEqual([]);
+      // Someone else's message, a message the hub never sent, no message at all.
+      expect(await read(['other'], true)).toEqual([]);
+      expect(await read(['never'], true)).toEqual([]);
+      expect(await read([], true)).toEqual([]);
+      expect(await rig.messageRefs.readBy({ channel: 'matrix', instance: 'other', userId: 7, refs: [hash('e5')], upTo: true })).toEqual([]);
+    });
+
+    describe('read elsewhere (ConversationSeenMarks)', () => {
+      const rows = () => db.dataSource.getRepository(ConvDeliveryEntity);
+      const delivered = (id: string, over: Partial<ConvDeliveryEntity> = {}) =>
+        rows().insert({ id, channel: 'telegram', instance: OP, recipient: participantOfUser(7), deliveryKey: `notify:${id}`, state: 'delivered', owner: 'w', reservedUntil: 0, userId: 7, sentRefs: JSON.stringify([`${id}0`, `${id}1`]), createdAt: 1000 + Number(id), updatedAt: 1000, ...over });
+      const reactions = () => rig.api.callsOf(OP, 'setMessageReaction').map((call) => [call.payload.chat_id, call.payload.message_id]);
+      const refused = { markSeen: async () => ({ status: 'failed', code: 'X' }) } as unknown as ConversationChannelDeliveries;
+      const marksOf = (inactive = false) => new ConversationSeenMarks(rows(), rig.connectors, rig.targets, refused, { isActive: async () => !inactive, isAdmin: async () => false }, rig.log);
+      const all = { userId: 7, includes: () => true, since: 0 };
+
+      beforeEach(async () => {
+        await rig.fleet.sync([seedBot(rig, OP, null)]);
+        await redeem((await issue(7)).code, 1001);
+      });
+
+      it('marks the last message of each delivery the app names, in the person\'s own chat, newest first; nothing is edited nor deleted', async () => {
+        await delivered('1');
+        await delivered('2');
+        await delivered('3', { deliveryKey: 'relay:other' });
+        await delivered('4', { createdAt: 10 });
+        await delivered('5', { state: 'reserved' });
+        await delivered('6', { userId: 8, recipient: participantOfUser(8) });
+        await delivered('7', { sentRefs: '[]' });
+        await delivered('8', { channel: 'email', instance: 'mail' });
+        const calls = rig.api.calls.length;
+        expect(await marksOf().mark({ ...all, since: 1000, includes: (key) => key.startsWith('notify:') })).toBe(2);
+        expect(reactions()).toEqual([[1001, 21], [1001, 11]]);
+        expect(rig.api.calls.slice(calls).every((call) => call.method === 'setMessageReaction')).toBe(true);
+        expect(rig.log.of('conversation.seen')).toEqual([expect.objectContaining({ outcome: 'ok', fields: { channel: 'telegram', instance: OP, marked: 2 } })]);
+        expect(JSON.stringify(rig.log.of('conversation.seen'))).not.toContain('1001');
+      });
+
+      it('leaves alone the channel it was read on, an inactive account, an account no longer linked', async () => {
+        await delivered('1');
+        expect(await marksOf().mark({ ...all, except: ['matrix', 'telegram'] })).toBe(0);
+        expect(await marksOf(true).mark(all)).toBe(0);
+        await db.dataSource.getRepository(ConvChannelLinkEntity).clear();
+        expect(await marksOf().mark(all)).toBe(0);
+        expect(reactions()).toEqual([]);
+        expect(rig.log.of('conversation.seen').at(-1)?.fields).toMatchObject({ marked: 0, code: 'NO_LINK' });
+      });
+
+      it('a message gone there is passed over, any other refusal stops that account; never more than the newest few', async () => {
+        for (let id = 1; id <= SEEN_MARKED_MAX + 5; id += 1) await delivered(String(id));
+        rig.api.failNext(OP, 'setMessageReaction', 400, JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: message to react not found' }));
+        expect(await marksOf().mark(all)).toBe(SEEN_MARKED_MAX - 1);
+        rig.api.calls.length = 0;
+        rig.api.failNext(OP, 'setMessageReaction', 403, JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }));
+        expect(await marksOf().mark(all)).toBe(0);
+        expect(reactions()).toHaveLength(1);
+      });
+
+      it('Matrix: every message of the account in one call (it reads the room again before each)', async () => {
+        await delivered('1', { channel: 'matrix', instance: 'bot' });
+        await delivered('2', { channel: 'matrix', instance: 'bot' });
+        const asked: unknown[] = [];
+        const deliveries = { markSeen: async (request: unknown) => (asked.push(request), { status: 'sent' }) } as unknown as ConversationChannelDeliveries;
+        const connectors = { registry: { connector: () => ({ markSeen: () => undefined }) } } as unknown as typeof rig.connectors;
+        const marks = new ConversationSeenMarks(rows(), connectors, rig.targets, deliveries, { isActive: async () => true, isAdmin: async () => false }, rig.log);
+        expect(await marks.mark(all)).toBe(2);
+        expect(asked).toEqual([{ userId: 7, channel: 'matrix', instance: 'bot', refs: ['21', '11'] }]);
+      });
+
+      it('never throws: a database that fails is a trace by code', async () => {
+        const broken = new ConversationSeenMarks({ find: async () => Promise.reject(new Error('secret detail')) } as never, rig.connectors, rig.targets, refused, { isActive: async () => true, isAdmin: async () => false }, rig.log);
+        expect(await broken.mark(all)).toBe(0);
+        expect(rig.log.of('conversation.seen')).toEqual([expect.objectContaining({ outcome: 'info', fields: { code: 'SEEN_FAILED' } })]);
+      });
     });
 
     it('a message reference always names its account and an opaque subject: without a user, or with free text, it is refused', async () => {

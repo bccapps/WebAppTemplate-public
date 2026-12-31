@@ -6,12 +6,15 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { ChannelTarget, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FilePort, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, UploadFile, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
+import type { ChannelTarget, Connector, ConnectorTracer, DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, FilePort, HttpClient, ParseContext, ParsedUpdate, PressOrigin, Redactor, SeenRequest, UploadFile, VerifiedUpdate, WebhookRequest, WebhookVerdict } from '../../core/cjs/index.js';
 import type { InteractionNotices } from './answers.js';
 import type { AttachmentFetch, FetchAttachmentOptions } from './files.js';
 import type { GatewaySocketFactory } from './gatewayConnection.js';
+import type { ServerChange } from './gatewayIntents.js';
+import type { VoiceAdapterCreator, VoicePresence } from './voice.js';
 import type { GatewayBatch } from './messages.js';
 import type { PollHealth } from './poller.js';
+import { DiscordServers } from './servers.js';
 /** The headers Discord signs a request with: the signature (hex Ed25519) and the timestamp it was made at. */
 export declare const SIGNATURE_HEADER = "x-signature-ed25519";
 export declare const TIMESTAMP_HEADER = "x-signature-timestamp";
@@ -30,6 +33,16 @@ export interface DiscordGatewayOptions {
     /** The jitter of the first heartbeat (default `Math.random`). */
     readonly random?: () => number;
     readonly tracer?: ConnectorTracer;
+    /**
+     * Given: SALONS. What people write in the servers the bot is in is read too (`reply.address` = the channel), any server and any author: the host decides
+     * which channel counts and who may speak there. `onChange` hints that a server or a channel changed (told as it arrives, perhaps lost with a session:
+     * the host also looks by itself). Must not throw. Absent: direct messages only, and nothing said in a server is even asked for.
+     * `onVoice`: who is in the voice channels of those servers too (`voice.ts`), and `voiceAdapter`; absent, no voice state is asked for. Must not throw.
+     */
+    readonly servers?: {
+        readonly onChange?: (change: ServerChange) => void;
+        readonly onVoice?: (presence: VoicePresence) => void;
+    };
 }
 export interface DiscordConnectorOptions {
     /** The bot token: sent in the `Authorization: Bot …` header only, kept private, never returned. */
@@ -61,6 +74,8 @@ export declare class DiscordConnector implements Connector {
     readonly channel = "discord";
     readonly profile = "discord";
     readonly instance: string;
+    /** The servers the bot is in and their channels. Never throws. */
+    readonly servers: DiscordServers;
     constructor(options: DiscordConnectorOptions);
     /** The next events of the Gateway, waiting for one up to `pollWaitMs`: called by `ingestPolled` only. */
     poll(): Promise<GatewayBatch>;
@@ -72,10 +87,18 @@ export declare class DiscordConnector implements Connector {
      * answers after `closeGateway`.
      */
     gatewayPosition(handled?: number): string | null;
+    /** Whether what people write in the salons arrives with its text (« Message Content Intent »); null when they are not read, or before a session. */
+    readsContent(): boolean | null;
+    /** What a voice library (@discordjs/voice) joins a channel of `server` with; null without a line that reads voice (`servers.onVoice`), or for a bad id. */
+    voiceAdapter(server: string): VoiceAdapterCreator | null;
     /** FINAL: ends the Gateway connection; Discord keeps the session a few minutes for the next one. */
     closeGateway(): void;
     /** The bytes of a file a person sent (`InboundEvent.input.ref`), bounded in size and time. Never throws. */
     fetchAttachment(ref: string, options?: FetchAttachmentOptions): Promise<AttachmentFetch>;
+    /** `Connector.typing`: outside the application's queue (a message that waits its turn must not hold it back, nor the reverse). */
+    typing(target: ChannelTarget): Promise<DeliveryResult>;
+    /** `Connector.markSeen`: outside the queue of the messages, like `typing`. Never throws. */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     /** Files the host has in hand (a voice answer), sent in the application's queue. */
     sendFiles(target: ChannelTarget, files: readonly UploadFile[]): Promise<ExecuteOutcome>;
     /**

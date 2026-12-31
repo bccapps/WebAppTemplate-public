@@ -6,7 +6,7 @@
  *
  * Licensed under the MIT License. See LICENSE in the project root.
  */
-import type { DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor } from '../../core/cjs/index.js';
+import type { DeleteRequest, DeliveryResult, EditRequest, ExecuteOutcome, ExecuteRequest, PressOrigin, Redactor, SeenRequest } from '../../core/cjs/index.js';
 import type { SlackApi } from './slackApi.js';
 export declare class SlackSender {
     #private;
@@ -14,6 +14,8 @@ export declare class SlackSender {
     send(request: ExecuteRequest): Promise<ExecuteOutcome>;
     edit(request: EditRequest): Promise<ExecuteOutcome>;
     remove(request: DeleteRequest): Promise<DeliveryResult>;
+    /** The bot's « seen » reaction on its own messages (`reactions.add`: scope `reactions:write`, `MISSING_SCOPE` without it). */
+    markSeen(request: SeenRequest): Promise<DeliveryResult>;
     /**
      * The acknowledgement of a pressed button. The acknowledgement Slack requires (within 3 s) is the HTTP 200 the host gives
      * the interactivity request, not an API call: with no notice there is nothing to send (`skipped/ACK_IS_HTTP_200`); with a

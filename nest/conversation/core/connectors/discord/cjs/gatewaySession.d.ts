@@ -1,18 +1,11 @@
-/**
- * VXFramework — vx-conversation-core
- *
- * Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
- * SPDX-License-Identifier: MIT
- *
- * Licensed under the MIT License. See LICENSE in the project root.
- */
 /** The one Gateway address the line uses when Discord named none it may trust. */
 export declare const DEFAULT_GATEWAY_URL = "wss://gateway.discord.gg";
-/** A session of the Gateway: its id, the last event read of it, the address it resumes at. */
+/** A session of the Gateway: its id, the last event read of it, the address it resumes at, what it was asked to carry. */
 export interface GatewaySession {
     readonly id: string;
     readonly seq: number;
     readonly host: string;
+    readonly intents: number;
 }
 /** The host of a Gateway address the token may go to, or null (another scheme or host, credentials, a port, not a URL). */
 export declare function gatewayHostOf(url: unknown): string | null;

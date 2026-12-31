@@ -4,7 +4,7 @@ exports.SlackApi = exports.API_BASE = void 0;
 Object.defineProperty(exports, "isBotToken", { enumerable: true, get: function () { return isBotToken; } });
 Object.defineProperty(exports, "outcomeOf", { enumerable: true, get: function () { return outcomeOf; } });
 const index_js_1 = require("../../core/cjs/index.js");
-/** The one host the token is ever sent to (Web API, `https://slack.com/api/<method>`). */
+/** The Web API (`https://slack.com/api/<method>`); a file is also downloaded from `FILE_HOSTS` (`files.ts`), with the token. */
 exports.API_BASE = 'https://slack.com/api';
 const TOKEN_SHAPE = /^xoxb-[A-Za-z0-9-]{10,200}$/;
 /** A bot token shaped like Slack's (`xoxb-…`): anything else never reaches a header. */
@@ -18,10 +18,11 @@ const ERROR_KINDS = new Map([
     ['ratelimited', 'RATE_LIMITED'], ['rate_limited', 'RATE_LIMITED'],
     ['channel_not_found', 'CHANNEL_NOT_FOUND'], ['user_not_found', 'USER_NOT_FOUND'],
     ['not_in_channel', 'NOT_IN_CHANNEL'], ['user_not_in_channel', 'NOT_IN_CHANNEL'], ['is_archived', 'CHANNEL_ARCHIVED'],
-    ['message_not_found', 'MESSAGE_GONE'], ['cant_update_message', 'MESSAGE_LOCKED'], ['cant_delete_message', 'MESSAGE_LOCKED'],
+    ['message_not_found', 'MESSAGE_GONE'], ['already_reacted', 'ALREADY_MARKED'], ['cant_update_message', 'MESSAGE_LOCKED'], ['cant_delete_message', 'MESSAGE_LOCKED'],
     ['edit_window_closed', 'EDIT_WINDOW_CLOSED'], ['msg_too_long', 'TEXT_TOO_LONG'], ['msg_blocks_too_long', 'TEXT_TOO_LONG'],
     ['invalid_blocks', 'BAD_BLOCKS'], ['invalid_blocks_format', 'BAD_BLOCKS'], ['no_text', 'NO_TEXT'],
     ['missing_scope', 'MISSING_SCOPE'], ['no_permission', 'NO_PERMISSION'], ['restricted_action', 'NO_PERMISSION'],
+    ['file_not_found', 'FILE_GONE'], ['file_deleted', 'FILE_GONE'], ['not_visible', 'NO_PERMISSION'], ['access_denied', 'NO_PERMISSION'],
     ['fatal_error', 'UNAVAILABLE'], ['internal_error', 'UNAVAILABLE'], ['service_unavailable', 'UNAVAILABLE'], ['request_timeout', 'UNAVAILABLE'],
 ]);
 function isRecord(value) {
@@ -59,10 +60,10 @@ function outcomeOf(response) {
 }
 /**
  * Whether a second identical call is harmless (`HttpRequest.idempotent`): `chat.update` to the same content and `chat.delete`
- * (a second one answers `message_not_found`) are; `chat.postMessage` and `chat.postEphemeral` would send a second message.
+ * (a second one answers `message_not_found`) are, `reactions.add` too (`already_reacted`); `chat.postMessage` and `chat.postEphemeral` would send a second message.
  */
 function isIdempotent(method) {
-    return method === 'chat.update' || method === 'chat.delete';
+    return method === 'chat.update' || method === 'chat.delete' || method === 'reactions.add';
 }
 /** The Web API of one bot. The token is private to the instance (not enumerable, not serialised, not in any error). */
 class SlackApi {
@@ -88,6 +89,24 @@ class SlackApi {
             idempotent: isIdempotent(method),
         });
         return outcomeOf(response);
+    }
+    /** `files.info` of one file: a `GET` with the id in the query (the method ignores a JSON body). */
+    async fileInfo(file, span) {
+        const response = await this.#http.request({
+            method: 'GET',
+            url: `${exports.API_BASE}/files.info?file=${encodeURIComponent(file)}`,
+            headers: { accept: 'application/json', authorization: `Bearer ${this.#token}` },
+            timeoutMs: Math.min(15_000, span.remainingMs()),
+            signal: span.signal,
+            sourceId: `slack:${this.#instance}:files`,
+            idempotent: true,
+        });
+        return outcomeOf(response);
+    }
+    /** The bytes at a file address, with the token. The caller has judged `url` against `FILE_HOSTS`. */
+    download(url, span, nowMs) {
+        const source = { url, headers: { authorization: `Bearer ${this.#token}` }, sourceId: `slack:${this.#instance}:files` };
+        return (0, index_js_1.downloadFile)(this.#http, source, span, nowMs);
     }
 }
 Object.defineProperty(exports, "SlackApi", { enumerable: true, get: function () { return SlackApi; } });

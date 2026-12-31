@@ -15,7 +15,7 @@ Object.defineProperty(exports, "connectSignalTransport", { enumerable: true, get
 //  - a Unix socket is used only if it is a socket, owned by this user (or `trustedOwnerUid`), writable by nobody else but the group
 //    `trustedGid` (never by others), in a folder under the same rules, with no folder above it writable by others without the sticky
 //    bit (`socketSafety.ts`; `UNSAFE_ENDPOINT` otherwise): a socket anyone can write to is a socket anyone can send through;
-//  - lines are bounded (`LineReader`), the buffer of notifications is bounded in lines and bytes (the excess is DROPPED AND COUNTED,
+//  - lines are bounded (`LineReader`; only the answer of a call that names `maxReplyBytes` may be longer, while it is awaited), the buffer of notifications is bounded in lines and bytes (the excess is DROPPED AND COUNTED,
 //    newest first, so a flood of messages cannot grow memory nor starve the reader), a garbled line is dropped and counted;
 //  - a response is matched by the numeric `id` of its request, so a notification can never be taken for one (nor the reverse).
 // It reconnects on the next `drain` / `call` after the connection is lost, until `close()`, which is FINAL. Nothing is logged; no
@@ -120,15 +120,16 @@ class SignalSocketTransport {
         const socket = this.#socket;
         if (connected !== 'ok' || socket === null)
             return { ok: false, code: connected === 'ok' ? 'UNREACHABLE' : connected };
-        return this.#request(socket, request.method, request.params, request.timeoutMs);
+        return this.#request(socket, request.method, request.params, request.timeoutMs, request.maxReplyBytes);
     }
     /** One JSON-RPC request on `socket` and the response line of its id (`params` left out when undefined). */
-    #request(socket, method, params, timeoutMs) {
+    #request(socket, method, params, timeoutMs, maxReplyBytes = 0) {
         const id = this.#nextId++;
         return new Promise((resolve) => {
             const timer = setTimeout(() => this.#settle(id, { ok: false, code: 'TIMEOUT' }), timeoutMs);
             this.#pending.set(id, {
                 socket,
+                maxReplyBytes,
                 settle: (reply) => {
                     clearTimeout(timer);
                     resolve(reply);
@@ -176,10 +177,28 @@ class SignalSocketTransport {
         }
         if (!isRecord(message))
             return;
+        const id = message.method === undefined && typeof message.id === 'number' ? message.id : null;
+        if (this.#isTooLong(line, id)) {
+            this.#dropped += 1;
+            return;
+        }
         if (message.method === 'receive')
             return this.#buffer(line);
-        if (message.method === undefined && typeof message.id === 'number')
-            this.#settle(message.id, { ok: true, line });
+        if (id !== null)
+            this.#settle(id, { ok: true, line });
+    }
+    /** A line above the usual bound is only ever the answer of a call that asked for one: a notification keeps the usual bound. */
+    #isTooLong(line, id) {
+        const size = Buffer.byteLength(line, 'utf8');
+        return size > this.#o.maxLineBytes && (id === null || size > (this.#pending.get(id)?.maxReplyBytes ?? 0));
+    }
+    /** The line bound of one connection now: the usual one, or more while a call written on it awaits a long answer. */
+    #lineBound(socket) {
+        let bound = this.#o.maxLineBytes;
+        for (const pending of this.#pending.values())
+            if (pending.socket === socket && pending.maxReplyBytes > bound)
+                bound = pending.maxReplyBytes;
+        return bound;
     }
     #buffer(line) {
         if (!this.#o.receives) {
@@ -250,7 +269,7 @@ class SignalSocketTransport {
         socket.removeAllListeners('error');
         socket.on('error', () => undefined);
         // One reader per connection: the half line a lost connection left behind must never be glued to the first line of the next one.
-        const reader = new lineReader_js_1.LineReader(this.#o.maxLineBytes, (line) => this.#onLine(line), () => void (this.#dropped += 1));
+        const reader = new lineReader_js_1.LineReader(() => this.#lineBound(socket), (line) => this.#onLine(line), () => void (this.#dropped += 1));
         socket.on('data', (chunk) => reader.push(chunk));
         socket.once('close', () => {
             if (this.#socket === socket) {

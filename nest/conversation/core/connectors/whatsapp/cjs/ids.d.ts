@@ -1,3 +1,4 @@
+export declare const isMediaId: (value: unknown) => value is string;
 export declare const isPhoneNumberId: (value: unknown) => value is string;
 /** The person's WhatsApp id: digits only (no `+`, no spaces). */
 export declare const isWaId: (value: unknown) => value is string;

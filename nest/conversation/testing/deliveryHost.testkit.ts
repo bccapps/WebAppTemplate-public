@@ -225,6 +225,20 @@ export function describeDeliveryHost(name: string, database: () => HarnessDataba
       for (const wrong of [{ channel: other }, { user: other }, { message: other }]) expect(await press(wrong)).toBeUndefined();
     });
 
+    it('Discord: a card sent to a salon is pressed by the person it was sent for, there and nowhere else (not in her direct message, not by a friend who sees it)', async () => {
+      const [user, dm, salon, message, friend] = ['100000000000000002', '100000000000000003', '100000000000000021', '100000000000000004', '100000000000000005'];
+      const connector = new FakeConnector({ channel: 'discord', onExecute: async () => ({ result: { status: 'sent' }, sent: [`${salon}:${message}`] }) });
+      rig = buildDeliveryRig(db, { connector });
+      rig.bindings.register('discord', DISCORD_PRESS_RULE);
+      rig.targets.set('discord', 'u1', { account: `user:${user}`, target: { address: salon }, userId: 7 });
+      expect((await rig.registry.deliver(deliverRequest({ channel: 'discord', buttons: true }))).status).toBe('sent');
+      const [{ handle, accountRef }] = await handles();
+      expect(accountRef).toBe(rig.keys.refHasher().ref('discord', discordUserRawId(user)));
+      const press = (facts: Record<string, string> = {}) => rig.resolver.forChannel('discord', 'bot1').resolve(handle, 0, pressOriginOf({ user, channel: salon, message, ...facts }));
+      expect(await press()).toMatchObject({ card: { cardRef: 'ticket-1' } });
+      for (const wrong of [{ user: friend }, { channel: dm }, { message: '100000000000000009' }]) expect(await press(wrong)).toBeUndefined();
+    });
+
     it('the account is unlinked while its card is on the way: neither buttons nor reply references come back, for a first send and for an edit', async () => {
       const unlinked = async () => void (await db.dataSource.getRepository(ConvDeliveryEntity).clear());
       let during: () => Promise<void> = unlinked;

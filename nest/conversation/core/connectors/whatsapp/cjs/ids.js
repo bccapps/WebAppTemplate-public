@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.isWamid = exports.isWaId = exports.isPhoneNumberId = void 0;
+exports.isWamid = exports.isWaId = exports.isPhoneNumberId = exports.isMediaId = void 0;
 Object.defineProperty(exports, "messageRawId", { enumerable: true, get: function () { return messageRawId; } });
 Object.defineProperty(exports, "userRawId", { enumerable: true, get: function () { return userRawId; } });
 Object.defineProperty(exports, "updateRawId", { enumerable: true, get: function () { return updateRawId; } });
@@ -21,6 +21,10 @@ Object.defineProperty(exports, "updateRawId", { enumerable: true, get: function 
 const PHONE_NUMBER_ID = /^\d{5,20}$/;
 const WA_ID = /^\d{5,20}$/;
 const WAMID = /^wamid\.[A-Za-z0-9+/=_.-]{1,300}$/;
+/** A media id of the Graph API: digits only, it goes into the path of the lookup URL. */
+const MEDIA_ID = /^\d{1,64}$/;
+const isMediaId = (value) => typeof value === 'string' && MEDIA_ID.test(value);
+Object.defineProperty(exports, "isMediaId", { enumerable: true, get: function () { return isMediaId; } });
 const isPhoneNumberId = (value) => typeof value === 'string' && PHONE_NUMBER_ID.test(value);
 Object.defineProperty(exports, "isPhoneNumberId", { enumerable: true, get: function () { return isPhoneNumberId; } });
 /** The person's WhatsApp id: digits only (no `+`, no spaces). */

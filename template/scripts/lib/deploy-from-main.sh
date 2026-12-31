@@ -41,8 +41,9 @@
 #   deploy, but of origin/<branch> or of the tag instead of origin/main, whatever DEPLOY_FROM_MAIN says (step 1 fetches that
 #   ref only; every message names it). Same guarantees: the working copy is never touched.
 #
-#   DEPLOY_FROM_MAIN_COPY="a b/c"  extra paths (relative to the project, files or folders) that git does not hold and
-#                                  the build needs, copied over main's version into the tree.
+#   DEPLOY_FROM_MAIN_COPY="a b/c"  extra paths (relative to the project, files or folders) that git ignores and the build
+#                                  needs, copied into the tree. A path that main holds, or does not ignore, stops the
+#                                  deploy: what it ships would not be main any more. Set by the caller, never by back/.env.
 # =============================================================================
 
 DFM_TREE=""        # temporary clone of the repository (removed at exit)
@@ -220,22 +221,25 @@ dfm_stage_env_files() {
 # kept inside the project, local back/*.tgz packages, then DEPLOY_FROM_MAIN_COPY. Never a source file: an untracked
 # file of the working copy is exactly what must not reach a deploy of main.
 dfm_copy_local_inputs() {
-  local f rel var
+  local f rel var probe
   DFM_COPIED=()
   dfm_stage_env_files || return 1
   for f in "${PROJECT_ROOT}"/back/.env* "${PROJECT_ROOT}"/front/.env* "${PROJECT_ROOT}"/back/*.tgz; do
     [[ -f "${f}" ]] || continue
     dfm_copy_in "${f#"${PROJECT_ROOT}"/}" || return 1
   done
+  # A key or a certificate, never a file a build tool would load by its name (`.npmrc`, a config in JavaScript…).
   rel="${DB_SSLROOTCERT:-}"
   rel="${rel#./}"
-  if dfm_inner_path "${rel}"; then
+  if dfm_inner_path "${rel}" && [[ -f "${PROJECT_ROOT}/back/${rel}" ]]; then
+    if [[ ! "$(printf '%s' "${rel}" | tr '[:upper:]' '[:lower:]')" =~ \.(crt|pem|cer|cert)$ ]]; then err "DB_SSLROOTCERT: '${rel}' is not a certificate (.crt, .pem, .cer, .cert)."; return 1; fi
     dfm_copy_in "back/${rel}" || return 1
   fi
   for var in SSH_KEY_FILE BACK_SSH_KEY_FILE FRONT_SSH_KEY_FILE; do
     rel="${!var:-}"
     rel="${rel#./}"
     if dfm_inner_path "${rel}" && [[ -f "${PROJECT_ROOT}/${rel}" ]]; then
+      if [[ "${rel}" == *rc || "$(head -n 1 "${PROJECT_ROOT}/${rel}" | tr -d '\0')" != "-----BEGIN "* ]]; then err "${var}: '${rel}' is not a private key."; return 1; fi
       dfm_copy_in "${rel}" || return 1
     fi
   done
@@ -246,6 +250,12 @@ dfm_copy_local_inputs() {
     if [[ ! -e "${PROJECT_ROOT}/${rel}" ]]; then
       warn "DEPLOY_FROM_MAIN_COPY: ${rel} not found in the working copy — skipped"
       continue
+    fi
+    # A pattern such as `models/` names folders only, and this one is not in the tree yet: asked for a file in it.
+    probe="${rel}"; [[ ! -d "${PROJECT_ROOT}/${rel}" ]] || probe="${rel%/}/x"
+    if ! git -C "${DFM_ROOT}" check-ignore -q -- "${probe}" 2>/dev/null || [[ -n "$(git -C "${DFM_ROOT}" ls-files -- "${rel}")" ]]; then
+      err "DEPLOY_FROM_MAIN_COPY: ${rel} is not ignored by git in ${DFM_LABEL}, which ships its own files only. Commit it, or remove it from the variable."
+      return 1
     fi
     dfm_copy_in "${rel}" 1 || return 1
   done

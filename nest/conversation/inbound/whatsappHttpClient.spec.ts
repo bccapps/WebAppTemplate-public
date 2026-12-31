@@ -38,6 +38,15 @@ describe('whatsappHttpClient', () => {
     expect(inner.urls).toEqual(['https://graph.facebook.com/v23.0/100000000000001/messages']);
   });
 
+  it('also reads the voice messages of Meta\'s media host, over https only', async () => {
+    const inner = recording(200);
+    const client = whatsappHttpClient({ client: inner, spacingMs: 0 });
+    const file = 'https://lookaside.fbsbx.com/whatsapp_business/attachments/?mid=1';
+    expect((await client.request(call(file, { method: 'GET', body: undefined, idempotent: true }))).status).toBe(200);
+    for (const url of ['http://lookaside.fbsbx.com/a', 'https://lookaside.fbsbx.com.evil.example/a', 'https://fbsbx.com/a']) expect((await client.request(call(url))).error).toBe('INVALID_URL');
+    expect(inner.urls).toEqual([file]);
+  });
+
   it('goes through the network guard by default: a name resolving to a private address is refused (ADDRESS_REFUSED), nothing sent', async () => {
     resetThrottleBuckets();
     const client = whatsappHttpClient({ hosts: ['localhost'], spacingMs: 0 });

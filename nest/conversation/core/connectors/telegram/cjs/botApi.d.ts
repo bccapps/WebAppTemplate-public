@@ -11,9 +11,9 @@ import type { HttpClient, HttpErrorCode, HttpResponse, MultipartBody } from '../
 export declare function isBotToken(token: unknown): token is string;
 /** The public bot id of a token (the part before the colon): not secret, the `instance` of the connector. */
 export declare function botIdOf(token: string): string | null;
-export type BotApiMethod = 'getUpdates' | 'sendMessage' | 'editMessageText' | 'editMessageReplyMarkup' | 'deleteMessage' | 'answerCallbackQuery' | 'setWebhook' | 'deleteWebhook' | 'getMe' | 'getFile' | 'sendDocument' | 'sendPhoto' | 'sendVoice';
+export type BotApiMethod = 'getUpdates' | 'sendMessage' | 'editMessageText' | 'editMessageReplyMarkup' | 'deleteMessage' | 'answerCallbackQuery' | 'setWebhook' | 'deleteWebhook' | 'getMe' | 'getFile' | 'sendDocument' | 'sendPhoto' | 'sendVoice' | 'sendChatAction' | 'setMessageReaction';
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): sends of a bot (files included) are spaced together, a long poll and a file download apart. */
-export type BotLane = 'poll' | 'send' | 'answer' | 'admin' | 'file';
+export type BotLane = 'poll' | 'send' | 'typing' | 'seen' | 'answer' | 'admin' | 'file';
 /** What a failed call was, chosen from fixed words of Telegram's `description`; the text itself is dropped. */
 export type BotFailureKind = 'TOKEN_INVALID' | 'WEBHOOK_SET' | 'RATE_LIMITED' | 'BOT_BLOCKED' | 'NOT_MODIFIED' | 'MESSAGE_GONE' | 'CANNOT_DELETE' | 'CHAT_NOT_FOUND' | 'CHAT_MIGRATED' | 'BAD_MARKUP' | 'BAD_KEYBOARD' | 'TEXT_TOO_LONG' | 'QUERY_EXPIRED' | 'FILE_TOO_BIG' | 'BAD_FILE_REF' | 'BAD_FILE' | 'OTHER';
 export interface BotFailure {

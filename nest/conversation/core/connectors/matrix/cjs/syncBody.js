@@ -1,14 +1,19 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SYNC_FILTER = exports.SYNC_TIMELINE_LIMITS = exports.MESSAGE_TYPES = exports.BATCH_KIND = void 0;
+exports.SYNC_FILTER = exports.SYNC_TIMELINE_LIMITS = exports.MESSAGE_TYPES = exports.BATCH_KIND = exports.RECEIPT_TYPE = void 0;
 Object.defineProperty(exports, "syncFilter", { enumerable: true, get: function () { return syncFilter; } });
 Object.defineProperty(exports, "joinedRooms", { enumerable: true, get: function () { return joinedRooms; } });
 Object.defineProperty(exports, "invitesOf", { enumerable: true, get: function () { return invitesOf; } });
 Object.defineProperty(exports, "nextBatchOf", { enumerable: true, get: function () { return nextBatchOf; } });
+Object.defineProperty(exports, "readEventsOf", { enumerable: true, get: function () { return readEventsOf; } });
 Object.defineProperty(exports, "eventIdOf", { enumerable: true, get: function () { return eventIdOf; } });
 Object.defineProperty(exports, "replacedEventOf", { enumerable: true, get: function () { return replacedEventOf; } });
 Object.defineProperty(exports, "senderOf", { enumerable: true, get: function () { return senderOf; } });
 const ids_js_1 = require("./ids.js");
+/** The only ephemeral event read: who read what (typing notices never are). */
+exports.RECEIPT_TYPE = 'm.receipt';
+/** Events one receipt of a person is read for (a person has one mark a room; the rest is noise). */
+const MAX_READ_EVENTS = 20;
 /** The kind of the batch `poll()` returns (and the only body `parseUpdate` reads). */
 exports.BATCH_KIND = 'vcc.matrix.batch/1';
 /** The event types `parseUpdate` looks at; membership, encryption, join-rule and history events only steer the room facts. */
@@ -25,7 +30,7 @@ const FACT_TYPES = ['m.room.member', 'm.room.encryption', 'm.room.join_rules', '
 const ACCESS_TYPES = new Set(['m.room.join_rules', 'm.room.history_visibility']);
 /**
  * The filter of a `/sync` (sent inline: the spec accepts a JSON object as the `filter` parameter): no presence, no account
- * data, no ephemeral events, a timeline of at most `limit` messages, encrypted events and the state events that change the
+ * data, no ephemeral event but the read receipts, a timeline of at most `limit` messages, encrypted events and the state events that change the
  * facts. No lazy loading of members: the rooms' facts are read with `/members`, never from this state.
  */
 function syncFilter(limit) {
@@ -35,7 +40,7 @@ function syncFilter(limit) {
         room: {
             timeline: { limit, types: ['m.room.message', 'm.room.encrypted', ...FACT_TYPES] },
             state: { types: [...FACT_TYPES] },
-            ephemeral: { not_types: ['*'] },
+            ephemeral: { types: [exports.RECEIPT_TYPE] },
             account_data: { not_types: ['*'] },
         },
     });
@@ -71,6 +76,7 @@ function joinedRooms(json, self) {
         return {
             roomId,
             messages: afterOwnJoin(timeline, self).filter((event) => exports.MESSAGE_TYPES.has(String(typeOf(event)))),
+            receipts: eventsOf(room.ephemeral).filter((event) => typeOf(event) === exports.RECEIPT_TYPE),
             membershipChanged: all.some((event) => typeOf(event) === 'm.room.member'),
             accessChanged: all.some((event) => ACCESS_TYPES.has(String(typeOf(event)))),
             encryptionSeen: all.some((event) => typeOf(event) === 'm.room.encryption' || typeOf(event) === 'm.room.encrypted'),
@@ -84,6 +90,18 @@ function invitesOf(json) {
 function nextBatchOf(json) {
     const token = json.next_batch;
     return typeof token === 'string' && /^[\x21-\x7e]{1,1024}$/.test(token) ? token : null;
+}
+/** Whether one `m.read` entry marks the room itself: no thread, or the main one (a mark in a thread says nothing of the messages around it). */
+function isRoomRead(entry) {
+    return isRecord(entry) && (entry.thread_id === undefined || entry.thread_id === 'main');
+}
+/** The events `user` marked as read in these `m.receipt` events (`{ <event>: { "m.read": { <user>: … } } }`), nobody else's. */
+function readEventsOf(receipts, user) {
+    const read = receipts.flatMap((event) => (isRecord(event) && isRecord(event.content) ? Object.entries(event.content) : [])).filter(([eventId, kinds]) => {
+        const readers = isRecord(kinds) && isRecord(kinds['m.read']) ? kinds['m.read'] : {};
+        return (0, ids_js_1.isEventId)(eventId) && Object.hasOwn(readers, user) && isRoomRead(readers[user]);
+    });
+    return [...new Set(read.map(([eventId]) => eventId))].slice(0, MAX_READ_EVENTS);
 }
 /** The event id of a raw event, when it has a valid one. */
 function eventIdOf(event) {

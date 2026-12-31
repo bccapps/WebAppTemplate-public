@@ -297,7 +297,8 @@ for (const bad of ['v1.2.3', '1.2', '1.0.0+build', '1.0.0; touch /tmp/pwned', '.
     try {
       const r = deploy(p);
       assert.equal(r.status, 1, r.out);
-      assert.match(strip(r.out), /VOICE_ENGINE_VERSION='.*' is not valid/);
+      // One with a sign a shell reads is stopped by the reader of the env file, which never quotes a value.
+      assert.match(strip(r.out), /[;']/.test(bad) ? /\(VOICE_ENGINE_VERSION\): goes into the command line of a host/ : /VOICE_ENGINE_VERSION='.*' is not valid/);
       assert.equal(apiCalls(p).length, 0);
       assert.equal(voiceBuilds(p).length, 0);
       assert.equal(p.logLines().filter((l) => /^docker .*compose .* build /.test(l)).length, 0, 'nothing built');

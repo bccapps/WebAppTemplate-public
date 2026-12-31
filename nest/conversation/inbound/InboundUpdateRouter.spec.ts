@@ -18,13 +18,18 @@ import type { ConversationCardResolver } from '../host/ConversationCardResolver'
 import type { ConversationConnectors } from '../host/ConversationConnectors';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import type { ConversationLinkService, RedeemInput } from '../links/ConversationLinkService';
-import type { ConversationMessageRefs, MessageRefHit } from '../links/ConversationMessageRefs';
+import type { ConversationMessageRefs, MessageRefHit, ReadByInput } from '../links/ConversationMessageRefs';
 import type { ConversationNotifyTargets } from '../notify/ConversationNotifyTargets';
 import type { ConversationDirectory, ConversationLog, ConversationTraceOutcome } from '../ports';
 import { useTestKeyEnv } from '../testing/conversationHarness';
-import { DISCORD_APP, DISCORD_DM, DISCORD_USER, FakeDiscordGateway, FakeDiscordRest, discordDm, discordPress, fakeDiscordToken, type DiscordEvent } from '../testing/discordGateway.testkit';
+import {
+  DISCORD_APP, DISCORD_DM, DISCORD_FRIEND, DISCORD_OTHER_SALON, DISCORD_SALON, DISCORD_USER, FakeDiscordGateway, FakeDiscordRest, FakeSalonsHost, discordAuthor, discordDm, discordPress,
+  discordSalonMessage, discordSalonPress, fakeDiscordToken, type DiscordEvent,
+} from '../testing/discordGateway.testkit';
+import { DiscordSalons } from './DiscordSalons';
 import { resolveInboundOptions } from './inboundOptions';
-import { InboundLinkCodeHandler, InboundUpdateRouter, labelOf, type InboundUpdateHandler } from './InboundUpdateRouter';
+import { ConversationReadReceipts, type ChannelReadEvent } from './ConversationReadReceipts';
+import { InboundLinkCodeHandler, InboundUpdateRouter, UNKNOWN_SALON_TRACE_MS, labelOf, type InboundIdentity, type InboundUpdateHandler } from './InboundUpdateRouter';
 import { WA_NUMBER_ID, WA_OTHER, WA_PERSON } from '../testing/whatsappWebhooks.testkit';
 import { SEEN_UPDATES_MAX, SEEN_UPDATES_TTL_MS, SeenUpdates } from './seenUpdates';
 import { WhatsAppWindows } from './whatsappWindows';
@@ -40,13 +45,17 @@ interface World {
   account: Map<number, string>;
   inactive: Set<number>;
   redeemed: RedeemInput[];
+  /** Codes cancelled because they were seen in a channel. */
+  cancelled?: string[];
   /** `touchInbound` calls: `[channel, instance, senderRef, at]`. */
   touched?: Array<[string, string, string, number]>;
   /** Makes `touchInbound` fail. */
   touchFails?: boolean;
+  /** Discord: the app's side of the salons (absent: an app that opens none). */
+  salons?: FakeSalonsHost;
 }
 
-function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows) {
+function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows, reads?: (input: ReadByInput) => Array<{ conversationId: string; subjects: string[] }>) {
   useTestKeyEnv();
   const keys = new ConversationKeyService();
   const traces: Array<{ check: string; outcome: ConversationTraceOutcome; fields: Record<string, unknown> }> = [];
@@ -62,12 +71,17 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
       world.redeemed.push(input);
       return 'linked';
     },
+    cancelCodes: async ({ codes }: { codes: readonly string[] }) => (world.cancelled ??= []).push(...codes) > 0 && codes.includes(CODE),
   } as unknown as ConversationLinkService;
   const refs = {
     lookup: async (channel: string, instance: string, ref: string) => world.refs.get(`${channel}|${instance}|${ref}`),
+    readBy: async (input: ReadByInput) => reads?.(input) ?? [],
   } as unknown as ConversationMessageRefs;
   const targets = { get: async (userId: number) => (world.verified.has(userId) ? { channel: 'email', address: world.verified.get(userId), secretRef: null, verified: true } : null) } as unknown as ConversationNotifyTargets;
   const directory: ConversationDirectory = { isActive: async (userId) => !world.inactive.has(userId), isAdmin: async () => false, verifiedEmailOf: async (userId) => world.account.get(userId) ?? null };
+  const salons = new DiscordSalons(links, keys, directory, log);
+  if (world.salons !== undefined) salons.register(world.salons);
+  const receipts = new ConversationReadReceipts(links, refs, directory, log);
   const router = new InboundUpdateRouter(
     new InboundLinkCodeHandler(links, log),
     links,
@@ -80,9 +94,11 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
     { ...resolveInboundOptions(), handlerTimeoutMs },
     log,
     windows,
+    salons,
+    receipts,
   );
   const ref = (channel: string, raw: string) => keys.refHasher().ref(channel, raw);
-  return { router, keys, traces, ref };
+  return { router, keys, traces, ref, receipts };
 }
 
 const connector = (channel: string, instance: string) => ({ channel, instance }) as unknown as Connector;
@@ -172,7 +188,7 @@ describe('InboundUpdateRouter — identity', () => {
 /** What the real connector reads from its Gateway once `events` arrived, as the poll loop ingests it. */
 async function discordPolled(keys: ConversationKeyService, ...events: DiscordEvent[]): Promise<{ discord: DiscordConnector; updates: IngestedUpdate[] }> {
   const gateway = new FakeDiscordGateway();
-  const line = { position: null, socket: (url: string) => gateway.open(url), pollWaitMs: 5 };
+  const line = { position: null, socket: (url: string) => gateway.open(url), pollWaitMs: 5, servers: {} };
   const discord = new DiscordConnector({ token: fakeDiscordToken(), applicationId: DISCORD_APP, http: new FakeDiscordRest(), redactor: maskKnownSecrets, gateway: line });
   await discord.poll();
   gateway.push(...events);
@@ -214,6 +230,140 @@ describe('InboundUpdateRouter — Discord (lot C9.3)', () => {
     expect(await router.dispatch(updates[0], context)).toBe('handled');
     expect(ran).toBe(1);
     expect(traces.filter((trace) => trace.fields.code === 'DUPLICATE_UPDATE')).toEqual([{ check: 'conversation.channel.discord.inbound', outcome: 'info', fields: { code: 'DUPLICATE_UPDATE', instance: DISCORD_APP } }]);
+  });
+});
+
+describe('InboundUpdateRouter — Discord\'s salons: a channel obeys the person it was opened for, and nobody else', () => {
+  beforeAll(() => useTestKeyEnv());
+  const BOB = 8;
+  const HERS = `user:${DISCORD_USER}`;
+  const STRANGE = '100000000000000077';
+
+  /** Alice (`DISCORD_USER`) owns `DISCORD_SALON`, Bob (`DISCORD_FRIEND`) `DISCORD_OTHER_SALON`; both linked their accounts. The app's handler records what reaches it, and as whom. */
+  function open(handlerTimeoutMs?: number) {
+    const salons = new FakeSalonsHost();
+    const world: World = { ...empty(), salons };
+    const built = build(world, handlerTimeoutMs);
+    const link = (id: string, userId: number, user: string) => ({ id, channel: 'discord', instance: DISCORD_APP, userId, senderRef: built.ref('discord', userRawId(user)), address: `user:${user}` }) as ConvChannelLinkEntity;
+    world.links.push(link('d1', ALICE, DISCORD_USER), link('d2', BOB, DISCORD_FRIEND));
+    const reached: Array<InboundIdentity | null> = [];
+    built.router.register({ handle: async (update, context) => (reached.push(await context.identityOf(update)), true) });
+    const say = async (now: number, ...events: DiscordEvent[]) => {
+      const { discord, updates } = await discordPolled(built.keys, ...events);
+      const context = built.router.contextFor('discord', discord, 'poll', now);
+      const verdicts: string[] = [];
+      for (const update of updates) verdicts.push(await built.router.dispatch(update, context));
+      return { verdicts, updates, context };
+    };
+    const codes = () => built.traces.map((trace) => trace.fields.code);
+    return { ...built, world, salons, reached, say, codes };
+  }
+
+  it('her own words there are handled as hers: `place` is the salon, `address` stays her own; the direct message has no place', async () => {
+    const { say, reached } = open();
+    expect((await say(1, discordSalonMessage('hello'), discordDm('hello'))).verdicts).toEqual(['handled', 'handled']);
+    const hers = { userId: ALICE, source: 'code', linkId: 'd1', address: HERS };
+    expect(reached).toEqual([{ ...hers, place: DISCORD_SALON }, hers]);
+  });
+
+  it('a stranger\'s server is not heard: nothing handled, redeemed or remembered, one trace an hour however much is written there', async () => {
+    const { say, reached, codes, traces, world } = open();
+    const strange = (text: string) => discordSalonMessage(text, { channel_id: STRANGE, ...discordAuthor('100000000000000066') });
+    expect((await say(1, strange('one'), strange('two'), strange('three'))).verdicts).toEqual(['handled', 'handled', 'handled']);
+    // The person herself is not heard in a channel that is not the app's.
+    await say(2, discordSalonMessage('is anyone here?', { channel_id: STRANGE }));
+    expect(codes()).toEqual(['UNKNOWN_SALON']);
+    await say(1 + UNKNOWN_SALON_TRACE_MS, strange('four'));
+    expect(codes()).toEqual(['UNKNOWN_SALON', 'UNKNOWN_SALON']);
+    expect(traces[0]).toEqual({ check: 'conversation.channel.discord.inbound', outcome: 'info', fields: { code: 'UNKNOWN_SALON', instance: DISCORD_APP } });
+    expect([reached, world.redeemed]).toEqual([[], []]);
+  });
+
+  it('a friend invited in her server is not obeyed there, linked or not, by a word or by a button; nor is she in his', async () => {
+    const { say, reached, codes } = open();
+    const { verdicts } = await say(1,
+      discordSalonMessage('delete everything', discordAuthor(DISCORD_FRIEND)),
+      discordSalonMessage('delete everything', discordAuthor('100000000000000066')),
+      discordSalonPress('x1.payload', DISCORD_FRIEND),
+      discordSalonPress('x1.payload', '100000000000000066'),
+      discordSalonMessage('hello', { channel_id: DISCORD_OTHER_SALON }));
+    expect(verdicts).toEqual(Array(5).fill('handled'));
+    expect(reached).toEqual([]);
+    expect(codes()).toEqual(Array(5).fill('NOT_SALON_OWNER'));
+  });
+
+  it('a press names its place when it is a salon of hers; from the direct message (a channel too) it has none', async () => {
+    const { say, reached } = open();
+    await say(1, discordSalonPress('x1.payload'), discordPress('x1.payload'));
+    expect(reached.map((identity) => [identity?.userId, identity?.address, identity?.place])).toEqual([[ALICE, HERS, DISCORD_SALON], [ALICE, HERS, undefined]]);
+  });
+
+  it('her link removed, or her account no longer active, while the salon lives: she is not heard there any more', async () => {
+    const { say, reached, codes, world } = open();
+    world.inactive.add(ALICE);
+    await say(1, discordSalonMessage('hello'), discordSalonPress('x1.payload'));
+    world.inactive.clear();
+    world.links.splice(0, 1);
+    await say(2, discordSalonMessage('hello'), discordSalonPress('x1.payload'));
+    expect(codes()).toEqual(['INACTIVE', 'INACTIVE', 'NOT_SALON_OWNER', 'NOT_SALON_OWNER']);
+    expect(reached).toEqual([]);
+  });
+
+  it('a link code typed in a channel of a server is never redeemed but cancelled, whoever\'s channel it is and however it is written; the app never sees it', async () => {
+    const { say, reached, codes, world, traces } = open();
+    const unlinked = discordAuthor('100000000000000066');
+    const { verdicts } = await say(1,
+      discordSalonMessage(`link ${CODE}`), discordSalonMessage(CODE, unlinked), discordSalonMessage(`/link ${CODE}`, { channel_id: STRANGE, ...unlinked }),
+      discordSalonMessage(`<@${DISCORD_APP}> link ${CODE}`, { channel_id: STRANGE, ...unlinked, mentions: [{ id: DISCORD_APP, username: 'hub', bot: true }] }));
+    expect(verdicts).toEqual(Array(4).fill('handled'));
+    expect(codes()).toEqual(Array(4).fill('LINK_CODE_IN_SALON'));
+    expect([reached, world.redeemed, world.cancelled]).toEqual([[], [], Array(4).fill(CODE)]);
+    expect(JSON.stringify(traces)).not.toContain(CODE);
+  });
+
+  it('a live code shown inside a sentence is cancelled too, and the sentence goes no further; a word that only looks like one stops nothing', async () => {
+    const { say, reached, codes, world } = open();
+    await say(1, discordSalonMessage(`my code is "${CODE}", what do I do with it?`), discordSalonMessage(`or __${CODE}__ ?`), discordSalonMessage(`why did build ${'b'.repeat(43)} fail?`));
+    expect(codes().slice(0, 2)).toEqual(['LINK_CODE_IN_SALON', 'LINK_CODE_IN_SALON']);
+    expect(world.cancelled).toEqual([CODE, CODE, 'b'.repeat(43)]);
+    expect([reached.length, world.redeemed]).toEqual([1, []]);
+  });
+
+  it('an update handed over again: hers runs once; a refused one is refused again, and takes no place among the seen ones', async () => {
+    const { say, router, reached, codes } = open();
+    const { updates, context } = await say(1, discordSalonMessage('hello'), discordSalonMessage('hello', discordAuthor(DISCORD_FRIEND)));
+    for (const update of updates) expect(await router.dispatch(update, context)).toBe('handled');
+    expect(reached).toHaveLength(1);
+    expect(codes()).toEqual(['NOT_SALON_OWNER', 'DUPLICATE_UPDATE', 'NOT_SALON_OWNER']);
+  });
+
+  it('fails closed: an app that says nothing of the salon, that throws, that never answers, or a link that cannot be read', async () => {
+    const { say, reached, codes, salons, world } = open(50);
+    salons.ownerOf = async () => { throw new Error('boom'); };
+    expect((await say(1, discordSalonMessage('hello'))).verdicts).toEqual(['handled']);
+    salons.ownerOf = () => new Promise<number>(() => undefined);
+    expect((await say(1, discordSalonMessage('hello'))).verdicts).toEqual(['failed']);
+    salons.ownerOf = async () => ALICE;
+    Object.defineProperty(world.links, 'find', { value: () => { throw new Error('database down'); } });
+    expect((await say(1, discordSalonMessage('hello'))).verdicts).toEqual(['failed']);
+    expect(codes()).toEqual(['HOST_FAILED', 'UNKNOWN_SALON', 'HANDLER_TIMEOUT', 'HANDLER_FAILED']);
+    const none = open();
+    none.salons.owners.clear();
+    await none.say(1, discordSalonMessage('hello'));
+    expect([...reached, ...none.reached]).toEqual([]);
+  });
+
+  it('`identityOf` holds on its own: in a salon that is not hers a linked person is nobody', async () => {
+    const { say } = open();
+    const { updates, context } = await say(1, discordSalonMessage('x', { channel_id: DISCORD_OTHER_SALON }), discordSalonMessage('x', { channel_id: STRANGE }), discordSalonPress('x1.p', DISCORD_USER, DISCORD_OTHER_SALON));
+    for (const update of updates) expect(await context.identityOf(update)).toBeNull();
+  });
+
+  it('nothing written there, no channel, no person in a trace', async () => {
+    const { say, traces } = open();
+    await say(1, discordSalonMessage('a private sentence'), discordSalonMessage('a private sentence', discordAuthor(DISCORD_FRIEND)), discordSalonMessage('a private sentence', { channel_id: STRANGE }), discordSalonPress('x1.payload', DISCORD_FRIEND));
+    expect(traces).toHaveLength(3);
+    for (const value of ['private sentence', DISCORD_SALON, STRANGE, DISCORD_USER, DISCORD_FRIEND, 'Zoe', 'Ana', 'x1.payload']) expect(JSON.stringify(traces)).not.toContain(value);
   });
 });
 
@@ -416,3 +566,47 @@ describe('InboundUpdateRouter — WhatsApp (lot C9.5)', () => {
   });
 });
 
+describe('InboundUpdateRouter — read receipts', () => {
+  const receipt = (channel: string, instance: string, senderRef: string, messageRefs: string[]): IngestedUpdate =>
+    ({ type: 'receipt', instance, envelope: { channel, sender: { ref: senderRef, assurance: 'none' }, trust: 'untrusted', updateRef: `${channel}:${instance}:r1` }, messageRefs }) as unknown as IngestedUpdate;
+
+  it('goes to the app\'s receipt listeners, never to a handler; Matrix reads up to the message, WhatsApp the messages named', async () => {
+    const world = empty();
+    const asked: ReadByInput[] = [];
+    const { router, receipts, ref, traces } = build(world, 30_000, undefined, (input) => (asked.push(input), [{ conversationId: 'msg:c1', subjects: ['m9'] }]));
+    let handled = 0;
+    router.register({ handle: () => ((handled += 1), true) });
+    const told: ChannelReadEvent[] = [];
+    receipts.register((event) => void told.push(event));
+    for (const channel of ['matrix', 'whatsapp'] as const) {
+      const sender = ref(channel, 'usr:A:ana');
+      world.links.push({ id: channel, channel, instance: 'A', userId: ALICE, senderRef: sender, address: 'x' } as ConvChannelLinkEntity);
+      expect(await router.dispatch(receipt(channel, 'A', sender, ['r1:m']), router.contextFor(channel, connector(channel, 'A'), 'poll', 1))).toBe('handled');
+    }
+    expect(handled).toBe(0);
+    expect(asked).toEqual([{ channel: 'matrix', instance: 'A', userId: ALICE, refs: ['r1:m'], upTo: true }, { channel: 'whatsapp', instance: 'A', userId: ALICE, refs: ['r1:m'], upTo: false }]);
+    expect(told).toEqual([{ userId: ALICE, channel: 'matrix', instance: 'A', read: [{ conversationId: 'msg:c1', subjects: ['m9'] }] }, { userId: ALICE, channel: 'whatsapp', instance: 'A', read: [{ conversationId: 'msg:c1', subjects: ['m9'] }] }]);
+    expect(traces.map((trace) => trace.fields)).toEqual([{ code: 'RECEIPT', instance: 'A', count: 1 }, { code: 'RECEIPT', instance: 'A', count: 1 }]);
+  });
+
+  it('a stranger, a link of another instance and an inactive account read nothing; a listener that throws is a failure by code', async () => {
+    const world = empty();
+    const { router, receipts, ref, traces } = build(world, 30_000, undefined, () => [{ conversationId: 'msg:c1', subjects: ['m9'] }]);
+    const told: ChannelReadEvent[] = [];
+    const remove = receipts.register((event) => void told.push(event));
+    const sender = ref('matrix', 'usr:A:ana');
+    world.links.push({ id: 'l', channel: 'matrix', instance: 'A', userId: ALICE, senderRef: sender, address: 'x' } as ConvChannelLinkEntity);
+    const on = (instance: string, who: string) => router.dispatch(receipt('matrix', instance, who, ['r1:m']), router.contextFor('matrix', connector('matrix', instance), 'poll', 1));
+    await on('A', ref('matrix', 'usr:A:eve'));
+    await on('B', sender);
+    world.inactive.add(ALICE);
+    await on('A', sender);
+    expect(told).toEqual([]);
+    expect(traces.map((trace) => trace.fields.code)).toEqual(['RECEIPT_UNKNOWN', 'RECEIPT_UNKNOWN', 'RECEIPT_UNKNOWN']);
+    world.inactive.clear();
+    remove();
+    receipts.register(() => Promise.reject(new Error('private words')));
+    expect(await on('A', sender)).toBe('failed');
+    expect(JSON.stringify(traces)).not.toContain('private words');
+  });
+});
