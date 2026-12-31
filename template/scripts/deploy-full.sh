@@ -2599,7 +2599,12 @@ if [[ "${IS_CLOUD_FRONT}" -eq 1 ]]; then
   echo "==> [CLOUD] Deploying to Cloudflare Pages (project: ${CLOUDFLARE_PAGES_PROJECT}, branch: ${CLOUDFLARE_PAGES_BRANCH_VALUE})"
   __t0="$(dt_now)"
   dr_step "front upload to Cloudflare Pages"
-  dr_run npx --yes wrangler pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
+  # The version locked by the front (integrity checked by npm ci), else a fixed one: this tool holds the Cloudflare token and writes the site.
+  WRANGLER_CMD=(npx --yes "wrangler@4.176.2")
+  if [[ -x "./front/node_modules/.bin/wrangler" ]]; then
+    WRANGLER_CMD=("./front/node_modules/.bin/wrangler")
+  fi
+  dr_run "${WRANGLER_CMD[@]}" pages deploy "${FRONT_DIST_DIR}" --project-name="${CLOUDFLARE_PAGES_PROJECT}" --branch="${CLOUDFLARE_PAGES_BRANCH_VALUE}"
   dt_record "front: Cloudflare Pages upload" "${__t0}"
   dr_live "front on Cloudflare Pages"
 
