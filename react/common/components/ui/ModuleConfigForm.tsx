@@ -11,6 +11,7 @@ import '../../styles/tokens.css';
 import React from 'react';
 import { i18n } from '@/modules_shared/common/core/i18n/I18n';
 import { moduleConfigService } from '@/modules_shared/common/services/ModuleConfigService';
+import { isProofCancelled } from '@/modules_shared/common/plugins/recentProof';
 import { routeRegistry } from '@/modules_shared/common/services/RouteRegistry';
 import type { ConfigFieldOption, ConfigFieldSchema, ModuleConfigWithValues } from '@/modules_shared/common/types/ModuleConfigSchema';
 import '../../styles/shared_ui.css';
@@ -129,7 +130,7 @@ const ModuleConfigForm: React.FC<ModuleConfigFormProps> = ({ moduleId, groups, c
         setSuccess(i18n.get('common.config.module.saved'));
       }
     } catch (err: any) {
-      setError(err?.message || i18n.get('common.error.generic'));
+      if (!isProofCancelled(err)) setError(err?.message || i18n.get('common.error.generic'));
     } finally {
       setSaving(false);
     }

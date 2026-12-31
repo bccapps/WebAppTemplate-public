@@ -430,6 +430,7 @@ plugin `user` d'avant) fonctionne tel quel.
 - **Gardes** (`guards.tsx`) : `RequireAdmin` (via `AdminTokenGate` : clé admin en mode anonyme), `RequireAuth` (tout principal authentifié),
   `RequireFeature(id)` (fabrique de garde). Point d'extension : `registerFeatureChecker(fn)` (`featureAccess.ts`), que le plugin `user` appellera ;
   sans vérificateur (pas de `user`), `RequireFeature` et `hasFeature` laissent tout passer (`isFeatureGatingActive()` = faux).
+- **Preuve d'identité récente** (`plugins/recentProof.ts`) : `withRecentProof(call)` lance un appel que le serveur peut refuser sans preuve et le rejoue avec elle ; point d'extension `registerRecentProof(fn)`, rempli par le plugin `user`. `ModuleConfigService.updateModuleConfig` l'utilise ; `isProofCancelled(err)` : la personne a renoncé, rien à signaler.
 - **Menus** (`menus.ts`, `useMenuContext.ts`) : `resolveMenu(sections, ctx, { adminOnly? })` garde les entrées dont `visible(ctx)` n'est pas faux
   et retire les sections vides ; `mergeMenuSections(...listes)` fusionne les sections de même `id` (l'app d'abord). `useMenuContext()` donne
   `ctx` et se met à jour avec la session. `AppSidebar` (gabarit) lit `config/navigation.ts` (`appNavMenu`, `appAdminMenu`) puis les plugins ;
