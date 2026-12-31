@@ -9,7 +9,7 @@
 
 import { describe, expect, it, jest } from '@jest/globals';
 import * as nodemailer from 'nodemailer';
-import { EmailService, MAX_REFERENCES, SMTP_TIMEOUTS, cappedReferences, isValidMessageId, maskEmailAddresses, maskRecipients, threadingOptionsError } from './EmailService';
+import { EmailService, isInternalMailHost, MAX_REFERENCES, SMTP_TIMEOUTS, cappedReferences, isValidMessageId, maskEmailAddresses, maskRecipients, threadingOptionsError } from './EmailService';
 
 const serviceWith = (config: Record<string, string>): EmailService =>
   new EmailService({} as never, { getDecryptedValue: (key: string) => config[key] ?? '' } as never);
@@ -38,6 +38,30 @@ describe('EmailService SMTP timeouts', () => {
     const result = await serviceWith(configs.smtp).sendEmail('a@b.c', 's', '<p>x</p>');
     expect(result).toEqual({ success: false, error: 'Connection timeout' });
     create.mockRestore();
+  });
+});
+
+describe('EmailService encryption towards the relay', () => {
+  const optionsOf = async (config: Record<string, string>): Promise<unknown> => {
+    const create = jest.spyOn(nodemailer, 'createTransport').mockReturnValue({ sendMail: async () => ({}), close: () => undefined } as never);
+    await serviceWith(config).sendEmail('a@b.c', 's', '<p>x</p>');
+    const [options] = create.mock.calls[0];
+    create.mockRestore();
+    return options;
+  };
+  const smtp = (host: string, secure: string) => ({ common_email_provider: 'smtp', common_email_smtpHost: host, common_email_smtpPort: '587', common_email_smtpSecure: secure });
+
+  it('is required by the public relays: a hidden STARTTLS fails instead of sending in clear', async () => {
+    await expect(optionsOf({ common_email_provider: 'brevo', common_email_brevoUser: 'u', common_email_brevoApiKey: 'k' })).resolves.toMatchObject({ requireTLS: true });
+    await expect(optionsOf({ common_email_provider: 'mailjet', common_email_mailjetApiKey: 'a', common_email_mailjetSecretKey: 's' })).resolves.toMatchObject({ requireTLS: true });
+    await expect(optionsOf(smtp('relay.example.com', 'false'))).resolves.toMatchObject({ secure: false, requireTLS: true });
+    await expect(optionsOf(smtp('relay.example.com', 'true'))).resolves.toMatchObject({ secure: true, requireTLS: false });
+    await expect(optionsOf(smtp('mailpit', 'false'))).resolves.toMatchObject({ secure: false, requireTLS: false });
+  });
+
+  it('knows an internal relay from a public one', () => {
+    for (const host of ['localhost', 'mailpit', '127.0.0.1', '10.8.0.3', '172.16.0.1', '192.168.1.4', '::1', '[::1]', 'fd12:3456::1']) expect(isInternalMailHost(host)).toBe(true);
+    for (const host of ['relay.example.com', '8.8.8.8', '172.32.0.1', '192.169.0.1', '2001:db8::1', '10.example.com']) expect(isInternalMailHost(host)).toBe(false);
   });
 });
 

@@ -21,6 +21,16 @@ import { validateConfigFieldValue, validatePlainConfigValue } from '../utils/con
 import { defaultConfigEntries } from 'src/config/defaultConfig';
 import { ModuleConfigRegistry } from './ModuleConfigRegistry';
 
+/** Settings of the servers behind the app: no page reads them, a stranger learns the providers, buckets and hosts from them. */
+const OPERATIONAL_PREFIXES = ['common_email_', 'common_storage_', 'common_private_storage_', 'infra_'];
+/** Addresses that receive alerts or reports, and the account the back acts as. */
+const OPERATIONAL_KEY = /(recipientemail|alertemail|alert_email|notifyemail|techuserid)$/;
+
+/** Whether a (lower-cased) key is of use to the server and the administrators only. */
+function isOperationalKey(key: string): boolean {
+  return OPERATIONAL_PREFIXES.some((prefix) => key.startsWith(prefix)) || OPERATIONAL_KEY.test(key);
+}
+
 @Injectable()
 export class ConfigurationService implements OnApplicationBootstrap {
   config: { [id: string]: any } = {};
@@ -125,7 +135,8 @@ export class ConfigurationService implements OnApplicationBootstrap {
   /**
    * Returns the set of keys that must never appear in the public GET /configurations response.
    * Includes: all module-config fields typed 'secret' + any key whose name contains a
-   * known sensitive pattern (safety net for keys manually added to global config) + the rows
+   * known sensitive pattern (safety net for keys manually added to global config) + what only the
+   * server and the administrators use (mail and storage servers, alert recipients: {@link isOperationalKey}) + the rows
    * of a retired module no longer linked (its schema, hence its secrets, is unknown).
    */
   private getPublicBlockedKeys(): Set<string> {
@@ -142,7 +153,7 @@ export class ConfigurationService implements OnApplicationBootstrap {
 
     // Block any key name that contains a known sensitive pattern (case-insensitive).
     const SENSITIVE_PATTERNS = [
-      'password', 'secret', 'private_key', 'privatekey',
+      'password', 'secret', 'private_key', 'privatekey', 'signingkey', 'signing_key',
       'apikey', 'api_key', 'bearertoken', 'bearer_token',
       'access_token', 'refresh_token', 'master_key',
       'adminwallets', 'admin_wallets',
@@ -150,7 +161,7 @@ export class ConfigurationService implements OnApplicationBootstrap {
     const retired = this.unlinkedRetiredPrefixes();
     for (const dto of this.configDtos ?? []) {
       const lower = (dto.name as string).toLowerCase();
-      if (SENSITIVE_PATTERNS.some((p) => lower.includes(p)) || retired.some((prefix) => dto.name.startsWith(prefix))) {
+      if (SENSITIVE_PATTERNS.some((p) => lower.includes(p)) || isOperationalKey(lower) || retired.some((prefix) => dto.name.startsWith(prefix))) {
         blocked.add(dto.name);
       }
     }
@@ -221,6 +232,10 @@ export class ConfigurationService implements OnApplicationBootstrap {
   private async checkAdminEntry(dto: ConfigurationDto): Promise<boolean> {
     if (typeof dto.name !== 'string') {
       throw new FunctionalException('CFG_INVALID_FORMAT', 'Configuration name must be a string');
+    }
+    // Before « unchanged »: `['x']` reads as `x` once turned into text, and would be stored as an array.
+    if (typeof dto.value === 'object' && dto.value !== null) {
+      throw new FunctionalException('CFG_INVALID_FORMAT', `Invalid value for '${dto.name}': not a plain value`);
     }
     const stored = await this.configurationRepository.findOne({ where: { name: dto.name } });
     if (this.unlinkedRetiredPrefixes().some((prefix) => dto.name.startsWith(prefix))) {

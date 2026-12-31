@@ -107,6 +107,16 @@ export function maskRecipients(to: string): string {
   return addresses ? addresses.map(maskEmailAddresses).join(', ') : '***';
 }
 
+/** A relay of the machine or of its private network (loopback, single-label service name, private address): the only ones allowed to talk in clear. */
+export function isInternalMailHost(host: string): boolean {
+  const name = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!name.includes(':') && !name.includes('.')) return true;
+  if (name.includes(':')) return name === '::1' || /^f[cd][0-9a-f]{2}:/.test(name);
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(name)) return false;
+  const [a, b] = name.split('.').map(Number);
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -181,6 +191,7 @@ export class EmailService {
         host: 'smtp-relay.brevo.com',
         port: 587,
         secure: false,
+        requireTLS: true,
         auth: { user, pass: apiKey },
         ...this.getPoolOptions(),
       });
@@ -197,6 +208,7 @@ export class EmailService {
         host: 'in-v3.mailjet.com',
         port: 587,
         secure: false,
+        requireTLS: true,
         auth: { user: apiKey, pass: secretKey },
         ...this.getPoolOptions(),
       });
@@ -216,6 +228,8 @@ export class EmailService {
         host,
         port,
         secure,
+        // Without it, someone on the path only has to hide STARTTLS to read the credentials and the sign-in codes.
+        requireTLS: !secure && !isInternalMailHost(host),
         auth: user ? { user, pass } : undefined,
         ...this.getPoolOptions(),
       });

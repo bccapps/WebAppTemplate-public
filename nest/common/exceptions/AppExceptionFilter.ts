@@ -7,6 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
+import { randomUUID } from 'crypto';
 import {
   ArgumentsHost,
   Catch,
@@ -35,6 +36,9 @@ export function httpErrorStatus(exception: unknown): number | null {
   if (typeof status !== 'number' || !Number.isInteger(status) || status < 400 || status > 499) return null;
   return candidate.expose === false ? null : status;
 }
+
+/** The answer to an error nobody expected: its real message may quote a query, a host or a path, and stays in the log. */
+export const INTERNAL_ERROR_MESSAGE = 'Internal server error';
 
 @Injectable()
 @Catch()
@@ -67,7 +71,8 @@ export class AppExceptionFilter implements ExceptionFilter {
     const clientIp = request.ip || request.socket?.remoteAddress || 'unknown';
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'ERR';
-    const message = exception.message;
+    let message = exception?.message;
+    let errorId: string | undefined;
     // Logged paths never carry the query string nor a secret-looking segment (webhook secrets, share tokens…), and
     // neither does the message (Nest's 404 quotes the URL): `utils/redactPath.ts`. The response itself is unchanged.
     const rawUrl = request.originalUrl ?? request.url;
@@ -106,10 +111,12 @@ export class AppExceptionFilter implements ExceptionFilter {
         `[AppExceptionFilter] ${exception.constructor?.name ?? 'HttpError'} (${status}) : ${logMessage} | ip=${clientIp} | endpoint=${endpoint}`
       );
     } else {
-      console.error(`[AppExceptionFilter] Unhandled exception (ip=${clientIp}):`, exception);
+      errorId = randomUUID();
+      message = INTERNAL_ERROR_MESSAGE;
+      console.error(`[AppExceptionFilter] Unhandled exception ${errorId} (ip=${clientIp}):`, exception);
       this.prowlService.safeNotify(
         'Unhandled Exception',
-        `${endpoint} | ip=${clientIp} | ${serviceName}.${functionName}\n${logMessage}`
+        `${endpoint} | ip=${clientIp} | ${serviceName}.${functionName} | ${errorId}\n${logMessage}`
       );
     }
     // For HttpExceptions (e.g. validation errors from ValidationPipe), include the full
@@ -122,6 +129,7 @@ export class AppExceptionFilter implements ExceptionFilter {
       statusCode: status,
       timestamp: new Date().toISOString(),
       path: request.url,
+      ...(errorId ? { errorId } : {}),
     };
     if (httpExceptionResponse && typeof httpExceptionResponse === 'object') {
       const { message: _m, statusCode: _s, ...rest } = httpExceptionResponse as Record<string, any>;
