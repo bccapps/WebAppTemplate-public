@@ -242,6 +242,18 @@ export class FakeDiscordGateway implements DiscordSocketFactory {
   }
 }
 
+/** An application as `/applications/@me` tells it to its bot. `owner` null: a team's. */
+export interface FakeDiscordApplication {
+  id: string;
+  name: string;
+  owner: { id: string; username: string } | null;
+  botPublic: boolean;
+  flags: number;
+}
+
+/** The token of an application's bot (`fakeDiscordToken` for `DISCORD_APP`); `nth`: another token of the same one. */
+export const fakeDiscordTokenOf = (application: string, nth = 1): string => [Buffer.from(application).toString('base64url'), 'FAKEab', `EXAMPLE${String(nth).padStart(24, 'x')}`].join('.');
+
 export interface DiscordRestCall {
   method: string;
   path: string;
@@ -257,6 +269,12 @@ export class FakeDiscordRest implements HttpClient {
   remaining = 900;
   /** The application's `flags`: the text of the servers may be read, unless a spec says otherwise. */
   flags = DISCORD_CONTENT_FLAG;
+  /** The bots of several people: token → application. A token that is not here is `DISCORD_APP`'s, unless `knownOnly`. */
+  readonly applications = new Map<string, FakeDiscordApplication>();
+  /** True: a token that is not in `applications` opens nothing (401). */
+  knownOnly = false;
+  /** True: Discord refuses to change an application (« Message Content Intent » of a bot in a hundred servers). */
+  refuseFlags = false;
 
   callsTo(path: string): DiscordRestCall[] {
     return this.calls.filter((call) => call.path.startsWith(path));
@@ -270,11 +288,21 @@ export class FakeDiscordRest implements HttpClient {
       if (this.gatewayStatus !== 200) return answer(this.gatewayStatus, { message: 'refused', code: 0 });
       return answer(200, { url: 'wss://gateway.discord.gg', shards: 1, session_start_limit: { total: 1000, remaining: this.remaining, reset_after: 1000, max_concurrency: 1 } });
     }
-    if (path === '/users/@me') return answer(200, { id: DISCORD_APP });
-    if (path === '/applications/@me') return answer(200, { id: DISCORD_APP, flags: this.flags });
+    const application = this.applications.get((request.headers?.authorization ?? '').replace(/^Bot /, ''));
+    if (application === undefined && this.knownOnly) return answer(401, { message: '401: Unauthorized', code: 0 });
+    if (path === '/users/@me') return answer(200, { id: application?.id ?? DISCORD_APP });
+    if (path === '/applications/@me') return this.applicationAnswer(request, application, answer);
     if (path.startsWith('/interactions/')) return { status: 204, body: '', headers: {} };
     if (path === '/users/@me/channels') return answer(200, { id: DISCORD_DM, type: 1 });
     return answer(200, { id: discordId(), channel_id: DISCORD_DM });
+  }
+
+  private applicationAnswer(request: HttpRequest, application: FakeDiscordApplication | undefined, answer: (status: number, body: unknown) => HttpResponse): HttpResponse {
+    if (application === undefined) return answer(200, { id: DISCORD_APP, flags: this.flags });
+    if (request.method === 'PATCH' && this.refuseFlags) return answer(400, { message: 'Invalid Form Body', code: 50035 });
+    if (request.method === 'PATCH') application.flags = Number((JSON.parse(request.body ?? '{}') as { flags?: number }).flags);
+    const { id, name, owner, botPublic, flags } = application;
+    return answer(200, { id, name, flags, bot_public: botPublic, owner: owner ?? { id: '100000000000000900', username: 'team' }, team: owner === null ? { id: '100000000000000900' } : null });
   }
 }
 

@@ -21,7 +21,7 @@ import { ConversationSecretError, type ConversationLog, type ConversationSecretK
 import { useTestKeyEnv } from '../testing/conversationHarness';
 import { DISCORD_APP, DISCORD_DM, DISCORD_USER, FakeDiscordRest, fakeDiscordToken } from '../testing/discordGateway.testkit';
 import { ConversationKeyService } from '../host/ConversationKeyService';
-import { InboundInstances } from './InboundInstances';
+import { InboundInstances, serves } from './InboundInstances';
 import { WhatsAppWindows } from './whatsappWindows';
 import { CONVERSATION_INBOUND_FILES, INBOUND_DEFAULTS, resolveInboundOptions, type InboundInstanceSpec } from './inboundOptions';
 import { conversationInboundProviders } from './inboundProviders';
@@ -162,6 +162,43 @@ describe('InboundInstances', () => {
     await expect(running.connector.poll!()).rejects.toThrow('GATEWAY_OFF');
     const leaks = JSON.stringify(traces) + JSON.stringify(instances.status()) + JSON.stringify(instances.list('discord'));
     expect(leaks).not.toContain(DISCORD_TOKEN);
+  });
+
+  it('Discord: a bot that is somebody\'s own: its token read as THEIR secret, and it serves them alone; the operator\'s serves whoever links', async () => {
+    const own: InboundInstanceSpec = { channel: 'discord', instance: DISCORD_APP, botToken: { ref: 'dt-7', ownerUserId: 7 }, ownerUserId: 7 };
+    const { instances, asked, list } = build([own], { ...DISCORD_VALUES, 'dt-7': { owner: 7, kind: 'discord.botToken', value: DISCORD_TOKEN } });
+    await instances.sync();
+    expect(asked).toEqual([['dt-7', 7, 'discord.botToken']]);
+    const served = () => [7, 8].map((userId) => serves(instances.get('discord', DISCORD_APP), userId));
+    expect(served()).toEqual([true, false]);
+    list.current = [discordSpec()];
+    await instances.sync();
+    expect(served()).toEqual([true, true]);
+    list.current = [];
+    await instances.sync();
+    expect(served()).toEqual([false, false]);
+  });
+
+  it('a pass asked for while one runs is followed by one more, shared by all who ask: what each is told was read after they asked', async () => {
+    const { instances, list } = build([discordSpec()], DISCORD_VALUES);
+    const { source } = instances as unknown as { source: { list: () => Promise<InboundInstanceSpec[]> } };
+    let reads = 0;
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    source.list = async () => {
+      reads += 1;
+      const read = list.current;
+      if (reads === 1) await gate;
+      return read;
+    };
+    const first = instances.sync();
+    list.current = [];
+    const [second, third] = [instances.sync(), instances.sync()];
+    open();
+    await first;
+    expect(instances.list('discord')).toHaveLength(1);
+    await Promise.all([second, third]);
+    expect([instances.list('discord'), reads]).toEqual([[], 2]);
   });
 
   it('Discord: the polling connector is built apart, its token read by reference again; a refused one or an unknown application gives a code', async () => {

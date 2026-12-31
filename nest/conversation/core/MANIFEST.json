@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+77bed13",
+  "stamp": "0.1.0+0777017",
   "coreApi": 1,
   "schemaVersion": "1.17.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "64309f5138850acafb79dc4fe17375ef023a5ef4e0bc12937a168a32e4b11d92",
+      "sha256": "9d3a1e23b650eefb0fef4e7086f3399bb109f79cc54b9fca8af75303af8652ad",
       "path": "VERSION"
     },
     {
@@ -564,11 +564,11 @@
       "path": "connectors/discord/cjs/answers.js"
     },
     {
-      "sha256": "5ec72d3524bcac3d76bff015b102f3c31119dc7f3324498be03b266c8912b8c9",
+      "sha256": "b6c2edf48c4719ec6d11c0fc6b4e943e5544a867fffc7d7ea08d7737ce2257ee",
       "path": "connectors/discord/cjs/application.d.ts"
     },
     {
-      "sha256": "8206e42721a3bf2e478382dd25c239aef47cff9814f4ef0ca459782b0b3f038b",
+      "sha256": "b55417408bd1b94a2f20c276bde4590b5c284d7b15174cb77b36cd022ffa16f0",
       "path": "connectors/discord/cjs/application.js"
     },
     {
@@ -728,11 +728,11 @@
       "path": "connectors/discord/esm/answers.js"
     },
     {
-      "sha256": "fb6192436a8a6e7f22fcbc9f02e711ffe673ee0d317f516dce875feac48f586d",
+      "sha256": "da41572c542e549a60bdc8543d2dc4b6037c30206a01287539891bb0ee95c93f",
       "path": "connectors/discord/esm/application.d.ts"
     },
     {
-      "sha256": "15a0c60a1497d8c73ff9584c2777b63a8674aa167d0e38bb1b4e1c8e905a194b",
+      "sha256": "b716a9d6d490d3612f9d3acc83dd58fb94de8a1d04dd7deff8a38a20cfa5b004",
       "path": "connectors/discord/esm/application.js"
     },
     {

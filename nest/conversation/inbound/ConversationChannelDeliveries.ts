@@ -27,7 +27,7 @@ import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, CONVERSATION_OPTIONS, type Co
 import { sameRef, traceChannel, type InboundChannel } from './inboundConstants';
 import { DiscordFleet } from './DiscordFleet';
 import { DiscordSalons } from './DiscordSalons';
-import { InboundInstances } from './InboundInstances';
+import { InboundInstances, serves } from './InboundInstances';
 import { MatrixFleet } from './MatrixFleet';
 import { WhatsAppWindows, windowOpen } from './whatsappWindows';
 
@@ -260,7 +260,7 @@ export class ConversationChannelDeliveries {
   }
 
   private async liveLinks(userId: number, channel: InboundChannel): Promise<ConvChannelLinkEntity[]> {
-    return (await this.links.linksOf(userId, channel)).filter((link) => this.instances.get(channel, link.instance) !== undefined);
+    return (await this.links.linksOf(userId, channel)).filter((link) => serves(this.instances.get(channel, link.instance), userId));
   }
 
   /** The link a send goes to: the instance preferred, else the oldest; an `address` given is exact (hers, or nothing). */

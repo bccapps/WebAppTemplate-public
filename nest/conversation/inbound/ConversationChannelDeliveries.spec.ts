@@ -92,6 +92,13 @@ describe('ConversationChannelDeliveries', () => {
     for (const chunk of long.chunks) expect(chunk.length).toBeLessThanOrEqual(2000);
   });
 
+  it('Discord: nothing goes to a person through a bot that is somebody else\'s own', async () => {
+    const { deliveries, seen } = build([{ instance: '100000000000000001', address: 'user:100000000000000002' }], []);
+    (deliveries as unknown as { instances: { get: unknown } }).instances.get = () => ({ ownerUserId: 8 });
+    expect(await deliveries.sendText({ userId: 7, channel: 'discord', key: 'k', text: 'x' })).toMatchObject({ status: 'skipped', code: 'NO_LINK' });
+    expect([await deliveries.reachable(7, 'discord'), seen]).toEqual([false, []]);
+  });
+
   it('Discord: a token of ANOTHER application (the poll\'s finding) sends nothing: nothing reaches the delivery host', async () => {
     const asked: string[] = [];
     const fleet = { sendRefusal: async (instance: string) => (asked.push(instance), 'OTHER_APP') } as unknown as DiscordFleet;

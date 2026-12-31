@@ -30,8 +30,9 @@ const NEW_ROW = { pollOffset: null, pollToken: null, leaseOwner: null, leaseUnti
 /**
  * The shared polling state of the connector instances (`conv_connector_state`): the poll lease, the offset, the health. Every write is ONE
  * conditional statement (portable SQL on Postgres and SQLite, no advisory lock, no transaction held):
- *  - the lease is taken by `INSERT … ON CONFLICT DO NOTHING` then `UPDATE … WHERE lease_owner = me OR lease_owner IS NULL OR lease_until <= now`: of
- *    two workers racing for a free or expired lease, the row's lock lets one UPDATE through and the other re-reads the new owner and matches nothing;
+ *  - the lease is taken by `UPDATE … WHERE lease_owner = me OR lease_owner IS NULL OR lease_until <= now`: of two workers racing for a free or expired lease, the
+ *    row's lock lets one UPDATE through and the other re-reads the new owner and matches nothing. The row is created (`INSERT … ON CONFLICT DO NOTHING`) only when
+ *    there is none: the owner of a line takes its lease in one write, a worker that waits for it writes nothing;
  *  - renewing, advancing the offset and reporting health only match the row the caller owns (`lease_owner = me`): a worker that lost its lease writes nothing;
  *  - the offset only ever goes UP (`CASE WHEN poll_offset IS NULL OR poll_offset < :offset …`): a replay of an old batch never lowers it, EXCEPT
  *    when it is STALE: after a week without an update Telegram restarts its ids at a random number, so an offset whose `last_update_at` is older
@@ -45,12 +46,18 @@ export class ConnectorStateStore {
 
   /** Takes (or renews) the poll lease of `(channel, instance)` for `owner` until `now + ttlMs`; false while another live owner holds it. */
   async tryLease(channel: string, instance: string, owner: string, now: number, ttlMs: number): Promise<boolean> {
+    if (await this.takeLease(channel, instance, owner, now, ttlMs)) return true;
+    if ((await this.rows.count({ where: { channel, instance } })) > 0) return false;
     await this.rows
       .createQueryBuilder()
       .insert()
       .values({ channel, instance, ...NEW_ROW, lastUpdateAt: now, updatedAt: now })
       .orIgnore()
       .execute();
+    return this.takeLease(channel, instance, owner, now, ttlMs);
+  }
+
+  private async takeLease(channel: string, instance: string, owner: string, now: number, ttlMs: number): Promise<boolean> {
     const taken = await this.rows
       .createQueryBuilder()
       .update()
@@ -163,6 +170,11 @@ export class ConnectorStateStore {
   /** The row of an instance (the health screen), or null. */
   async stateOf(channel: string, instance: string): Promise<ConvConnectorStateEntity | null> {
     return this.rows.findOne({ where: { channel, instance } });
+  }
+
+  /** The rows of every instance of a channel, in one read. */
+  async statesOf(channel: string): Promise<ConvConnectorStateEntity[]> {
+    return this.rows.find({ where: { channel } });
   }
 
   /**

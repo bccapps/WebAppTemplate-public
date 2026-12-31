@@ -11,7 +11,10 @@ import type { DiscordFailure } from './discordApi.js';
 export interface DiscordApplication {
     readonly id: string;
     readonly name: string;
-    /** The Discord account that created it; null for a team's application (nobody in particular). */
+    /**
+     * The Discord account that created it; null for a team's application (nobody in particular). `name` is its unique handle (« @name », `name#1234` for an account that still has
+     * a number), never the display name: anybody may take somebody else's, and this name is what a person is asked to recognise as theirs.
+     */
     readonly owner: {
         readonly id: string;
         readonly name: string;

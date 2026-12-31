@@ -10,11 +10,16 @@ const CONTENT_LIMITED = 1 << 19;
 const MAX_NAME = 100;
 const MALFORMED = { ok: false, status: 200, kind: 'OTHER' };
 const nameOf = (value) => (typeof value === 'string' ? [...value].slice(0, MAX_NAME).join('') : '');
+const LEGACY_NUMBER = /^(?!0+$)\d{1,4}$/;
+function handleOf({ username, discriminator }) {
+    const name = nameOf(username);
+    return name !== '' && typeof discriminator === 'string' && LEGACY_NUMBER.test(discriminator) ? `${name}#${discriminator}` : name;
+}
 function ownerOf(body) {
     const owner = body.owner;
     if ((body.team !== null && body.team !== undefined) || typeof owner !== 'object' || owner === null || !(0, ids_js_1.isSnowflake)(owner.id))
         return null;
-    return { id: owner.id, name: nameOf(owner.global_name) || nameOf(owner.username) };
+    return { id: owner.id, name: handleOf(owner) };
 }
 function applicationOf(body) {
     if (!(0, ids_js_1.isSnowflake)(body.id))

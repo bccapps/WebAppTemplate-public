@@ -17,10 +17,11 @@ import type { ConversationDirectory } from '../ports';
 import { MemoryLog, useTestKeyEnv } from '../testing/conversationHarness';
 import { DISCORD_APP, DISCORD_FRIEND, DISCORD_OTHER_SALON, DISCORD_SALON, DISCORD_SERVER, DISCORD_USER, DISCORD_VOICE_ROOM, FakeSalonsHost, FakeVoiceSalonsHost } from '../testing/discordGateway.testkit';
 import { DiscordSalons, isSalonAddress, type DiscordSalonsHost } from './DiscordSalons';
+import type { InboundInstances } from './InboundInstances';
 
 const ALICE = 7;
 
-function build() {
+function build(owner?: number) {
   useTestKeyEnv();
   const keys = new ConversationKeyService();
   const log = new MemoryLog();
@@ -33,7 +34,8 @@ function build() {
     },
   } as unknown as ConversationLinkService;
   const directory: ConversationDirectory = { isActive: async (userId) => !world.inactive.has(userId), isAdmin: async () => false };
-  return { salons: new DiscordSalons(links, keys, directory, log), log, world };
+  const instances = { get: (_channel: string, instance: string) => (instance === DISCORD_APP ? { ownerUserId: owner } : undefined) } as unknown as InboundInstances;
+  return { salons: new DiscordSalons(links, keys, directory, log, instances), log, world };
 }
 
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -85,6 +87,13 @@ describe('DiscordSalons', () => {
     world.down = true;
     await expect(salons.linkedAs(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
     await expect(salons.userOf(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
+  });
+
+  it('on a bot that is somebody\'s own, only its owner is known: a link of anybody else is nobody', async () => {
+    expect(await build(ALICE).salons.linkedAs(DISCORD_APP, DISCORD_USER)).toBe(ALICE);
+    const { salons } = build(8);
+    expect(await salons.linkedAs(DISCORD_APP, DISCORD_USER)).toBeNull();
+    expect(await salons.userOf(DISCORD_APP, DISCORD_USER)).toBeNull();
   });
 
   it('asks for voice only once a host hears it, and tells the presences to those that do', async () => {

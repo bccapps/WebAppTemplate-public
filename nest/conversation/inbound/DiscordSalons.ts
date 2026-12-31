@@ -7,11 +7,12 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { isSnowflake, parseAddress, userRawId, type ServerChange, type VoicePresence } from '../core/connectors/discord/cjs';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationLinkService } from '../links/ConversationLinkService';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
+import { InboundInstances } from './InboundInstances';
 
 const DISCORD = 'discord';
 
@@ -57,6 +58,8 @@ export class DiscordSalons {
     private readonly keys: ConversationKeyService,
     @Inject(CONVERSATION_DIRECTORY) private readonly directory: ConversationDirectory,
     @Inject(CONVERSATION_LOG) private readonly log: ConversationLog,
+    /** Whose own each bot is. Absent: nobody's. */
+    @Optional() private readonly instances?: InboundInstances,
   ) {}
 
   /** Adds the app's host; returns the function that removes it. */
@@ -83,12 +86,14 @@ export class DiscordSalons {
   }
 
   /**
-   * The hub user linked as this Discord user on this bot (keyed reference of the code link), WHATEVER the state of their account, or null. A read that fails THROWS: a caller that
-   * acts on « nobody » (leaves a server) must not take a database that is down for an answer.
+   * The hub user linked as this Discord user on this bot (keyed reference of the link), WHATEVER the state of their account, or null; on a bot that has an owner, the owner only. A
+   * read that fails THROWS: a caller that acts on « nobody » (leaves a server) must not take a database that is down for an answer.
    */
   async linkedAs(instance: string, discordUserId: string): Promise<number | null> {
     if (!isSnowflake(discordUserId)) return null;
-    return (await this.links.linkOfSender(DISCORD, instance, this.keys.refHasher().ref(DISCORD, userRawId(discordUserId))))?.userId ?? null;
+    const userId = (await this.links.linkOfSender(DISCORD, instance, this.keys.refHasher().ref(DISCORD, userRawId(discordUserId))))?.userId ?? null;
+    const owner = this.instances?.get(DISCORD, instance)?.ownerUserId;
+    return owner === undefined || owner === userId ? userId : null;
   }
 
   /**

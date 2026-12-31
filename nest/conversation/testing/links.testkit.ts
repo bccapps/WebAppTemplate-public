@@ -572,5 +572,17 @@ export function describeLinks(name: string, database: () => HarnessDatabase): vo
       expect(await rig.states.tryLease('telegram', '90', 'worker-c', rig.clock.now + 60_000, 60_000)).toBe(true);
       expect(await rig.states.renew('telegram', '90', 'worker-a', rig.clock.now + 60_001, 60_000)).toBe(false);
     });
+
+    it('the owner of a line takes its lease again in one write; who waits for it changes nothing', async () => {
+      const { states, clock } = rig;
+      expect(await states.tryLease('telegram', '91', 'worker-a', clock.now, 60_000)).toBe(true);
+      const queries = jest.spyOn(db.dataSource, 'createQueryRunner');
+      expect(await states.tryLease('telegram', '91', 'worker-a', clock.now + 1_000, 60_000)).toBe(true);
+      expect(queries).toHaveBeenCalledTimes(1);
+      expect(await states.tryLease('telegram', '91', 'worker-b', clock.now + 2_000, 60_000)).toBe(false);
+      const [row] = await states.statesOf('telegram');
+      expect(row).toMatchObject({ instance: '91', leaseOwner: 'worker-a' });
+      expect(await states.statesOf('discord')).toEqual([]);
+    });
   });
 }

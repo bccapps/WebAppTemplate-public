@@ -27,6 +27,7 @@ import {
   discordSalonMessage, discordSalonPress, fakeDiscordToken, type DiscordEvent,
 } from '../testing/discordGateway.testkit';
 import { DiscordSalons } from './DiscordSalons';
+import type { InboundInstances } from './InboundInstances';
 import { resolveInboundOptions } from './inboundOptions';
 import { ConversationReadReceipts, type ChannelReadEvent } from './ConversationReadReceipts';
 import { InboundLinkCodeHandler, InboundUpdateRouter, UNKNOWN_SALON_TRACE_MS, labelOf, type InboundIdentity, type InboundUpdateHandler } from './InboundUpdateRouter';
@@ -53,6 +54,10 @@ interface World {
   touchFails?: boolean;
   /** Discord: the app's side of the salons (absent: an app that opens none). */
   salons?: FakeSalonsHost;
+  /** Discord: whose own the bot is (absent: the operator's). */
+  botOwner?: number;
+  /** Discord: false when the app makes the links itself. */
+  discordCodes?: boolean;
 }
 
 function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindows, reads?: (input: ReadByInput) => Array<{ conversationId: string; subjects: string[] }>) {
@@ -82,8 +87,9 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
   const salons = new DiscordSalons(links, keys, directory, log);
   if (world.salons !== undefined) salons.register(world.salons);
   const receipts = new ConversationReadReceipts(links, refs, directory, log);
+  const instances = { get: () => ({ ownerUserId: world.botOwner }) } as unknown as InboundInstances;
   const router = new InboundUpdateRouter(
-    new InboundLinkCodeHandler(links, log),
+    new InboundLinkCodeHandler(links, log, { discordCodes: world.discordCodes ?? true }),
     links,
     refs,
     targets,
@@ -96,6 +102,7 @@ function build(world: World, handlerTimeoutMs = 30_000, windows?: WhatsAppWindow
     windows,
     salons,
     receipts,
+    instances,
   );
   const ref = (channel: string, raw: string) => keys.refHasher().ref(channel, raw);
   return { router, keys, traces, ref, receipts };
@@ -220,6 +227,28 @@ describe('InboundUpdateRouter — Discord (lot C9.3)', () => {
     expect(await router.contextFor('discord', discord, 'poll', 1).identityOf(updates[0])).toEqual({ userId: ALICE, source: 'code', linkId: 'd1', address });
   });
 
+  it('an app that makes the links itself: a code typed to the bot links nobody and is a message like any other', async () => {
+    const world: World = { ...empty(), discordCodes: false };
+    const { router, keys } = build(world);
+    let ran = 0;
+    router.register({ handle: () => (ran += 1, true) });
+    const { discord, updates } = await discordPolled(keys, discordDm(`link ${CODE}`));
+    expect(await router.dispatch(updates[0], router.contextFor('discord', discord, 'poll', 1))).toBe('handled');
+    expect([world.redeemed, ran]).toEqual([[], 1]);
+  });
+
+  it('a bot that is somebody\'s own knows its owner alone: a link of anybody else on it, by a race or left behind, is nobody', async () => {
+    const world: World = { ...empty(), botOwner: ALICE };
+    const { router, keys, ref } = build(world);
+    const linked = (userId: number) => ({ id: 'd1', channel: 'discord', instance: DISCORD_APP, userId, senderRef: ref('discord', userRawId(DISCORD_USER)), address: `user:${DISCORD_USER}` }) as ConvChannelLinkEntity;
+    const { discord, updates } = await discordPolled(keys, discordDm('hello'), discordPress('x1.payload'));
+    const context = router.contextFor('discord', discord, 'poll', 1);
+    world.links = [linked(8)];
+    for (const update of updates) expect(await context.identityOf(update)).toBeNull();
+    world.links = [linked(ALICE)];
+    for (const update of updates) expect(await context.identityOf(update)).toMatchObject({ userId: ALICE });
+  });
+
   it('a message handed over again (a new owner resuming the session) runs nothing again: DUPLICATE_UPDATE', async () => {
     const { router, keys, traces } = build(empty());
     let ran = 0;
@@ -296,6 +325,13 @@ describe('InboundUpdateRouter — Discord\'s salons: a channel obeys the person 
     const { say, reached } = open();
     await say(1, discordSalonPress('x1.payload'), discordPress('x1.payload'));
     expect(reached.map((identity) => [identity?.userId, identity?.address, identity?.place])).toEqual([[ALICE, HERS, DISCORD_SALON], [ALICE, HERS, undefined]]);
+  });
+
+  it('on a bot that is somebody else\'s own, her salon obeys nobody, her link and the app\'s row notwithstanding', async () => {
+    const { say, reached, codes, world } = open();
+    world.botOwner = BOB;
+    await say(1, discordSalonMessage('hello'), discordSalonPress('x1.payload'));
+    expect([reached, codes()]).toEqual([[], ['NOT_SALON_OWNER', 'NOT_SALON_OWNER']]);
   });
 
   it('her link removed, or her account no longer active, while the salon lives: she is not heard there any more', async () => {
