@@ -8,7 +8,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { isSnowflake, parseAddress, userRawId, type ServerChange } from '../core/connectors/discord/cjs';
+import { isSnowflake, parseAddress, userRawId, type ServerChange, type VoicePresence } from '../core/connectors/discord/cjs';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { ConversationLinkService } from '../links/ConversationLinkService';
 import { CONVERSATION_DIRECTORY, CONVERSATION_LOG, type ConversationDirectory, type ConversationLog } from '../ports';
@@ -31,6 +31,12 @@ export interface DiscordSalonsHost {
    * twice for one: an app that answers does so rarely, and says nothing private.
    */
   unread(instance: string, salon: string): void;
+  /**
+   * Somebody other than the bot entered a voice channel of a server the bot is in, moved, or left (`channel: null`); any server, anybody: whose channel and who may be heard is the
+   * app's to judge. Told by the process that reads the line. Not awaited, must not throw. Given by a host registered before the application is up (`onModuleInit`): a line asks
+   * Discord for voice only then, when it is built.
+   */
+  voice?(instance: string, presence: VoicePresence): void;
 }
 
 /** A bare snowflake: a channel (a salon; for a press, the direct message's too), as opposed to `user:<id>`, a person. */
@@ -105,6 +111,15 @@ export class DiscordSalons {
 
   unread(instance: string, salon: string): void {
     this.tell(instance, 'unread', (host) => host.unread(instance, salon));
+  }
+
+  /** Whether a host hears voice presences: a line built then asks Discord for them. */
+  hearsVoice(): boolean {
+    return this.hosts.some((host) => host.voice !== undefined);
+  }
+
+  voice(instance: string, presence: VoicePresence): void {
+    this.tell(instance, 'voice', (host) => host.voice?.(instance, presence));
   }
 
   /** Every host, now, each on its own: a throw (or the rejection of a host that answers a promise) is swallowed and traced. */

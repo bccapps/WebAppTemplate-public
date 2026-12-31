@@ -18,7 +18,7 @@ export declare function botUserIdOf(token: string): string | null;
 /** The spacing lane of a call (the `HttpClient`'s `sourceId`): messages are spaced together, acknowledgements apart. */
 export type DiscordLane = 'send' | 'typing' | 'answer' | 'gateway' | 'file' | 'servers';
 /** What a failed call was, chosen from fixed codes (`code` of Discord's JSON error, the status); the text is dropped. */
-export type DiscordFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CANNOT_DM_USER' | 'MISSING_ACCESS' | 'NO_PERMISSION' | 'FORBIDDEN' | 'CHANNEL_NOT_FOUND' | 'MESSAGE_GONE' | 'USER_NOT_FOUND' | 'INTERACTION_EXPIRED' | 'NOT_FOUND' | 'NO_TEXT' | 'BAD_PAYLOAD' | 'BAD_RECIPIENT' | 'MESSAGE_LOCKED' | 'SERVER_NOT_FOUND' | 'SERVER_FULL' | 'UNAVAILABLE' | 'OTHER';
+export type DiscordFailureKind = 'TOKEN_INVALID' | 'RATE_LIMITED' | 'CANNOT_DM_USER' | 'MISSING_ACCESS' | 'NO_PERMISSION' | 'FORBIDDEN' | 'CHANNEL_NOT_FOUND' | 'MESSAGE_GONE' | 'USER_NOT_FOUND' | 'INTERACTION_EXPIRED' | 'NOT_FOUND' | 'NO_TEXT' | 'BAD_PAYLOAD' | 'BAD_RECIPIENT' | 'MESSAGE_LOCKED' | 'SERVER_NOT_FOUND' | 'SERVER_FULL' | 'NOT_IN_VOICE' | 'UNAVAILABLE' | 'OTHER';
 export interface DiscordFailure {
     readonly ok: false;
     /** HTTP status (0 = no answer, then `transport` says why). */
@@ -60,6 +60,8 @@ export declare class DiscordApi {
     /** The servers the bot is in, 200 at most a page, after `after`. */
     servers(after?: string): Promise<DiscordOutcome>;
     server(server: string): Promise<DiscordOutcome>;
+    /** The voice state of one person in a server (`NOT_IN_VOICE` when they have none). */
+    voiceState(server: string, user: string): Promise<DiscordOutcome>;
     leaveServer(server: string): Promise<DiscordOutcome>;
     /** The channels of a server the bot can see. */
     salons(server: string): Promise<DiscordOutcome>;

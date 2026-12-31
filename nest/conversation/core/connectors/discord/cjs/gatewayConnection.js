@@ -25,6 +25,7 @@ const MIN_HEARTBEAT_MS = 1_000;
 const MAX_HEARTBEAT_MS = 600_000;
 const OP_DISPATCH = 0;
 const OP_HEARTBEAT = 1;
+const OP_VOICE_STATE = 4;
 const OP_RECONNECT = 7;
 const OP_INVALID_SESSION = 9;
 const OP_HELLO = 10;
@@ -83,6 +84,13 @@ class GatewayConnection {
     markReady() {
         this.#clearDeadline();
         this.#settle(true);
+    }
+    /** Asks to join or leave a voice channel (op 4), the one thing sent besides the handshake and the heartbeats; false once the connection ended. */
+    voiceState(d) {
+        if (this.#ended)
+            return false;
+        this.#send({ op: OP_VOICE_STATE, d });
+        return !this.#ended;
     }
     /** Ends the connection, once: timers cleared, the socket closed so that the session stays resumable, the cause told to the line. */
     end(cause) {

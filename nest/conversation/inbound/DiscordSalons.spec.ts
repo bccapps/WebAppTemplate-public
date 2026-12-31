@@ -15,7 +15,7 @@ import { ConversationKeyService } from '../host/ConversationKeyService';
 import type { ConversationLinkService } from '../links/ConversationLinkService';
 import type { ConversationDirectory } from '../ports';
 import { MemoryLog, useTestKeyEnv } from '../testing/conversationHarness';
-import { DISCORD_APP, DISCORD_FRIEND, DISCORD_OTHER_SALON, DISCORD_SALON, DISCORD_SERVER, DISCORD_USER, FakeSalonsHost } from '../testing/discordGateway.testkit';
+import { DISCORD_APP, DISCORD_FRIEND, DISCORD_OTHER_SALON, DISCORD_SALON, DISCORD_SERVER, DISCORD_USER, DISCORD_VOICE_ROOM, FakeSalonsHost, FakeVoiceSalonsHost } from '../testing/discordGateway.testkit';
 import { DiscordSalons, isSalonAddress, type DiscordSalonsHost } from './DiscordSalons';
 
 const ALICE = 7;
@@ -85,6 +85,22 @@ describe('DiscordSalons', () => {
     world.down = true;
     await expect(salons.linkedAs(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
     await expect(salons.userOf(DISCORD_APP, DISCORD_USER)).rejects.toThrow('database down');
+  });
+
+  it('asks for voice only once a host hears it, and tells the presences to those that do', async () => {
+    const { salons, log } = build();
+    salons.register(new FakeSalonsHost());
+    expect(salons.hearsVoice()).toBe(false);
+    const host = new FakeVoiceSalonsHost();
+    const remove = salons.register(host);
+    expect(salons.hearsVoice()).toBe(true);
+    const presence = { server: DISCORD_SERVER, user: DISCORD_USER, channel: DISCORD_VOICE_ROOM };
+    salons.voice(DISCORD_APP, presence);
+    await settled();
+    expect(host.told).toEqual([['voice', DISCORD_APP, presence]]);
+    expect(log.of('conversation.discord.salons')).toEqual([]);
+    remove();
+    expect(salons.hearsVoice()).toBe(false);
   });
 
   it('tells the host what changes, what is read and what is not; one that throws or rejects stops nothing, and the next host still hears', async () => {

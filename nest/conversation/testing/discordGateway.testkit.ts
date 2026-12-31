@@ -12,7 +12,7 @@
 
 import { jest } from '@jest/globals';
 import type { HttpClient, HttpRequest, HttpResponse } from '../core/connectors/core/cjs';
-import { API_BASE, POLL_WAIT_MS, type GatewaySocket, type ServerChange } from '../core/connectors/discord/cjs';
+import { API_BASE, POLL_WAIT_MS, type GatewaySocket, type ServerChange, type VoicePresence } from '../core/connectors/discord/cjs';
 import type { DiscordSalonsHost } from '../inbound/DiscordSalons';
 import type { DiscordSocketFactory } from '../inbound/inboundOptions';
 
@@ -26,6 +26,7 @@ export const DISCORD_SERVER = '100000000000000020';
 export const DISCORD_SALON = '100000000000000021';
 export const DISCORD_OTHER_SALON = '100000000000000031';
 export const DISCORD_FRIEND = '100000000000000005';
+export const DISCORD_VOICE_ROOM = '100000000000000022';
 /** What the application's `flags` say when the text of the servers may be read, and the intent that asks for it. */
 export const DISCORD_CONTENT_FLAG = 1 << 19;
 const CONTENT_INTENT = 1 << 15;
@@ -99,6 +100,18 @@ export class FakeSalonsHost implements DiscordSalonsHost {
     this.told.push(['unread', instance, salon]);
   }
 }
+
+/** An app that hears voice too: its lines ask Discord for it. */
+export class FakeVoiceSalonsHost extends FakeSalonsHost {
+  voice(instance: string, presence: VoicePresence): void {
+    this.told.push(['voice', instance, presence]);
+  }
+}
+
+/** Somebody entering (or leaving, `null`) a voice channel of the person's server. */
+export const discordVoiceState = (channel: string | null, user = DISCORD_USER): DiscordEvent => ({
+  t: 'VOICE_STATE_UPDATE', d: { guild_id: DISCORD_SERVER, user_id: user, channel_id: channel, session_id: 'voice-session' },
+});
 
 /** A button of one of the bot's messages, pressed by the person in her direct message. */
 export function discordPress(customId: string): DiscordEvent {
@@ -216,7 +229,7 @@ export class FakeDiscordGateway implements DiscordSocketFactory {
     const session: Session = { seq: 1, events: [], socket };
     this.sessions.set(id, session);
     this.latest = session;
-    socket.frame(0, { session_id: id, resume_gateway_url: `wss://${RESUME_HOST}`, application: { id: this.applicationId } }, 'READY', 1);
+    socket.frame(0, { session_id: id, resume_gateway_url: `wss://${RESUME_HOST}`, application: { id: this.applicationId }, user: { id: this.applicationId } }, 'READY', 1);
   }
 
   private resume(socket: FakeDiscordSocket, d: Record<string, unknown>): void {
@@ -257,6 +270,7 @@ export class FakeDiscordRest implements HttpClient {
       if (this.gatewayStatus !== 200) return answer(this.gatewayStatus, { message: 'refused', code: 0 });
       return answer(200, { url: 'wss://gateway.discord.gg', shards: 1, session_start_limit: { total: 1000, remaining: this.remaining, reset_after: 1000, max_concurrency: 1 } });
     }
+    if (path === '/users/@me') return answer(200, { id: DISCORD_APP });
     if (path === '/applications/@me') return answer(200, { id: DISCORD_APP, flags: this.flags });
     if (path.startsWith('/interactions/')) return { status: 204, body: '', headers: {} };
     if (path === '/users/@me/channels') return answer(200, { id: DISCORD_DM, type: 1 });

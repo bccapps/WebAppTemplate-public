@@ -39,14 +39,17 @@ import {
   DISCORD_SERVER,
   DISCORD_SESSION,
   DISCORD_USER,
+  DISCORD_VOICE_ROOM,
   FakeDiscordGateway,
   FakeDiscordRest,
   FakeSalonsHost,
+  FakeVoiceSalonsHost,
   RESUME_HOST,
   discordDm,
   discordOwnMessage,
   discordPress,
   discordSalonMessage,
+  discordVoiceState,
   discordWaits,
   fakeDiscordToken,
   type DiscordWaits,
@@ -70,6 +73,8 @@ export interface DiscordRig {
   router: RecordingRouter;
   /** The app's side of the salons, as this process tells it. */
   salons: FakeSalonsHost;
+  /** The module's door to the apps' salons hosts. */
+  door: DiscordSalons;
   log: MemoryLog;
   registered: Connector[];
   unregistered: string[];
@@ -113,7 +118,7 @@ export async function buildDiscordRig(db: OpenDatabase, shared?: DiscordShared):
   fleet.clock = () => common.clock.now;
   await instances.start();
   await fleet.begin();
-  return { fleet, instances, states, router, salons, log, registered, unregistered, options, shared: common };
+  return { fleet, instances, states, router, salons, door, log, registered, unregistered, options, shared: common };
 }
 
 const until = async (done: () => boolean): Promise<void> => {
@@ -430,7 +435,7 @@ export function describeDiscordFleet(name: string, database: () => HarnessDataba
     });
 
     describe('salons', () => {
-      const [DIRECT, WITH_SERVERS, CONTENT] = [1 << 12, (1 << 12) | (1 << 0) | (1 << 9), 1 << 15];
+      const [DIRECT, WITH_SERVERS, CONTENT, VOICE] = [1 << 12, (1 << 12) | (1 << 0) | (1 << 9), 1 << 15, 1 << 7];
       const intentsAsked = () => gateway().sockets.flatMap((socket) => socket.sent.filter((frame) => frame.op === 2).map((frame) => frame.d.intents));
       const salonTraces = () => rig.log.of('conversation.discord.salons').map(({ outcome, fields }) => [outcome, fields]);
       const ignoredTraces = () => rig.log.of('conversation.channel.discord.inbound').filter((trace) => String(trace.fields.code).startsWith('IGNORED_')).map((trace) => trace.fields.code);
@@ -473,6 +478,8 @@ export function describeDiscordFleet(name: string, database: () => HarnessDataba
         expireLease();
         const other = await otherWorker();
         expect(await tick(other)).toMatchObject({ status: 'polled' });
+        // A RESUME (op 6), and the app is told all the same: when to read who is already in a voice channel.
+        expect(gateway().sockets.at(-1)?.sent[0]?.op).toBe(6);
         expect(other.salons.told).toEqual([['reading', DISCORD_APP, { content: true }]]);
       });
 
@@ -496,6 +503,28 @@ export function describeDiscordFleet(name: string, database: () => HarnessDataba
         gateway().push(discordSalonMessage(''));
         await tick();
         expect(rig.salons.told).toEqual([['reading', DISCORD_APP, { content: true }]]);
+      });
+
+      it('a host that hears voice makes the line ask for it: it is told who enters and leaves, and the line of this process gives a voice adapter', async () => {
+        rig.salons.told.length = 0;
+        const host = new FakeVoiceSalonsHost();
+        rig.door.register(host);
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toBeNull();
+        await openSalons();
+        await tick();
+        gateway().push(discordVoiceState(DISCORD_VOICE_ROOM), discordVoiceState(null));
+        expect(await tick()).toMatchObject({ status: 'polled', updates: 0 });
+        expect(intentsAsked()).toEqual([WITH_SERVERS | CONTENT | VOICE]);
+        expect(host.told.filter(([what]) => what === 'voice')).toEqual([
+          ['voice', DISCORD_APP, { server: DISCORD_SERVER, user: DISCORD_USER, channel: DISCORD_VOICE_ROOM }],
+          ['voice', DISCORD_APP, { server: DISCORD_SERVER, user: DISCORD_USER, channel: null }],
+        ]);
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toEqual(expect.any(Function));
+        await rig.fleet.stop();
+        expect(rig.instances.voiceAdapter(DISCORD_APP, DISCORD_SERVER)).toBeNull();
+        const traces = rig.log.of('conversation.discord.voice').map(({ outcome, fields }) => [outcome, fields.code]);
+        expect(traces).toEqual([['info', 'NO_LINE'], ['ok', 'LISTENING'], ['info', 'NO_LINE']]);
+        expect(JSON.stringify(rig.log.records)).not.toContain(DISCORD_USER);
       });
 
       it('the text refused by Discord although its flags allowed it: CONTENT_REFUSED, not final; the next line does without and says so', async () => {

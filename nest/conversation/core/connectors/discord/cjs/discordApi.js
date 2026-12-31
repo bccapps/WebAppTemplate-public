@@ -21,12 +21,12 @@ function botUserIdOf(token) {
     const id = Buffer.from(token.split('.')[0] ?? '', 'base64url').toString('latin1');
     return (0, ids_js_1.isSnowflake)(id) ? id : null;
 }
-/** The JSON `code`s of Discord's errors this connector tells apart (docs.discord.com topics/opcodes-and-status-codes, read 2026-11-29). */
+/** The JSON `code`s of Discord's errors this connector tells apart (docs.discord.com topics/opcodes-and-status-codes, read 2026-11-29; 10065 2026-12-31). */
 const CODE_KINDS = new Map([
     [10003, 'CHANNEL_NOT_FOUND'], [10004, 'SERVER_NOT_FOUND'], [30013, 'SERVER_FULL'], [10008, 'MESSAGE_GONE'], [10013, 'USER_NOT_FOUND'], [10015, 'INTERACTION_EXPIRED'],
     [10062, 'INTERACTION_EXPIRED'], [50001, 'MISSING_ACCESS'], [50005, 'MESSAGE_LOCKED'], [50006, 'NO_TEXT'],
     [50007, 'CANNOT_DM_USER'], [50278, 'CANNOT_DM_USER'], [50013, 'NO_PERMISSION'], [50027, 'INTERACTION_EXPIRED'], [50033, 'BAD_RECIPIENT'],
-    [50035, 'BAD_PAYLOAD'], [130000, 'UNAVAILABLE'],
+    [50035, 'BAD_PAYLOAD'], [10065, 'NOT_IN_VOICE'], [130000, 'UNAVAILABLE'],
 ]);
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -127,6 +127,10 @@ class DiscordApi {
     }
     server(server) {
         return this.#call({ method: 'GET', path: `/guilds/${server}`, lane: 'servers', idempotent: true, bot: true });
+    }
+    /** The voice state of one person in a server (`NOT_IN_VOICE` when they have none). */
+    voiceState(server, user) {
+        return this.#call({ method: 'GET', path: `/guilds/${server}/voice-states/${user}`, lane: 'servers', idempotent: true, bot: true });
     }
     leaveServer(server) {
         return this.#call({ method: 'DELETE', path: `/users/@me/guilds/${server}`, lane: 'servers', idempotent: true, bot: true });

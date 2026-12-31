@@ -12,6 +12,8 @@ import type { GatewayEvent } from './gateway.js';
 export declare const GATEWAY_INTENTS: number;
 /** `DIRECT_MESSAGES`, `GUILDS` (1 << 0) and `GUILD_MESSAGES` (1 << 9): none is privileged. */
 export declare const SERVER_INTENTS: number;
+/** `GUILD_VOICE_STATES` (1 << 7): not privileged; asked for only with `servers.onVoice`. */
+export declare const VOICE_INTENT: number;
 /** `MESSAGE_CONTENT` (1 << 15): privileged. */
 export declare const CONTENT_INTENT: number;
 /** How often a session that does not carry what the line wants is looked at again (the text of the servers may have been allowed since). */
@@ -43,7 +45,7 @@ export declare class SessionIntents {
     #private;
     /** What the last Identify asked for. */
     asked: number;
-    constructor(api: DiscordApi, clock: () => number, servers: boolean);
+    constructor(api: DiscordApi, clock: () => number, servers: boolean, voice?: boolean);
     /** Before an Identify. A doubt (Discord did not say) asks for the text: a refusal is told apart and costs one connection. */
     choose(): Promise<void>;
     /** Whether a session that carries `intents` should be replaced by a new one, now. */

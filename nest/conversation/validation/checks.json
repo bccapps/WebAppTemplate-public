@@ -1318,6 +1318,28 @@
       ]
     },
     {
+      "id": "conversation.discord.voice",
+      "module": "conversation",
+      "title": "La ligne n'écoute la voix que pour une app qui l'entend ; l'adaptateur vocal vient de la ligne de ce processus",
+      "description": "InboundInstances : une ligne construite pour une application à salons dont un hôte a `voice` demande à Discord les états vocaux (ok LISTENING). `voiceAdapter(instance, serveur)` sans ligne utilisable dans ce processus (arrêtée, tenue ailleurs, voix non demandée, identifiant mal formé) rend null (info NO_LINE). Les présences vont à l'hôte, qui juge à qui est le salon. Jamais un utilisateur, un serveur, un canal, ni le jeton ou l'adresse du serveur vocal.",
+      "scenario": "Un hub avec l'app vocale démarre sa ligne Discord ; la personne entre dans le salon vocal de son serveur ; un processus qui ne tient pas la ligne demande un adaptateur.",
+      "expect": {
+        "traces": [
+          "conversation.discord.voice"
+        ],
+        "outcome": "ok"
+      },
+      "severity": "high",
+      "since": "2026-12-31",
+      "fields": {
+        "code": "string",
+        "instance": "string"
+      },
+      "mustNotHappen": [
+        "conversation.discord.voice:violation"
+      ]
+    },
+    {
       "id": "conversation.channel.discord.delivered",
       "module": "conversation",
       "title": "Une livraison à une personne sur Discord part vers SA liaison, réservée une fois",

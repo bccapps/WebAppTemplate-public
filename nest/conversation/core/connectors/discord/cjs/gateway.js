@@ -4,6 +4,8 @@ exports.DiscordGatewayLine = exports.MAX_SERVER_CHARS = exports.MAX_SERVER_EVENT
 const gatewayConnection_js_1 = require("./gatewayConnection.js");
 const gatewayIntents_js_1 = require("./gatewayIntents.js");
 const gatewaySession_js_1 = require("./gatewaySession.js");
+const ids_js_1 = require("./ids.js");
+const voice_js_1 = require("./voice.js");
 /** Under this many Identify calls left for the day, the line stops asking (Discord resets the token at 0). */
 exports.MIN_IDENTIFIES_LEFT = 50;
 /** A session that ends sooner than this counts as dying young (the next Identify waits longer). */
@@ -32,6 +34,7 @@ class DiscordGatewayLine {
     #o;
     #token;
     #intents;
+    #voice;
     #waiters = new Set();
     #buffer = [];
     #chars = 0;
@@ -52,8 +55,23 @@ class DiscordGatewayLine {
         const { token, ...rest } = options;
         this.#token = token;
         this.#o = rest;
-        this.#intents = new gatewayIntents_js_1.SessionIntents(rest.api, rest.clock, rest.servers !== undefined);
+        this.#intents = new gatewayIntents_js_1.SessionIntents(rest.api, rest.clock, rest.servers !== undefined, rest.servers?.onVoice !== undefined);
+        this.#voice = this.#voiceOf(rest);
         this.#session = (0, gatewaySession_js_1.parsePosition)(options.position);
+    }
+    #voiceOf({ api, clock, servers }) {
+        const onVoice = servers?.onVoice;
+        if (onVoice === undefined)
+            return null;
+        return new voice_js_1.DiscordVoice({
+            api, clock, onVoice,
+            send: (request) => this.#readyAt !== null && this.#connection !== null && this.#connection.voiceState(request),
+            onDropped: () => void (this.#dropped += 1),
+        });
+    }
+    /** What a voice library joins a channel of `server` with; null when voice is not read, the line is over, or the id is not one. */
+    voiceAdapter(server) {
+        return this.#voice === null || this.#fatal !== null || !(0, ids_js_1.isSnowflake)(server) ? null : this.#voice.adapter(server);
     }
     /**
      * Where another process may resume without losing or repeating anything, when the host is done with the first `handled` events of the last drain
@@ -90,6 +108,9 @@ class DiscordGatewayLine {
     }
     /** FINAL: the connection ended (its session stays resumable), nothing drained any more (`position()` stays before what was not: a later line gets it again), waiting drains released. */
     close() {
+        // Before the connection goes: a host told that its voice is over may still ask to leave the channel.
+        this.#voice?.destroyAdapters();
+        this.#voice?.stop();
         const connection = this.#connection;
         this.#fatal = 'LINE_CLOSED';
         this.#connection = null;
@@ -127,6 +148,8 @@ class DiscordGatewayLine {
         const target = session === null ? await this.#mayIdentify() : { host: session.host };
         if (typeof target === 'string')
             return target;
+        if (session !== null && this.#voice !== null && !(await this.#voice.knowBot()))
+            return 'GATEWAY_UNREACHABLE';
         if (this.#fatal !== null)
             return this.#fatal;
         this.#failure = null;
@@ -156,6 +179,8 @@ class DiscordGatewayLine {
         return { host: (0, gatewaySession_js_1.gatewayHostOf)(url) ?? (0, gatewaySession_js_1.gatewayHostOf)(gatewaySession_js_1.DEFAULT_GATEWAY_URL) ?? '' };
     }
     #identify() {
+        // Not a resume: whatever was joined belonged to the session before.
+        this.#voice?.destroyAdapters();
         this.#identifyAt = this.#o.clock() + IDENTIFY_SPACING_MS;
         return { op: 2, d: { token: this.#token, intents: this.#intents.asked, properties: { os: process.platform, browser: 'vx-conversation-core', device: 'vx-conversation-core' } } };
     }
@@ -166,6 +191,7 @@ class DiscordGatewayLine {
             return this.#onReady(event, connection);
         if (this.#session !== null)
             this.#session = { ...this.#session, seq: Math.max(this.#session.seq, event.s) };
+        this.#voice?.dispatch(event);
         if (event.t === 'RESUMED')
             return this.#started(connection);
         if (READ_EVENTS.has(event.t))
@@ -178,17 +204,20 @@ class DiscordGatewayLine {
     #onReady(event, connection) {
         if (idOf(event.d.application) !== this.#o.applicationId) {
             this.#fatal = 'OTHER_APP';
+            this.#voice?.destroyAdapters();
             return connection.end({ why: 'local' });
         }
         const { session_id: id, resume_gateway_url: resume } = event.d;
         const host = (0, gatewaySession_js_1.gatewayHostOf)(resume) ?? (0, gatewaySession_js_1.gatewayHostOf)(gatewaySession_js_1.DEFAULT_GATEWAY_URL);
         this.#session = (0, gatewaySession_js_1.isSessionId)(id) && host !== null ? { id, seq: event.s, host, intents: this.#intents.asked } : null;
+        this.#voice?.ready(event.d);
         this.#started(connection);
     }
     #started(connection) {
         this.#readyAt = this.#o.clock();
         this.#resumeFailures = 0;
         connection.markReady();
+        this.#voice?.flush();
     }
     #keep(event) {
         if (this.#buffer.length >= MAX_BUFFERED_EVENTS || this.#chars + event.size > MAX_BUFFERED_CHARS || this.#crowded(event)) {
@@ -243,6 +272,8 @@ class DiscordGatewayLine {
             return;
         }
         this.#fatal ??= FATAL_CLOSES.get(end.code) ?? null;
+        if (this.#fatal !== null)
+            this.#voice?.destroyAdapters();
         if (SESSION_CLOSES.has(end.code)) {
             this.#failure = 'SESSION_INVALID';
             this.#session = null;

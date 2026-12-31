@@ -97,6 +97,10 @@ class DiscordConnector {
     readsContent() {
         return this.#line?.readsContent() ?? null;
     }
+    /** What a voice library (@discordjs/voice) joins a channel of `server` with; null without a line that reads voice (`servers.onVoice`), or for a bad id. */
+    voiceAdapter(server) {
+        return this.#line?.voiceAdapter(server) ?? null;
+    }
     /** FINAL: ends the Gateway connection; Discord keeps the session a few minutes for the next one. */
     closeGateway() {
         this.#line?.close();

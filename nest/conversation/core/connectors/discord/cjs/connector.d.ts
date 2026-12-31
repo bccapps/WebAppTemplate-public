@@ -11,6 +11,7 @@ import type { InteractionNotices } from './answers.js';
 import type { AttachmentFetch, FetchAttachmentOptions } from './files.js';
 import type { GatewaySocketFactory } from './gatewayConnection.js';
 import type { ServerChange } from './gatewayIntents.js';
+import type { VoiceAdapterCreator, VoicePresence } from './voice.js';
 import type { GatewayBatch } from './messages.js';
 import type { PollHealth } from './poller.js';
 import { DiscordServers } from './servers.js';
@@ -36,9 +37,11 @@ export interface DiscordGatewayOptions {
      * Given: SALONS. What people write in the servers the bot is in is read too (`reply.address` = the channel), any server and any author: the host decides
      * which channel counts and who may speak there. `onChange` hints that a server or a channel changed (told as it arrives, perhaps lost with a session:
      * the host also looks by itself). Must not throw. Absent: direct messages only, and nothing said in a server is even asked for.
+     * `onVoice`: who is in the voice channels of those servers too (`voice.ts`), and `voiceAdapter`; absent, no voice state is asked for. Must not throw.
      */
     readonly servers?: {
         readonly onChange?: (change: ServerChange) => void;
+        readonly onVoice?: (presence: VoicePresence) => void;
     };
 }
 export interface DiscordConnectorOptions {
@@ -86,6 +89,8 @@ export declare class DiscordConnector implements Connector {
     gatewayPosition(handled?: number): string | null;
     /** Whether what people write in the salons arrives with its text (« Message Content Intent »); null when they are not read, or before a session. */
     readsContent(): boolean | null;
+    /** What a voice library (@discordjs/voice) joins a channel of `server` with; null without a line that reads voice (`servers.onVoice`), or for a bad id. */
+    voiceAdapter(server: string): VoiceAdapterCreator | null;
     /** FINAL: ends the Gateway connection; Discord keeps the session a few minutes for the next one. */
     closeGateway(): void;
     /** The bytes of a file a person sent (`InboundEvent.input.ref`), bounded in size and time. Never throws. */

@@ -9,7 +9,7 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { InstanceRoleService } from '../../common/services/InstanceRoleService';
-import type { DiscordConnector } from '../core/connectors/discord/cjs';
+import type { DiscordConnector, VoicePresence } from '../core/connectors/discord/cjs';
 import type { ConversationRuntimeOptions } from '../conversationOptions';
 import { ConversationKeyService } from '../host/ConversationKeyService';
 import { CONVERSATION_LOG, CONVERSATION_OPTIONS, type ConversationLog } from '../ports';
@@ -105,7 +105,9 @@ export class DiscordFleet extends LineFleet<DiscordConnector> {
   }
 
   protected async build(instance: string): Promise<LineBuilt<DiscordConnector>> {
-    return this.deps.instances.discordPollConnector(instance, await this.deps.states.tokenOf(DISCORD, instance), (change) => this.salons.changed(instance, change));
+    const position = await this.deps.states.tokenOf(DISCORD, instance);
+    const onVoice = this.salons.hearsVoice() ? (presence: VoicePresence) => this.salons.voice(instance, presence) : undefined;
+    return this.deps.instances.discordPollConnector(instance, position, (change) => this.salons.changed(instance, change), onVoice);
   }
 
   protected override afterPoll(instance: string, poll: DiscordConnector): void {

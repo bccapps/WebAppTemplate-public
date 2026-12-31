@@ -10,7 +10,7 @@
 import { Inject, Injectable, Optional, type OnApplicationShutdown } from '@nestjs/common';
 import { LocaleService } from '../../common/services/LocaleService';
 import { maskKnownSecrets, type Connector, type FilePort, type HttpClient } from '../core/connectors/core/cjs';
-import { DiscordConnector, type DiscordGatewayOptions, type ServerChange } from '../core/connectors/discord/cjs';
+import { DiscordConnector, type DiscordGatewayOptions, type ServerChange, type VoiceAdapterCreator, type VoicePresence } from '../core/connectors/discord/cjs';
 import { EmailConnector, HmacInboundAdapter, type EmailSender, type LinkSigner } from '../core/connectors/email/cjs';
 import { MatrixConnector } from '../core/connectors/matrix/cjs';
 import { SignalAccountGuard, SignalConnector, connectSignalTransport, parseSignalEndpoint, type SocketTrust } from '../core/connectors/signal/cjs';
@@ -191,6 +191,8 @@ export class InboundInstances implements OnApplicationShutdown {
   private readonly tokenRefs = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private syncing: Promise<void> | null = null;
+  /** The Discord connectors that hold a line in this process (`discordPollConnector`): a voice channel is joined through them. */
+  private readonly discordLines = new Map<string, DiscordConnector>();
 
   constructor(
     private readonly secrets: ConversationSecrets,
@@ -284,19 +286,37 @@ export class InboundInstances implements OnApplicationShutdown {
    * A Discord connector for POLLING `instance` (2026-12-26): built from the running spec with its own Gateway connection, its bot token read by reference again, resuming at
    * `position` (what `gatewayPosition` gave the previous owner, stored by `DiscordFleet`; null, or one Discord no longer keeps = a new session). Separate from the registered
    * connector (which only sends): one process at a time holds a bot's connection, the one that has the poll lease. `close` ends the connection, its session still resumable.
-   * With `salons` in the spec, the line also reads the servers the bot is in, and `onChange` hears of their changes.
+   * With `salons` in the spec, the line also reads the servers the bot is in, `onChange` hears of their changes and `onVoice`, when given, of who is in their voice channels.
    */
-  async discordPollConnector(instance: string, position: string | null, onChange?: (change: ServerChange) => void): Promise<DiscordPollConnector> {
+  async discordPollConnector(instance: string, position: string | null, onChange?: (change: ServerChange) => void, onVoice?: (presence: VoicePresence) => void): Promise<DiscordPollConnector> {
     const spec = this.running.get(keyOf('discord', instance))?.spec;
     if (spec === undefined || spec.channel !== 'discord') return { ok: false, code: 'NOT_RUNNING' };
     try {
       const socket = this.discordSocket;
-      const servers = spec.salons === true ? { servers: onChange === undefined ? {} : { onChange } } : {};
+      const heard = { ...(onChange === undefined ? {} : { onChange }), ...(onVoice === undefined ? {} : { onVoice }) };
+      const servers = spec.salons === true ? { servers: heard } : {};
       const connector = await this.discord(spec, { position, tracer: connectorTracerOf(this.log), ...(socket ? { socket: (url) => socket.open(url) } : {}), ...servers });
-      return { ok: true, connector, close: () => connector.closeGateway() };
+      this.discordLines.set(instance, connector);
+      if (spec.salons === true && onVoice !== undefined) this.log.trace('conversation.discord.voice', 'ok', { instance, code: 'LISTENING' });
+      return { ok: true, connector, close: () => this.closeDiscordLine(instance, connector) };
     } catch (error) {
       return { ok: false, code: setupCodeOf(error) };
     }
+  }
+
+  /**
+   * What a voice library (@discordjs/voice) joins a voice channel of `server` with, on the line of `instance` held by THIS process; null without one (not running, held by
+   * another process, no app that hears voice, a bad id).
+   */
+  voiceAdapter(instance: string, server: string): VoiceAdapterCreator | null {
+    const adapter = this.discordLines.get(instance)?.voiceAdapter(server) ?? null;
+    if (adapter === null) this.log.trace('conversation.discord.voice', 'info', { instance, code: 'NO_LINE' });
+    return adapter;
+  }
+
+  private closeDiscordLine(instance: string, connector: DiscordConnector): void {
+    if (this.discordLines.get(instance) === connector) this.discordLines.delete(instance);
+    connector.closeGateway();
   }
 
   /** The ACI of a running Signal account (the press rule needs it to name the messages the hub sent), or null. Never shown, traced or returned by a route. */

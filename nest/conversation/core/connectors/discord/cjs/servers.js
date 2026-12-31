@@ -1,7 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DiscordServers = exports.MAX_SALON_TOPIC = exports.MAX_SALON_NAME = exports.MAX_SALONS_PER_CATEGORY = exports.SERVER_PERMISSIONS = exports.SALON_ACCESS = void 0;
+exports.DiscordServers = exports.MAX_SALON_TOPIC = exports.MAX_SALON_NAME = exports.MAX_SALONS_PER_CATEGORY = exports.SERVER_PERMISSIONS = exports.VOICE_ACCESS = exports.SALON_ACCESS = void 0;
 Object.defineProperty(exports, "salonNameOf", { enumerable: true, get: function () { return salonNameOf; } });
+Object.defineProperty(exports, "voiceNameOf", { enumerable: true, get: function () { return voiceNameOf; } });
 const index_js_1 = require("../../core/cjs/index.js");
 const failures_js_1 = require("./failures.js");
 const ids_js_1 = require("./ids.js");
@@ -10,8 +11,12 @@ const VIEW_CHANNEL = 1 << 10;
 const MANAGE_CHANNELS = 1 << 4;
 /** What the bot may do in a salon: view, send, embed, attach, read back. */
 exports.SALON_ACCESS = VIEW_CHANNEL | (1 << 11) | (1 << 14) | (1 << 15) | (1 << 16);
+const CONNECT = 1 << 20;
+const SPEAK = 1 << 21;
+/** What the bot may do in a voice channel: view, join, speak. */
+exports.VOICE_ACCESS = VIEW_CHANNEL | CONNECT | SPEAK;
 /** The permissions to ask for in the invitation of a bot that opens salons: the above and `MANAGE_CHANNELS`, never `MANAGE_ROLES` nor `ADMINISTRATOR`. */
-exports.SERVER_PERMISSIONS = exports.SALON_ACCESS | MANAGE_CHANNELS;
+exports.SERVER_PERMISSIONS = exports.SALON_ACCESS | exports.VOICE_ACCESS | MANAGE_CHANNELS;
 /** Channels a category holds at most. */
 exports.MAX_SALONS_PER_CATEGORY = 50;
 exports.MAX_SALON_NAME = 100;
@@ -20,6 +25,7 @@ const MAX_QUEUED = 50;
 const MAX_PAGES = 5;
 const PAGE = 200;
 const TYPE_TEXT = 0;
+const TYPE_VOICE = 2;
 const TYPE_CATEGORY = 4;
 const OVERWRITE_ROLE = 0;
 const OVERWRITE_MEMBER = 1;
@@ -33,11 +39,16 @@ function salonNameOf(label, fallback = 'salon') {
     const name = (0, md_js_1.cleanInbound)(label).toLowerCase().replace(NAME_DROPPED, ' ').trim().replace(/[\s-]+/g, '-').replace(/^-+|-+$/g, '');
     return (0, md_js_1.boundCodePoints)(name, exports.MAX_SALON_NAME).replace(/[…-]+$/, '') || fallback;
 }
+/** The name of a voice channel, which keeps its case and spaces: one line, 100 characters at most; `fallback` when nothing is left. */
+function voiceNameOf(label, fallback = 'voice') {
+    return (0, md_js_1.boundCodePoints)((0, md_js_1.cleanInbound)(label).replace(/\s+/g, ' ').trim(), exports.MAX_SALON_NAME) || fallback;
+}
+const TYPES = { text: TYPE_TEXT, voice: TYPE_VOICE, category: TYPE_CATEGORY };
+const kindOf = (type) => (type === TYPE_TEXT ? 'text' : type === TYPE_VOICE ? 'voice' : type === TYPE_CATEGORY ? 'category' : 'other');
 function salonOf(raw) {
     if (!isRecord(raw) || !(0, ids_js_1.isSnowflake)(raw.id))
         return null;
-    const kind = raw.type === TYPE_TEXT ? 'text' : raw.type === TYPE_CATEGORY ? 'category' : 'other';
-    return { id: raw.id, name: labelOf(raw.name), kind, parentId: (0, ids_js_1.isSnowflake)(raw.parent_id) ? raw.parent_id : null };
+    return { id: raw.id, name: labelOf(raw.name), kind: kindOf(raw.type), parentId: (0, ids_js_1.isSnowflake)(raw.parent_id) ? raw.parent_id : null };
 }
 class DiscordServers {
     #api;
@@ -87,17 +98,32 @@ class DiscordServers {
             return { ok: true, value: answer.body.items.flatMap((item) => salonOf(item) ?? []) };
         });
     }
+    /**
+     * The voice channel a person is in now, or null when Discord says they are in none (`Unknown Voice State`); any other answer is a failure, never « not there ». What a line
+     * that resumed did not hear.
+     */
+    voiceOf(server, user) {
+        return this.#on([server, user], async () => {
+            const answer = await this.#api.voiceState(server, user);
+            if (!answer.ok)
+                return answer.kind === 'NOT_IN_VOICE' ? { ok: true, value: null } : this.#failed(answer);
+            const { user_id: who, channel_id: channel } = answer.body;
+            return who === user && (channel === null || (0, ids_js_1.isSnowflake)(channel)) ? { ok: true, value: channel } : refused('BAD_ANSWER');
+        });
+    }
     /** A channel seen by the owner of the server, its administrators and the bot. A second call makes a second one. */
     create(server, spec) {
         return this.#on([server, ...(spec.parentId === undefined ? [] : [spec.parentId])], async () => {
             const bot = await this.#botId();
             if (typeof bot !== 'string')
                 return bot;
+            const { topic, ...untitled } = spec;
+            const voice = spec.kind === 'voice';
             const answer = await this.#api.createSalon(server, {
-                ...this.#fields(spec), type: spec.kind === 'text' ? TYPE_TEXT : TYPE_CATEGORY,
+                ...this.#fields(voice ? untitled : spec), type: TYPES[spec.kind],
                 permission_overwrites: [
                     { id: server, type: OVERWRITE_ROLE, allow: '0', deny: String(VIEW_CHANNEL) },
-                    { id: bot, type: OVERWRITE_MEMBER, allow: String(exports.SALON_ACCESS), deny: '0' },
+                    { id: bot, type: OVERWRITE_MEMBER, allow: String(voice ? exports.VOICE_ACCESS : exports.SALON_ACCESS), deny: '0' },
                 ],
             });
             return this.#salonIn(answer);

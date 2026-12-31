@@ -9,6 +9,7 @@
 import type { DiscordApi } from './discordApi.js';
 import type { GatewaySocketFactory } from './gatewayConnection.js';
 import type { ServerChange } from './gatewayIntents.js';
+import type { VoiceAdapterCreator, VoicePresence } from './voice.js';
 /** Under this many Identify calls left for the day, the line stops asking (Discord resets the token at 0). */
 export declare const MIN_IDENTIFIES_LEFT = 50;
 /** A session that ends sooner than this counts as dying young (the next Identify waits longer). */
@@ -45,14 +46,17 @@ export interface GatewayLineOptions {
     readonly random?: () => number;
     /** Told of each event as it arrives, before any drain (an interaction must be answered within 3 s). Must not throw. */
     readonly onEvent?: (event: GatewayEvent) => void;
-    /** Given: what is written in the servers the bot is in is read too. `onChange` is told of each change as it arrives, never twice for certain nor in a batch. Must not throw. */
+    /** Given: what is written in the servers the bot is in is read too. `onChange` is told of each change as it arrives, never twice for certain nor in a batch; `onVoice` of who is in voice. Must not throw. */
     readonly servers?: {
         readonly onChange?: (change: ServerChange) => void;
+        readonly onVoice?: (presence: VoicePresence) => void;
     };
 }
 export declare class DiscordGatewayLine {
     #private;
     constructor(options: GatewayLineOptions);
+    /** What a voice library joins a channel of `server` with; null when voice is not read, the line is over, or the id is not one. */
+    voiceAdapter(server: string): VoiceAdapterCreator | null;
     /**
      * Where another process may resume without losing or repeating anything, when the host is done with the first `handled` events of the last drain
      * (default: all of them); null without a session. Still answers once the line is closed.

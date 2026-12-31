@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.SessionIntents = exports.covers = exports.RENEW_CHECK_MS = exports.CONTENT_INTENT = exports.SERVER_INTENTS = exports.GATEWAY_INTENTS = void 0;
+exports.SessionIntents = exports.covers = exports.RENEW_CHECK_MS = exports.CONTENT_INTENT = exports.VOICE_INTENT = exports.SERVER_INTENTS = exports.GATEWAY_INTENTS = void 0;
 Object.defineProperty(exports, "contentAllowed", { enumerable: true, get: function () { return contentAllowed; } });
 Object.defineProperty(exports, "serverChangeOf", { enumerable: true, get: function () { return serverChangeOf; } });
 const ids_js_1 = require("./ids.js");
@@ -8,6 +8,8 @@ const ids_js_1 = require("./ids.js");
 exports.GATEWAY_INTENTS = 1 << 12;
 /** `DIRECT_MESSAGES`, `GUILDS` (1 << 0) and `GUILD_MESSAGES` (1 << 9): none is privileged. */
 exports.SERVER_INTENTS = exports.GATEWAY_INTENTS | (1 << 0) | (1 << 9);
+/** `GUILD_VOICE_STATES` (1 << 7): not privileged; asked for only with `servers.onVoice`. */
+exports.VOICE_INTENT = 1 << 7;
 /** `MESSAGE_CONTENT` (1 << 15): privileged. */
 exports.CONTENT_INTENT = 1 << 15;
 /** How often a session that does not carry what the line wants is looked at again (the text of the servers may have been allowed since). */
@@ -38,25 +40,28 @@ class SessionIntents {
     #api;
     #clock;
     #servers;
+    /** What a session of servers carries, the text apart. */
+    #base;
     /** Discord refused the text although its flags did not say so: not asked for again by this line. */
     #refused = false;
     #lookAt = 0;
     /** What the last Identify asked for. */
     asked = exports.GATEWAY_INTENTS;
-    constructor(api, clock, servers) {
+    constructor(api, clock, servers, voice = false) {
         this.#api = api;
         this.#clock = clock;
         this.#servers = servers;
+        this.#base = exports.SERVER_INTENTS | (voice ? exports.VOICE_INTENT : 0);
     }
     /** Before an Identify. A doubt (Discord did not say) asks for the text: a refusal is told apart and costs one connection. */
     async choose() {
         const content = this.#servers && !this.#refused && (await this.#contentFlag()) !== false;
         this.#lookAt = this.#clock() + exports.RENEW_CHECK_MS;
-        this.asked = this.#servers ? exports.SERVER_INTENTS | (content ? exports.CONTENT_INTENT : 0) : exports.GATEWAY_INTENTS;
+        this.asked = this.#servers ? this.#base | (content ? exports.CONTENT_INTENT : 0) : exports.GATEWAY_INTENTS;
     }
     /** Whether a session that carries `intents` should be replaced by a new one, now. */
     async outgrown(intents) {
-        const kept = this.#servers ? (0, exports.covers)(intents, exports.SERVER_INTENTS) : intents === exports.GATEWAY_INTENTS;
+        const kept = this.#servers ? (0, exports.covers)(intents, this.#base) : intents === exports.GATEWAY_INTENTS;
         const whole = !this.#servers || this.#refused || (0, exports.covers)(intents, exports.CONTENT_INTENT);
         if ((kept && whole) || this.#clock() < this.#lookAt)
             return false;
