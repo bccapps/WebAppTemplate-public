@@ -78,7 +78,8 @@ export class RedisService implements OnModuleDestroy {
         // and force every consumer into its local fallback for the rest of its lifetime.
         lazyConnect: false,
         retryStrategy: (times: number) => Math.min(times * 200, 5000),
-        reconnectOnError: () => true,
+        // Only after a failover (this node became read-only): any other error reply, such as a full memory, is no reason to reconnect.
+        reconnectOnError: (err: Error) => err.message.startsWith('READONLY'),
       });
       this.client.on('connect', () => this.logger.log('[RedisService] Connected.'));
       this.client.on('error', (err: Error) => this.logger.warn(`[RedisService] Error (will retry): ${err.message}`));

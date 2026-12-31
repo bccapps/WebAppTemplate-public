@@ -37,7 +37,7 @@ export function buildConfigStack(schemas: ModuleConfigSchema[], initial: Array<O
     decryptFromStorage: (value: string): string => value.replace(/^enc:/, ''),
   };
   const moduleConfig = new ModuleConfigService(registry, {} as never, config, crypt as never);
-  return { rows, repo, config, moduleConfig, valueOf: (name: string): string | undefined => rows.find((row) => row.name === name)?.value };
+  return { rows, repo, registry, config, moduleConfig, valueOf: (name: string): string | undefined => rows.find((row) => row.name === name)?.value };
 }
 
 function jestFn<T extends (...args: never[]) => unknown>(impl: T): T & { calls: number } {

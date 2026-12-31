@@ -160,6 +160,45 @@ describe('PUT /configurations (ConfigurationService.updateFromAdmin)', () => {
   });
 });
 
+describe('settings that need a recent proof (`requiresProof`)', () => {
+  const GUARDED: ModuleConfigSchema = {
+    ...SCHEMA,
+    fields: SCHEMA.fields.map((field) => (['demo_on', 'demo_secret'].includes(field.key) ? { ...field, requiresProof: true } : field)),
+  };
+  const request = { headers: {} };
+  const guarded = () => {
+    const stack = buildConfigStack([GUARDED], STORED);
+    const assertAllowed = jest.fn(async (_keys: readonly string[], _request: unknown, proof: unknown) => {
+      if (proof !== 'fresh') throw new FunctionalException('PROOF', 'proof needed');
+    });
+    stack.registry.changeGuard = { assertAllowed };
+    return { ...stack, assertAllowed };
+  };
+
+  it('asks the guard only for the guarded fields that really change, before anything is written', async () => {
+    const { moduleConfig, valueOf, assertAllowed } = guarded();
+    await moduleConfig.updateModuleConfig('demo', { demo_count: 6, demo_on: false, demo_secret: '' }, request);
+    expect(assertAllowed).not.toHaveBeenCalled();
+    expect(await refusal(moduleConfig.updateModuleConfig('demo', { demo_count: 7, demo_on: true, demo_secret: 'new' }, request))).toBe('PROOF');
+    expect(assertAllowed).toHaveBeenLastCalledWith(['demo_on', 'demo_secret'], request, undefined);
+    expect([valueOf('demo_count'), valueOf('demo_on'), valueOf('demo_secret')]).toEqual(['6', 'false', 'enc:old-secret']);
+    await moduleConfig.updateModuleConfig('demo', { demo_on: true, stepUpProof: 'fresh' }, request);
+    expect(valueOf('demo_on')).toBe('true');
+    expect(valueOf('stepUpProof')).toBeUndefined();
+  });
+
+  it('refuses them on PUT /configurations, which carries no proof; without a guard they are ordinary fields', async () => {
+    const { config, valueOf } = guarded();
+    expect(await refusal(config.updateFromAdmin([{ name: 'demo_on', value: 'true', description: '' }]))).toBe('CFG_PROOF_REQUIRED');
+    await config.updateFromAdmin([{ name: 'demo_on', value: 'false', description: '' }]);
+    expect(valueOf('demo_on')).toBe('false');
+    const plain = buildConfigStack([GUARDED], STORED);
+    await plain.config.updateFromAdmin([{ name: 'demo_on', value: 'true', description: '' }]);
+    await plain.moduleConfig.updateModuleConfig('demo', { demo_on: false }, request);
+    expect(plain.valueOf('demo_on')).toBe('false');
+  });
+});
+
 describe('PUT /admin/module-configs/:moduleId (ModuleConfigService.updateModuleConfig)', () => {
   it('refuses invalid CHANGED values per type and writes nothing', async () => {
     const { moduleConfig, valueOf } = buildConfigStack([SCHEMA], STORED);

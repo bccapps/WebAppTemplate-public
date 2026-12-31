@@ -7,7 +7,7 @@
  * Licensed under the MIT License. See LICENSE in the project root.
  */
 
-import { Body, Controller, Get, Param, Put, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Get, Param, Put, Req, UseInterceptors } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { FunctionalException } from '../exceptions/FunctionalException';
 import { ModuleConfigService } from '../services/ModuleConfigService';
@@ -85,8 +85,9 @@ export class ModuleConfigController {
   async updateModuleConfig(
     @Param('moduleId') moduleId: string,
     @Body() values: Record<string, any>,
+    @Req() request: unknown,
   ): Promise<ModuleConfigWithValues> {
-    const config = await this.moduleConfigService.updateModuleConfig(moduleId, values);
+    const config = await this.moduleConfigService.updateModuleConfig(moduleId, values, request ?? null);
     if (!config) {
       throw new FunctionalException('MCC', `Module '${moduleId}' not found`);
     }

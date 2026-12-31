@@ -241,6 +241,10 @@ export class ConfigurationService implements OnApplicationBootstrap {
         `Secret key '${dto.name}' cannot be changed here: use the module configuration endpoint`,
       );
     }
+    // This route carries no proof: such a field is changed through the module configuration endpoint, which asks for one.
+    if (field?.requiresProof && this.moduleConfigRegistry?.changeGuard) {
+      throw new FunctionalException('CFG_PROOF_REQUIRED', `Key '${dto.name}' cannot be changed here: use the module configuration endpoint`);
+    }
     const issue = field ? validateConfigFieldValue(field, value) : validatePlainConfigValue(value);
     if (issue) throw new FunctionalException(issue.code, `Invalid value for '${dto.name}': ${issue.reason}`);
     // A boolean is stored in ONE form (`true` / `false`), never as typed (`yes`, ` True `, `1`): readers compare strictly (fail closed).

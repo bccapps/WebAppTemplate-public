@@ -53,6 +53,11 @@ export type ConfigFieldSchema = {
   /** Hide this field from the generic admin config UI (managed by a dedicated UI) */
   hidden?: boolean;
   /**
+   * A setting that protects sign-in or carries its codes: with a {@link ConfigChangeGuard} registered (`user` module), changing it asks the
+   * administrator for a recent proof of identity, so that a stolen session alone cannot. Without a guard, an ordinary field.
+   */
+  requiresProof?: boolean;
+  /**
    * Conditional visibility in the generic admin config UI: the field is only
    * rendered when the driver field's current value matches. Hidden fields keep
    * their stored value — they are just not shown nor editable.
@@ -65,6 +70,15 @@ export type ConfigFieldSchema = {
    */
   revealable?: boolean;
 };
+
+/** Name, in the body of `PUT /admin/module-configs/:moduleId`, of the proof handed to the {@link ConfigChangeGuard}. Never a configuration key. */
+export const CONFIG_PROOF_FIELD = 'stepUpProof';
+
+/** Decides whether the person behind an admin request may change `requiresProof` fields now. Registered by the module that owns the accounts. */
+export interface ConfigChangeGuard {
+  /** Throws to refuse: nothing is written then. `keys`: the `requiresProof` fields this request really changes (never empty). */
+  assertAllowed(keys: readonly string[], request: unknown, proof: unknown): Promise<void>;
+}
 
 export type ModuleConfigSchema = {
   moduleId: string;
