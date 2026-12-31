@@ -14,12 +14,8 @@ logs
 .npm
 .pnpm-store
 # Secrets never enter the build context: compose's env_file reads back/.env client-side at deploy time.
-.env
-.env.dev
-.env.preprod
-.env.local
-.env.development
-.env.test
+# By pattern: dated copies and one-off files (.env.bak-<date>, .env.old) hold the same secrets.
+**/.env*
 .turbo
 docker-compose*.yml
 deploy-*.sh

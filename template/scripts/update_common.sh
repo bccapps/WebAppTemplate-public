@@ -120,7 +120,10 @@ sync_mount() {             # <name> <mount>
   if [[ ${PULL_ONLY} -eq 0 && -n "$(git -C "${mount}" status --porcelain)" ]]; then
     info "${name} (${mount}): committing local changes..."
     git -C "${mount}" add -A
-    git -C "${mount}" commit -q -m "chore: update ${name} ${DATE}"
+    if ! git -C "${mount}" commit -q -m "chore: update ${name} ${DATE}"; then
+      err "${name} (${mount}): commit refused (see the message above, the secret scan?). Nothing was pushed."
+      return 1
+    fi
   fi
   if [[ ${PUSH_ONLY} -eq 0 ]]; then
     if ! git -C "${mount}" fetch -q origin; then
@@ -149,6 +152,8 @@ sync_repo() {              # <name>  — back first, then front
   done
   for mount in "back/.libs/${name}" "front/.libs/${name}"; do
     ensure_main "${name}" "${mount}" || return 1
+    # A library is committed whole and pushed to its main just below: its own hooks scan it first, like the project's.
+    [[ ! -f "${SCRIPT_DIR}/secret-scan.mjs" ]] || node "${SCRIPT_DIR}/secret-scan.mjs" hooks "${mount}" | { grep -v ' unchanged$' || true; }
   done
   for mount in "back/.libs/${name}" "front/.libs/${name}"; do
     sync_mount "${name}" "${mount}" || return 1

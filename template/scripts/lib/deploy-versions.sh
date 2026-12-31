@@ -630,9 +630,22 @@ dv_retag_images() {
   fi
 }
 
+# NAMES (never the values) of the variables a rollback is about to put back: a secret this deploy was rotating is valid again, and
+# nothing else says so. Best effort: never stops a rollback.
+dv_report_env_rollback() {
+  local names
+  names="$(dv_ssh "cd '${DV_REMOTE_DIR}' && if [ -f .env ] && [ -f .env.previous ]; then awk '!/^[[:space:]]*#/ && /=/ {i=index(\$0,\"=\"); k=substr(\$0,1,i-1); sub(/^[[:space:]]*(export[[:space:]]+)?/,\"\",k); v=substr(\$0,i+1); n[k]=1; if (FILENAME==ARGV[1]) a[k]=v; else b[k]=v} END {for (k in n) if (!(k in a) || !(k in b) || a[k]!=b[k]) print k}' .env .env.previous | sort; fi" 2>/dev/null)" || return 0
+  [[ -n "${names}" ]] || return 0
+  warn "[$(dv_tag)] The rollback puts the previous value of these variables back: $(printf '%s' "${names}" | tr '\n' ' ')"
+  if printf '%s\n' "${names}" | grep -Eqi 'secret|key|token|pass|mnemonic|credential'; then
+    warn "[$(dv_tag)] A secret is among them: if this deploy was rotating it, the OLD one is in service again"
+  fi
+}
+
 # Remote env: auto -> .env.previous replaces .env; manual -> swap. No-op (returns 0) when there is no .env.previous.
 dv_restore_env() {
   local mode="$1"
+  dv_report_env_rollback
   if [[ "${mode}" == "manual" ]]; then
     dv_ssh "cd '${DV_REMOTE_DIR}' && if [ -f .env.previous ]; then if [ -f .env ]; then mv -f .env .env.swap; fi; mv -f .env.previous .env; if [ -f .env.swap ]; then mv -f .env.swap .env.previous; fi; fi"
   else
