@@ -1,10 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DiscordGatewayLine = exports.MAX_RESUME_FAILURES = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = exports.GATEWAY_INTENTS = void 0;
+exports.DiscordGatewayLine = exports.MAX_SERVER_EVENTS = exports.MAX_RESUME_FAILURES = exports.YOUNG_SESSION_MS = exports.MIN_IDENTIFIES_LEFT = void 0;
 const gatewayConnection_js_1 = require("./gatewayConnection.js");
+const gatewayIntents_js_1 = require("./gatewayIntents.js");
 const gatewaySession_js_1 = require("./gatewaySession.js");
-/** `DIRECT_MESSAGES` (1 << 12): not privileged; the content of a direct message with the bot is readable without `MESSAGE_CONTENT`. */
-exports.GATEWAY_INTENTS = 1 << 12;
 /** Under this many Identify calls left for the day, the line stops asking (Discord resets the token at 0). */
 exports.MIN_IDENTIFIES_LEFT = 50;
 /** A session that ends sooner than this counts as dying young (the next Identify waits longer). */
@@ -16,6 +15,8 @@ const RECONNECT_BASE_MS = 5_000;
 const RECONNECT_MAX_MS = 15 * 60_000;
 const MAX_BUFFERED_EVENTS = 1_000;
 const MAX_BUFFERED_CHARS = 4 * 1024 * 1024;
+/** Of these, the most that may come from servers: a busy one never crowds out a direct message. */
+exports.MAX_SERVER_EVENTS = 500;
 const READ_EVENTS = new Set(['MESSAGE_CREATE', 'INTERACTION_CREATE']);
 /** Close codes with no way back (topics/opcodes-and-status-codes: « Reconnect: false »). */
 const FATAL_CLOSES = new Map([
@@ -28,6 +29,7 @@ const idOf = (value) => (typeof value === 'object' && value !== null ? value.id 
 class DiscordGatewayLine {
     #o;
     #token;
+    #intents;
     #waiters = new Set();
     #buffer = [];
     #chars = 0;
@@ -48,6 +50,7 @@ class DiscordGatewayLine {
         const { token, ...rest } = options;
         this.#token = token;
         this.#o = rest;
+        this.#intents = new gatewayIntents_js_1.SessionIntents(rest.api, rest.clock, rest.servers !== undefined);
         this.#session = (0, gatewaySession_js_1.parsePosition)(options.position);
     }
     /**
@@ -61,9 +64,14 @@ class DiscordGatewayLine {
         const next = [...this.#handed.slice(Math.max(0, handled)), ...this.#buffer].find((event) => event.session === session.id);
         return (0, gatewaySession_js_1.formatPosition)(next === undefined ? session : { ...session, seq: Math.max(0, next.s - 1) });
     }
+    /** Whether what people write in a server arrives with its text; null when servers are not read, or without a session yet. */
+    readsContent() {
+        return this.#o.servers === undefined || this.#session === null ? null : (0, gatewayIntents_js_1.covers)(this.#session.intents, gatewayIntents_js_1.CONTENT_INTENT);
+    }
     /** At most `max` events, waiting up to `waitMs` for one; connects first when the line is down. Never throws. */
     async drain(options) {
         if (this.#buffer.length === 0) {
+            await this.#renew();
             const failure = await this.#connect();
             if (failure !== null && this.#buffer.length === 0)
                 return { ok: false, code: failure };
@@ -85,6 +93,18 @@ class DiscordGatewayLine {
         this.#connection = null;
         connection?.end({ why: 'local' });
         this.#wake();
+    }
+    /** Ends a session that no longer carries what the line wants, once a new one may be asked for: the next connection does. */
+    async #renew() {
+        const [session, connection] = [this.#session, this.#connection];
+        if (session === null || connection === null || this.#readyAt === null)
+            return;
+        if (!(await this.#intents.outgrown(session.intents)) || typeof (await this.#mayIdentify()) === 'string')
+            return;
+        if (this.#buffer.length > 0 || connection !== this.#connection)
+            return;
+        this.#session = null;
+        connection.end({ why: 'local' });
     }
     #connect() {
         if (this.#fatal !== null)
@@ -130,11 +150,12 @@ class DiscordGatewayLine {
         const remaining = typeof limit === 'object' && limit !== null ? limit.remaining : undefined;
         if (typeof remaining !== 'number' || !(remaining >= exports.MIN_IDENTIFIES_LEFT))
             return 'IDENTIFY_BUDGET';
+        await this.#intents.choose();
         return { host: (0, gatewaySession_js_1.gatewayHostOf)(url) ?? (0, gatewaySession_js_1.gatewayHostOf)(gatewaySession_js_1.DEFAULT_GATEWAY_URL) ?? '' };
     }
     #identify() {
         this.#identifyAt = this.#o.clock() + IDENTIFY_SPACING_MS;
-        return { op: 2, d: { token: this.#token, intents: exports.GATEWAY_INTENTS, properties: { os: process.platform, browser: 'vx-conversation-core', device: 'vx-conversation-core' } } };
+        return { op: 2, d: { token: this.#token, intents: this.#intents.asked, properties: { os: process.platform, browser: 'vx-conversation-core', device: 'vx-conversation-core' } } };
     }
     #onDispatch(event, connection) {
         if (connection !== this.#connection)
@@ -146,7 +167,10 @@ class DiscordGatewayLine {
         if (event.t === 'RESUMED')
             return this.#started(connection);
         if (READ_EVENTS.has(event.t))
-            this.#keep(event);
+            return this.#keep(event);
+        const change = this.#o.servers?.onChange === undefined ? null : (0, gatewayIntents_js_1.serverChangeOf)(event);
+        if (change !== null)
+            this.#o.servers?.onChange?.(change);
     }
     /** READY: the session to resume later. A token of ANOTHER application than the configured one stops the line: it would speak as someone else. */
     #onReady(event, connection) {
@@ -156,7 +180,7 @@ class DiscordGatewayLine {
         }
         const { session_id: id, resume_gateway_url: resume } = event.d;
         const host = (0, gatewaySession_js_1.gatewayHostOf)(resume) ?? (0, gatewaySession_js_1.gatewayHostOf)(gatewaySession_js_1.DEFAULT_GATEWAY_URL);
-        this.#session = (0, gatewaySession_js_1.isSessionId)(id) && host !== null ? { id, seq: event.s, host } : null;
+        this.#session = (0, gatewaySession_js_1.isSessionId)(id) && host !== null ? { id, seq: event.s, host, intents: this.#intents.asked } : null;
         this.#started(connection);
     }
     #started(connection) {
@@ -165,7 +189,7 @@ class DiscordGatewayLine {
         connection.markReady();
     }
     #keep(event) {
-        if (this.#buffer.length >= MAX_BUFFERED_EVENTS || this.#chars + event.size > MAX_BUFFERED_CHARS) {
+        if (this.#buffer.length >= MAX_BUFFERED_EVENTS || this.#chars + event.size > MAX_BUFFERED_CHARS || this.#crowded(event)) {
             this.#dropped += 1;
             return;
         }
@@ -173,6 +197,9 @@ class DiscordGatewayLine {
         this.#chars += event.size;
         this.#o.onEvent?.({ t: event.t, d: event.d });
         this.#wake();
+    }
+    #crowded(event) {
+        return event.d.guild_id !== undefined && this.#buffer.filter(({ d }) => d.guild_id !== undefined).length >= exports.MAX_SERVER_EVENTS;
     }
     #onEnd(end, connection) {
         if (connection !== this.#connection)
@@ -206,6 +233,10 @@ class DiscordGatewayLine {
         }
         if (end.why !== 'closed' || end.code === null)
             return;
+        if (this.#intents.refusedBy(end.code)) {
+            [this.#failure, this.#session] = ['CONTENT_REFUSED', null];
+            return;
+        }
         this.#fatal ??= FATAL_CLOSES.get(end.code) ?? null;
         if (SESSION_CLOSES.has(end.code)) {
             this.#failure = 'SESSION_INVALID';

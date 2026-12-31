@@ -2,13 +2,13 @@
   "name": "vx-conversation-core",
   "format": 2,
   "version": "0.1.0",
-  "stamp": "0.1.0+ad8baae",
+  "stamp": "0.1.0+038aac0",
   "coreApi": 1,
   "schemaVersion": "1.17.0",
   "wasmBindgen": "0.2.100",
   "files": [
     {
-      "sha256": "daaae219a475e561a811426bf9126a847c4af2763ba059c24b8c6b891deb350f",
+      "sha256": "5c00e916619a98f51a341c502e6cca5705ad0276d5944eca6e0862ffb3235726",
       "path": "VERSION"
     },
     {
@@ -540,19 +540,19 @@
       "path": "connectors/discord/cjs/blocks.js"
     },
     {
-      "sha256": "e3bce423cefb9a0fb6251f94770aae9116c459fd8302cf1fc36aa4a56ae738f6",
+      "sha256": "6dd11975eb45b7bcf38169592c88b273f593dea2a86687d4ab7e93c7592f7235",
       "path": "connectors/discord/cjs/connector.d.ts"
     },
     {
-      "sha256": "0fdaba71757f8bd049413feb9667eba611ae7b4870ba83bb381349c06c7802a9",
+      "sha256": "9bfc6bc5b3830c87748c9bda03f932be1b4c8751393ae1c8ab71d630ae44184b",
       "path": "connectors/discord/cjs/connector.js"
     },
     {
-      "sha256": "bc040770711d29cf52907d393e62e097c928a72f8905c06575d25774c8ff9e94",
+      "sha256": "0a8f6c0152fe0bbfc313bee99f86dbc3356af955438fe008270ee3a729375716",
       "path": "connectors/discord/cjs/discordApi.d.ts"
     },
     {
-      "sha256": "87316387adba8068cce40abba50af561a40f2e18b96da3633f8146025c7bb825",
+      "sha256": "46313b700e15fafdf408aff6fbd1a476c1a2ab58b4463338fa4271765fd770f8",
       "path": "connectors/discord/cjs/discordApi.js"
     },
     {
@@ -560,7 +560,7 @@
       "path": "connectors/discord/cjs/failures.d.ts"
     },
     {
-      "sha256": "3ef5c1eeda00f37b027fca9a8f3ee3dd7b0f4e75a290c78730fac950cbfca302",
+      "sha256": "6927bdaccab23f9a6195eb6b5138dc41fba3f8c731a1902b4e3ee16c624d0c42",
       "path": "connectors/discord/cjs/failures.js"
     },
     {
@@ -572,11 +572,11 @@
       "path": "connectors/discord/cjs/files.js"
     },
     {
-      "sha256": "1d51976fd329e17343be44ff6a0520dce6c56a7e360f74ce86f1631cec584a57",
+      "sha256": "14018935852bbdd4ff642797b1fe3c5dee9db20a7d9356049f02efd2260a2b56",
       "path": "connectors/discord/cjs/gateway.d.ts"
     },
     {
-      "sha256": "fad0c66fc6ec578f06e15974bfe23b3a767e5f877fd1e02e66e08883755363de",
+      "sha256": "865c8ee62747a19f59575f40cb7d530bc276f3c121e3cbf70ef19e934df6bf23",
       "path": "connectors/discord/cjs/gateway.js"
     },
     {
@@ -588,11 +588,19 @@
       "path": "connectors/discord/cjs/gatewayConnection.js"
     },
     {
-      "sha256": "47383cc1fdcedb176523dc95e8b81cfa1d61e36575dc0b871ebc3952aa81750c",
+      "sha256": "e8a6d1ef2d1b6917f60b229175266cec46516c7481cccf9cbe435e9f1419eab7",
+      "path": "connectors/discord/cjs/gatewayIntents.d.ts"
+    },
+    {
+      "sha256": "3bc9e7a2fa817909e65cb59cfb20afbc40d2d52e20570b5bd44d9e64cbe9822f",
+      "path": "connectors/discord/cjs/gatewayIntents.js"
+    },
+    {
+      "sha256": "1bc4b114430544fd87dd78d009f6dc08a39c4013d2945f89100bff45fda2c41c",
       "path": "connectors/discord/cjs/gatewaySession.d.ts"
     },
     {
-      "sha256": "117c0f9d6d5acbb8a941a1266fe4220ec49535263553609781ba224fbee97827",
+      "sha256": "bba10d7d5c94b53c31420681cb5b71bdf81eaace17382c4ceb7e23d8d1efb8db",
       "path": "connectors/discord/cjs/gatewaySession.js"
     },
     {
@@ -604,11 +612,11 @@
       "path": "connectors/discord/cjs/ids.js"
     },
     {
-      "sha256": "aa67a50c534c96d9273a67218f54c1d0458c7260756d2a10bcee2164aed4910c",
+      "sha256": "0fa13b1bed8fd6f5a08f7889890fc9ea7d882826bdee034d00acd7a952b9b78c",
       "path": "connectors/discord/cjs/index.d.ts"
     },
     {
-      "sha256": "01d20ea74f73ac6ea3ae6f6aefcabcc612ca7e56aafbcf889906d1f5fb984c6f",
+      "sha256": "b6463dbebfb28b7a3294a3331400e72a07c38c99c2eb00e30f6c60f3a5227309",
       "path": "connectors/discord/cjs/index.js"
     },
     {
@@ -620,11 +628,11 @@
       "path": "connectors/discord/cjs/md.js"
     },
     {
-      "sha256": "4852dcd095cd10ee68a7efe2f98ef6309f5b89dd902fa58b94d7138997de9de6",
+      "sha256": "d9b93d8696ffa952fa122dcbe990a7cb41058470ae29afb101026f2d5ba1cd66",
       "path": "connectors/discord/cjs/messages.d.ts"
     },
     {
-      "sha256": "4e002f5c7094f73af91353aac56d7b39f7bcb00d996f636e50002fe233b3ad36",
+      "sha256": "e76dbe10b55199a678470ba36840728978fd2abd237f6cfc83fb195f1079a61e",
       "path": "connectors/discord/cjs/messages.js"
     },
     {
@@ -646,6 +654,14 @@
     {
       "sha256": "6dfc3df10b52e2827488917f7e37a3b3cc66cfbbae91fadd25c6b43c7bc0ae83",
       "path": "connectors/discord/cjs/sender.js"
+    },
+    {
+      "sha256": "935433252df47c438cea745c3517f26e4b8ae7caf30c11ba0e6e2d36ceb0dd3d",
+      "path": "connectors/discord/cjs/servers.d.ts"
+    },
+    {
+      "sha256": "d92f8e7bba39748d33af2081d984a954c2131f90396429cc46dc573905f6ec86",
+      "path": "connectors/discord/cjs/servers.js"
     },
     {
       "sha256": "414886af3913651e98f52491d47135ac4f471ac55d1d957cec20fb0626414752",
@@ -672,19 +688,19 @@
       "path": "connectors/discord/esm/blocks.js"
     },
     {
-      "sha256": "a564ae9fe9cbfb54de4a343095bc17c9ae9df100cb7ee44c99cae21b7869cec1",
+      "sha256": "c1453f0cb3446368b863b45196a8da436dc5038d9e653c39274d9da7593ed5b9",
       "path": "connectors/discord/esm/connector.d.ts"
     },
     {
-      "sha256": "c2e2874f94753a2e05d50d98bb20b3168368ea965f3e4c284999e29cc635969a",
+      "sha256": "94992d4d850bdb28377085a02b1d3de5c45a03109205f0ce478ceabcf05b3482",
       "path": "connectors/discord/esm/connector.js"
     },
     {
-      "sha256": "a2aa4893865216bba37905685862d6e63aca8bfd52f3169c1864054df32e99fd",
+      "sha256": "717e6f6cbfa5b827492862c1c194e4f8e779b5a82afb341e9890bf031768d286",
       "path": "connectors/discord/esm/discordApi.d.ts"
     },
     {
-      "sha256": "328ed519059323a3b5fc1595107e5375d2d1dd6ac02304024a5a5c1c86d70096",
+      "sha256": "3d145d7dbf0cd0ed0ccfecfdcaba3ab2486da0e5724ba5363e284d825e9ec7a4",
       "path": "connectors/discord/esm/discordApi.js"
     },
     {
@@ -692,7 +708,7 @@
       "path": "connectors/discord/esm/failures.d.ts"
     },
     {
-      "sha256": "c271c477a9483a03400fb1892b810223843e1866d6d2370a38eb69266d99fe7b",
+      "sha256": "c7a74ce8adc5905996beca6f5e55bb557728ad5c9f49467554203ab4334ad91f",
       "path": "connectors/discord/esm/failures.js"
     },
     {
@@ -704,11 +720,11 @@
       "path": "connectors/discord/esm/files.js"
     },
     {
-      "sha256": "1d51976fd329e17343be44ff6a0520dce6c56a7e360f74ce86f1631cec584a57",
+      "sha256": "14018935852bbdd4ff642797b1fe3c5dee9db20a7d9356049f02efd2260a2b56",
       "path": "connectors/discord/esm/gateway.d.ts"
     },
     {
-      "sha256": "82a5c9f8e7e4cfdefee878f2cf45d9934c4b86dbe27636fc422d3d482570388e",
+      "sha256": "0fea1b8520f4a388185c1e1b7f893b98c750f3f0c3cab8c55c533606fd63dfb7",
       "path": "connectors/discord/esm/gateway.js"
     },
     {
@@ -720,11 +736,19 @@
       "path": "connectors/discord/esm/gatewayConnection.js"
     },
     {
-      "sha256": "47383cc1fdcedb176523dc95e8b81cfa1d61e36575dc0b871ebc3952aa81750c",
+      "sha256": "e8a6d1ef2d1b6917f60b229175266cec46516c7481cccf9cbe435e9f1419eab7",
+      "path": "connectors/discord/esm/gatewayIntents.d.ts"
+    },
+    {
+      "sha256": "0eb5a8fbfe58617ed7abc076f1d75bb022c0db1b065ab17e60a62e9baaf7f912",
+      "path": "connectors/discord/esm/gatewayIntents.js"
+    },
+    {
+      "sha256": "1bc4b114430544fd87dd78d009f6dc08a39c4013d2945f89100bff45fda2c41c",
       "path": "connectors/discord/esm/gatewaySession.d.ts"
     },
     {
-      "sha256": "e25a528498e64cf901366536ffa629ddeddca4759e939877751f0196d38d9730",
+      "sha256": "070faa6640160b818d5ab388a262deec03180b9474b008cbbcd2b3975ec10452",
       "path": "connectors/discord/esm/gatewaySession.js"
     },
     {
@@ -736,11 +760,11 @@
       "path": "connectors/discord/esm/ids.js"
     },
     {
-      "sha256": "aa67a50c534c96d9273a67218f54c1d0458c7260756d2a10bcee2164aed4910c",
+      "sha256": "0fa13b1bed8fd6f5a08f7889890fc9ea7d882826bdee034d00acd7a952b9b78c",
       "path": "connectors/discord/esm/index.d.ts"
     },
     {
-      "sha256": "d987951e4f1393aadd3dae4b29de2648a7f4c3f9d43d8e9cfb259df1dc70414b",
+      "sha256": "6c596ade6652ee9b5b529193cc8dd32b877388aaee2e60d9a118a1164f5702c8",
       "path": "connectors/discord/esm/index.js"
     },
     {
@@ -752,11 +776,11 @@
       "path": "connectors/discord/esm/md.js"
     },
     {
-      "sha256": "187fc019473978ff0b8f997f2b18a3790721d1e3a894e16a02a76167e9baad08",
+      "sha256": "cc8bdff0904897134967c3acc2e43a42c66dcb68139c080939480f3e9858485a",
       "path": "connectors/discord/esm/messages.d.ts"
     },
     {
-      "sha256": "6c1c9d7339bd60538fba52e1b4aa68cfe7a8056ef462e008927276fdfc287ccf",
+      "sha256": "a6a9f1c39ba92ef40a18505a2ab4d08ce0f5bd719e7f74cceeaf480cd288d863",
       "path": "connectors/discord/esm/messages.js"
     },
     {
@@ -778,6 +802,14 @@
     {
       "sha256": "4cd74229f4f5ae69c2cd864684dd928946c7987cccc63e488156521c0471d84c",
       "path": "connectors/discord/esm/sender.js"
+    },
+    {
+      "sha256": "08fdf1b4f036a3656429bc9105cebfd06fdb495869587729a7cd1d02fe4b56f6",
+      "path": "connectors/discord/esm/servers.d.ts"
+    },
+    {
+      "sha256": "84e39da17b9c63915e13a0801d8e01e46385ec820eff1d0bdef90f3666bf193c",
+      "path": "connectors/discord/esm/servers.js"
     },
     {
       "sha256": "aa83b22c07f84ac548600f4477fc9865454f3f4175f59bf9a6af33d8663a7c32",

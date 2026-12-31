@@ -6,6 +6,7 @@ const index_js_1 = require("../../core/cjs/index.js");
 const PERMANENT_KINDS = new Set([
     'CANNOT_DM_USER', 'MISSING_ACCESS', 'NO_PERMISSION', 'FORBIDDEN', 'CHANNEL_NOT_FOUND', 'MESSAGE_GONE', 'USER_NOT_FOUND',
     'INTERACTION_EXPIRED', 'NOT_FOUND', 'NO_TEXT', 'BAD_PAYLOAD', 'BAD_RECIPIENT', 'MESSAGE_LOCKED',
+    'SERVER_NOT_FOUND', 'SERVER_FULL',
 ]);
 /** The most a wait is ever bounded to (the core's own bound: an hour). */
 const MAX_WAIT_MS = 3_600_000;

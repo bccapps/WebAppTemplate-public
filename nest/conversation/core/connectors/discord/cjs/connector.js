@@ -10,6 +10,7 @@ const ids_js_1 = require("./ids.js");
 const messages_js_1 = require("./messages.js");
 const poller_js_1 = require("./poller.js");
 const sender_js_1 = require("./sender.js");
+const servers_js_1 = require("./servers.js");
 const updates_js_1 = require("./updates.js");
 /** The headers Discord signs a request with: the signature (hex Ed25519) and the timestamp it was made at. */
 exports.SIGNATURE_HEADER = 'x-signature-ed25519';
@@ -27,6 +28,10 @@ class DiscordConnector {
     channel = 'discord';
     profile = 'discord';
     instance;
+    /** The servers the bot is in and their channels. Never throws. */
+    servers;
+    #self;
+    #readsServers;
     #publicKey;
     #clock;
     #sender;
@@ -50,16 +55,20 @@ class DiscordConnector {
         this.#notices = options.notices;
         const redact = options.redactor ?? index_js_1.maskKnownSecrets;
         this.#api = new discordApi_js_1.DiscordApi(options.token, this.instance, options.http, userAgent);
+        this.servers = new servers_js_1.DiscordServers(this.#api, redact, this.#clock);
+        this.#self = [this.instance, (0, discordApi_js_1.botUserIdOf)(options.token)].filter((id) => id !== null);
+        this.#readsServers = options.gateway?.servers !== undefined;
         this.#files = new files_js_1.DiscordFiles({ api: this.#api, http: options.http, sourceId: `discord:${this.instance}:file`, redact, clock: this.#clock, ...(options.files === undefined ? {} : { files: options.files }) });
         this.#sender = new sender_js_1.DiscordSender(this.#api, redact, this.instance, this.#clock, this.#files);
         this.#line = options.gateway === undefined ? undefined : this.#lineOf(options.token, options.gateway);
         this.#poller = this.#line === undefined ? undefined : new poller_js_1.DiscordPoller(this.#line, options.gateway?.pollWaitMs ?? poller_js_1.POLL_WAIT_MS, options.gateway?.tracer);
     }
     #lineOf(token, gateway) {
-        const { position, socket, random } = gateway;
+        const { position, socket, random, servers } = gateway;
         return new gateway_js_1.DiscordGatewayLine({
             token, applicationId: this.instance, api: this.#api, clock: this.#clock, onEvent: (event) => this.#onEvent(event),
             ...(position === undefined ? {} : { position }), ...(socket === undefined ? {} : { socket }), ...(random === undefined ? {} : { random }),
+            ...(servers === undefined ? {} : { servers }),
         });
     }
     /** A pressed button is answered the moment it arrives (« received »); what it does comes with the poll. A failure changes nothing: Discord shows its own notice. */
@@ -83,6 +92,10 @@ class DiscordConnector {
      */
     gatewayPosition(handled) {
         return this.#line?.position(handled) ?? null;
+    }
+    /** Whether what people write in the salons arrives with its text (« Message Content Intent »); null when they are not read, or before a session. */
+    readsContent() {
+        return this.#line?.readsContent() ?? null;
     }
     /** FINAL: ends the Gateway connection; Discord keeps the session a few minutes for the next one. */
     closeGateway() {
@@ -123,7 +136,7 @@ class DiscordConnector {
         const site = { channel: this.channel, profile: this.profile, instance: this.instance };
         // Only the connector's own poll makes a batch: a webhook body of that shape is read as an interaction (and ignored).
         if (update.via === 'poll')
-            return (0, messages_js_1.isGatewayBatch)(update.body) ? (0, messages_js_1.parseGatewayBatch)(update.body, site, context) : [];
+            return (0, messages_js_1.isGatewayBatch)(update.body) ? (0, messages_js_1.parseGatewayBatch)(update.body, { ...site, servers: this.#readsServers, self: this.#self }, context) : [];
         const parsed = (0, updates_js_1.parseDiscordBody)(update.body, site, context);
         return parsed.map((one) => {
             const answer = (0, answers_js_1.answerOf)(one, this.#notices);
