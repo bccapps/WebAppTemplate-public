@@ -224,6 +224,11 @@ export type UtilRequest = {
     sender?: string;
     participants: Array<Participant>;
     /**
+     * Proper names of the app that may open a line before a name, as `AddressDirectory.lexicon` (« Dans le projet
+     * Atlas, Léa … »; contract 1.18.0); absent = none.
+     */
+    lexicon?: Array<string>;
+    /**
      * Language of the line when the host knows it (`fr`, `en`); absent = detected, as for `address`.
      */
     lang?: string;

@@ -19,7 +19,8 @@ export type AddressDirectory = {
      */
     unavailable: Array<string>;
     /**
-     * Proper names of the app (places, projects) the correction of a spoken line may restore; they address nobody.
+     * Proper names of the app (places, projects); they address nobody. Since contract 1.18.0 a line may open with one
+     * before the name it calls (« Dans le projet Atlas, Léa … », « Sur Atlas Léa … »).
      * Content of the app, at most 400 names of at most 80 characters.
      */
     lexicon: Array<string>;

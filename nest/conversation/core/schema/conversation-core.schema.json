@@ -65,7 +65,7 @@
           "type": "array"
         },
         "lexicon": {
-          "description": "Proper names of the app (places, projects) the correction of a spoken line may restore; they address nobody.\nContent of the app, at most 400 names of at most 80 characters.",
+          "description": "Proper names of the app (places, projects); they address nobody. Since contract 1.18.0 a line may open with one\nbefore the name it calls (« Dans le projet Atlas, Léa … », « Sur Atlas Léa … »).\nContent of the app, at most 400 names of at most 80 characters.",
           "items": {
             "type": "string"
           },
@@ -7156,6 +7156,13 @@
               "description": "Language of the line when the host knows it (`fr`, `en`); absent = detected, as for `address`.",
               "type": "string"
             },
+            "lexicon": {
+              "description": "Proper names of the app that may open a line before a name, as `AddressDirectory.lexicon` (« Dans le projet\nAtlas, Léa … »; contract 1.18.0); absent = none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "participants": {
               "items": {
                 "$ref": "#/$defs/Participant"
@@ -7912,10 +7919,10 @@
       ]
     }
   },
-  "$id": "urn:vx-conversation-core:contract:1.17.0",
+  "$id": "urn:vx-conversation-core:contract:1.18.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "GENERATED from core/src/contract (schemars) by `VCC_BLESS=1 cargo test -p conversation-core --test contract`. Do not edit.",
   "title": "vx-conversation-core contract",
   "x-coreApi": 1,
-  "x-schemaVersion": "1.17.0"
+  "x-schemaVersion": "1.18.0"
 }
