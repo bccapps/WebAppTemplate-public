@@ -1,10 +1,13 @@
-# shellcheck shell=bash
+#!/usr/bin/env bash
+
+# =============================================================================
 # VXFramework
 #
 # Copyright (c) 2025-2026 Stéphane VAXELAIRE <svax974@gmail.com>
 # SPDX-License-Identifier: MIT
 #
 # Licensed under the MIT License. See LICENSE in the project root.
+# =============================================================================
 #
 # load_env_file <file> [--no-export]: the variables of an env file, read as data by lib/env-file.mjs (which owns the rules): nothing of the file
 # is ever run. Use it instead of `source <env file>`. Returns 1, nothing set, when the file is refused (the reason is on stderr).
