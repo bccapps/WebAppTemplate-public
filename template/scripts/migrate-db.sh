@@ -60,6 +60,7 @@ PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${SCRIPT_DIR}/lib/db-engine.sh"
 source "${SCRIPT_DIR}/lib/env-file.sh"
 source "${SCRIPT_DIR}/lib/compose-file.sh"
+source "${SCRIPT_DIR}/lib/migrate-command.sh"
 cd "${PROJECT_ROOT}"
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" || "${1:-}" == "help" ]]; then
@@ -466,6 +467,8 @@ COMPOSE_PROJECT_NAME="${project_slug}-migrate"
 # ---------------------------------------------------------------------------
 # Run migrations on each back host
 # ---------------------------------------------------------------------------
+MIGRATE_COMMAND="$(mc_migrate_command)"
+
 echo "==> Running migrations on ${#BACK_HOSTS_LIST[@]} back host(s)"
 for entry in "${BACK_HOSTS_LIST[@]}"; do
   read -r target_user target_host <<<"$(parse_host_entry "${entry}" "${REMOTE_USER}")"
@@ -528,12 +531,7 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
       --project-name "${host_project_name}" \
       run --rm back sh -c "\
         until pg_isready -h \"${DB_HOST}\" -p 5432 -U \"${DB_USER}\"; do echo 'waiting for postgres...'; sleep 1; done; \
-        SCHEMA_EXISTS=\$(PGPASSWORD=\"\${DB_PASSWORD}\" psql \"\${DATABASE_URL}\" -Atc \"select to_regclass('public.trades')\"); \
-        if [ -z \"\${SCHEMA_EXISTS}\" ]; then \
-          echo 'Schema empty: running schema sync once'; \
-          npx typeorm schema:sync -d dist/config/Datasource.js; \
-        fi; \
-        npx typeorm -d dist/config/Datasource.js migration:run"
+        ${MIGRATE_COMMAND}"
   else
     echo "==> [BACK:${target_host}] DB_ENGINE='${DB_ENGINE_VALUE}' -> running migrations (cloud DB)"
     DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" compose \
@@ -542,12 +540,7 @@ for entry in "${BACK_HOSTS_LIST[@]}"; do
       ${COMPOSE_OVERRIDE_ARGS[@]+"${COMPOSE_OVERRIDE_ARGS[@]}"} \
       --project-name "${host_project_name}" \
       run --rm back sh -c "\
-        SCHEMA_EXISTS=\$(PGPASSWORD=\"\${DB_PASSWORD}\" psql \"\${DATABASE_URL}\" -Atc \"select to_regclass('public.trades')\"); \
-        if [ -z \"\${SCHEMA_EXISTS}\" ]; then \
-          echo 'Schema empty: running schema sync once'; \
-          npx typeorm schema:sync -d dist/config/Datasource.js; \
-        fi; \
-        npx typeorm -d dist/config/Datasource.js migration:run"
+        ${MIGRATE_COMMAND}"
   fi
 
   # Restore services for this host before moving to the next
