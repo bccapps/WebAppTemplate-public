@@ -166,7 +166,7 @@ test('apply-component-templates with PWA: plugin, service worker, button, tags a
   const header = readFileSync(path.join(front, 'src', 'components', 'Header.tsx'), 'utf8');
   assert.match(header, /import \{ PwaInstallButton \} from '\.\/PwaInstallButton'/);
   assert.match(header, /<PwaInstallButton \/>/);
-  assert.match(readFileSync(path.join(front, 'src', 'components', 'PwaInstallButton.tsx'), 'utf8'), /usePwaInstallPrompt/);
+  assert.match(readFileSync(path.join(front, 'src', 'components', 'PwaInstallButton.tsx'), 'utf8'), /modules_shared\/common\/pwa\/components\/PwaInstallButton/);
   assert.equal(existsSync(path.join(front, 'pwa-assets.config.ts')), true);
   rmSync(root, { recursive: true, force: true });
 });

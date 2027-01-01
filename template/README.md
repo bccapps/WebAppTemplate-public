@@ -360,8 +360,8 @@ opened before a deploy asks for a chunk the new deploy removed): `installPreload
 
 With the PWA enabled, the app is installable: `pwa.plugin.ts` (`vite-plugin-pwa`, `injectManifest`; manifest values come from
 `project.config.json`), `src/sw.ts` (precache of the build assets + SPA navigation fallback; **`/api/` is never cached**,
-data always comes from the network) and a header install button (`PwaInstallButton`, wired on `usePwaInstallPrompt`; shown
-only when the browser offers the installation, with a Share-menu hint on iOS). After creation, put your logo in
+data always comes from the network) and a header install button (`PwaInstallButton`, a dressing of the shared `common/pwa/components/PwaInstallButton`; shown
+only when the browser offers the installation, and on iOS, where a press shows the steps of the Share menu). After creation, put your logo in
 `front/public/favicon.svg` and run `npm run pwa:icons` in `front/` to generate the icons (`public/pwa-*.png`,
 `maskable-icon-512x512.png`, `apple-touch-icon-180x180.png`, `favicon.ico`). `front/nginx.conf` serves `sw.js`,
 `registerSW.js` and `manifest.webmanifest` with `Cache-Control: no-cache` (a cached service worker would block updates).

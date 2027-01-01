@@ -82,8 +82,11 @@ effacée 5 s après un chargement sans erreur, pour que le déploiement suivant 
 
 ## PWA — `pwa/` (installation de l'application)
 
-`pwa/hooks/usePwaInstallPrompt.ts` (`canInstall`, `isIos`, `isInstalled`, `prompt`) et `pwa/types.ts` (`PwaConfig`). Le gabarit
-branche le hook sur `PwaInstallButton` (bouton facultatif de l'en-tête, copié seulement si le projet active la PWA). La
+`pwa/hooks/usePwaInstallPrompt.ts` (`canInstall`, `isIos`, `isInstalled`, `prompt`), `pwa/types.ts` (`PwaConfig`) et
+`pwa/components/PwaInstallButton.tsx` (props `size`, `sx`, `onIosGuide`), le bouton d'installation à poser dans un en-tête :
+sur Chromium il ouvre la fenêtre du navigateur ; sur iPhone et iPad, où une page ne peut pas lancer l'installation, il affiche
+les étapes du menu Partager (`IosInstallDialog`). Textes : `common.pwa.*`, dans les `locales/` du module. Le `PwaInstallButton`
+du gabarit (copié seulement si le projet active la PWA) n'en est que l'habillage. Tests : `pwa/components/PwaInstallButton.spec.tsx`. La
 configuration du plugin Vite, le service worker (jamais de cache de `/api/`) et les options de l'assistant sont décrits dans
 `template/README.md` (« Front public files and PWA »).
 
