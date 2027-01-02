@@ -26,7 +26,7 @@ vi.mock('../../services/CryptService', () => ({
 vi.mock('axios', () => ({ default: vi.fn() }));
 
 import axios from 'axios';
-import { httpService, toUploadProgress, SESSION_USER_EVENT_KEY } from './HttpService';
+import { httpService, rawBodyContentType, toUploadProgress, SESSION_USER_EVENT_KEY } from './HttpService';
 import { appSession } from '../session/AppSession';
 import { SESSION_AUTH_KEY } from '../../auth/sessionAuth';
 
@@ -352,6 +352,34 @@ describe('toUploadProgress', () => {
     expect(toUploadProgress({ loaded: 12, total: 10 }).percent).toBe(100);
     expect(toUploadProgress({ loaded: 5 })).toEqual({ loaded: 5, total: null, percent: null });
     expect(toUploadProgress({ loaded: 5, total: 0 }).percent).toBeNull();
+  });
+});
+
+describe('HttpService — raw file bodies', () => {
+  beforeEach(() => {
+    mockedAxios.mockReset();
+    mockedAxios.mockResolvedValue(fakeSuccess({}));
+  });
+  const sentHeaders = () => mockedAxios.mock.calls[0][0].headers as Record<string, string>;
+
+  it.each(['put', 'post', 'patch'] as const)('%s labels a Blob with its own type (axios would say it is a form)', async (method) => {
+    await toPromise(httpService[method]('/files', new Blob(['x'], { type: 'image/png' }), { skipTransport: true }));
+    expect(sentHeaders()['Content-Type']).toBe('image/png');
+  });
+
+  it('labels a Blob without a type application/octet-stream', async () => {
+    await toPromise(httpService.put('/files', new Blob(['x']), { skipTransport: true }));
+    expect(sentHeaders()['Content-Type']).toBe('application/octet-stream');
+  });
+
+  it('leaves JSON and multipart bodies to axios', async () => {
+    await toPromise(httpService.put('/json', { a: 1 }));
+    await toPromise(httpService.post('/form', new FormData()));
+    for (const [config] of mockedAxios.mock.calls) expect(config.headers['Content-Type']).toBeUndefined();
+  });
+
+  it('keeps the Content-Type the caller set, whatever its case', () => {
+    expect(rawBodyContentType({ data: new Blob(['x'], { type: 'image/png' }), headers: { 'content-type': 'image/webp' } })).toEqual({});
   });
 });
 

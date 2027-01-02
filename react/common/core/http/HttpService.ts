@@ -49,6 +49,16 @@ export type UploadOptions = HttpRequestOptions & {
   signal?: AbortSignal;
 };
 
+/**
+ * `Content-Type` of a raw file body (`Blob` / `File`): its own type. Without it axios labels the body `application/x-www-form-urlencoded`
+ * and ignores the Blob's type, so the server's form parser eats the file before the route reads it. A header the caller set wins.
+ */
+export function rawBodyContentType(config: Pick<AxiosRequestConfig, 'data' | 'headers'>): Record<string, string> {
+  if (typeof Blob === 'undefined' || !(config.data instanceof Blob)) return {};
+  if (Object.keys(config.headers ?? {}).some((key) => key.toLowerCase() === 'content-type')) return {};
+  return { 'Content-Type': config.data.type || 'application/octet-stream' };
+}
+
 /** Converts an axios upload event into an `UploadProgress` (percent clamped to 0-100, null if total unknown). */
 export function toUploadProgress(event: { loaded: number; total?: number }): UploadProgress {
   const total = event.total && event.total > 0 ? event.total : null;
@@ -641,7 +651,7 @@ class HttpService {
     const exec = () =>
       cryptService.wrapRequest<AxiosResponse<T>>(
         (sessionId) => {
-          const headers = { ...(config.headers ?? {}) };
+          const headers = { ...(config.headers ?? {}), ...rawBodyContentType(config) };
           const hasAuthHeader = Object.keys(headers).some(
             (key) => key?.toLowerCase() === 'authorization',
           );

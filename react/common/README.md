@@ -146,6 +146,12 @@ handler global est un signal **en plus**, pas un remplacement. Consommateur type
 app-level monté une fois (ex. `MaintenanceOverlay`) qui écoute un event DOM déclenché par ce handler
 depuis `main.tsx` et affiche un écran plein écran tant que `active === true`.
 
+## `HttpService.post/put/patch` — fichier brut
+
+Un `Blob` ou un `File` passé comme corps part tel quel, avec son propre type en `Content-Type` (`application/octet-stream` sans type ;
+`rawBodyContentType`). axios seul l'étiquetterait `application/x-www-form-urlencoded` : le lecteur de formulaires du serveur viderait le
+fichier avant la route. Passer `{ skipTransport: true }` (octets, pas de JSON chiffré).
+
 ## `HttpService.upload` — envoi multipart avec progression
 
 `httpService.upload(url, formData, { headers?, onProgress?, signal?, skipTransport?, withCredentials? })` renvoie un `HttpResult`
