@@ -38,7 +38,7 @@ const NOT_FROM_A_FILE = new RegExp(
     // All of them: they also decide what a commit holds (`GIT_REPLACE_REF_BASE`), and no script reads one from a file.
     'GIT_\\w+',
     // What is deployed: decided by the command line or by the program that started the deploy.
-    'DEPLOY_GIT_REF|DEPLOY_GIT_REF_KIND|DEPLOY_REVISION|DEPLOY_FROM_MAIN_TREE|DEPLOY_FROM_MAIN_COPY|DEPLOY_LIBS_SYNCED',
+    'DEPLOY_GIT_REF|DEPLOY_GIT_REF_KIND|DEPLOY_EXPECTED_COMMIT|DEPLOY_REVISION|DEPLOY_FROM_MAIN_TREE|DEPLOY_FROM_MAIN_COPY|DEPLOY_LIBS_SYNCED',
     // The scripts' own.
     'SCRIPT_DIR|PROJECT_ROOT|TEMPLATE_ROOT|ROLLBACK_MODE|RESTORE_DB|SKIP_DB|NO_DROP|YES|DRY_RUN|FORCE_(POOLER|RESTORE)|(BACK|FRONT)_ONLY|IS_(CLOUD_FRONT|SQLITE_DB|SELF_HOSTED_DB)|(DI|DFM|DV|DR|DT|CF)_\\w+|__\\w+',
   ].join('|')})$`,

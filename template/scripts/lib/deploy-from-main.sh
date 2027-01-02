@@ -18,10 +18,11 @@
 # Entry point: dfm_run "$@" — never returns, exits with the exit code of the deploy (0, 1, 3, 4…).
 #
 #   1. `git fetch origin main` in the project (only refs/remotes/origin/main moves, no FETCH_HEAD written);
-#   2. `git clone --shared --no-checkout` of the project into $TMPDIR (objects borrowed: nothing copied, nothing written
-#      into the project's .git), origin/main checked out detached, every submodule at the commit main records (cloned
-#      from the project's URL for it, --reference to the project's own checkout: only missing objects are downloaded),
-#      nested ones included; the tree must then be exactly that commit (git status empty, submodules clean);
+#   2. a checked copy of that commit and its history into a new repository in $TMPDIR (dfm_checked_copy: git names every
+#      object again after its content; nothing written into the project's .git), checked out detached, every submodule at
+#      the commit main records (cloned from the project's URL for it, with a checked copy of the project's own checkout at
+#      hand: only missing objects are downloaded), nested ones included; the tree must then be exactly that commit (git
+#      status empty, submodules clean);
 #   3. what git does not hold and the deploy reads is copied in (dfm_copy_local_inputs), the modules_shared links are
 #      created, node_modules provided (dfm_provide_node_modules) and ./backups linked to the project's (dfm_link_backups);
 #   4. the tree's own scripts/deploy-full.sh — the version main records, consistent with that commit's compose files,
@@ -40,6 +41,9 @@
 #   DEPLOY_GIT_REF=<name> + DEPLOY_GIT_REF_KIND=branch|tag (run.sh --branch <name> / --git-tag <name>): same clean-clone
 #   deploy, but of origin/<branch> or of the tag instead of origin/main, whatever DEPLOY_FROM_MAIN says (step 1 fetches that
 #   ref only; every message names it). Same guarantees: the working copy is never touched.
+#
+#   DEPLOY_EXPECTED_COMMIT=<full sha>  the commit this deploy was asked for (a hub that checked it): when the ref fetched in
+#   step 1 is another one by then, nothing is deployed. Set by the caller, never by back/.env.
 #
 #   DEPLOY_FROM_MAIN_COPY="a b/c"  extra paths (relative to the project, files or folders) that git ignores and the build
 #                                  needs, copied into the tree. A path that main holds, or does not ignore, stops the
@@ -93,6 +97,10 @@ dfm_fetch_main() {
   fi
   DFM_SHA="$(git -C "${top}" rev-parse --verify --quiet "${ref}^{commit}")" \
     || { err "No ${DFM_LABEL} after the fetch — nothing was deployed."; return 1; }
+  if [[ -n "${DEPLOY_EXPECTED_COMMIT:-}" && "${DFM_SHA}" != "${DEPLOY_EXPECTED_COMMIT}" ]]; then
+    err "${DFM_LABEL} is now ${DFM_SHA}, this deploy was asked for ${DEPLOY_EXPECTED_COMMIT} — nothing was deployed: check the new commit, then ask again."
+    return 1
+  fi
   if [[ "${kind}" != "tag" ]]; then
     ahead="$(git -C "${top}" rev-list --count "${DFM_SHA}..refs/heads/${name}" 2>/dev/null || echo 0)"
     if [[ "${ahead}" != "0" ]]; then
@@ -101,10 +109,20 @@ dfm_fetch_main() {
   fi
 }
 
+# Never `git clone --shared` nor a bare `--reference`: git trusts an object it finds in the store of another repository, and
+# one that was altered there (an agent, a package's script) would be checked out under its right name, with a clean status.
+# A transfer names every object after its content: the altered one is then missing, and the copy fails.
+DFM_FETCH=(-c gc.auto=0 -c maintenance.auto=false -c protocol.version=2)
+dfm_checked_copy() {
+  local from="$1" sha="$2" to="$3"
+  git init --quiet "${to}" \
+    && git -C "${to}" "${DFM_FETCH[@]}" fetch --quiet --no-tags --no-write-fetch-head --update-shallow "${from}" "${sha}"
+}
+
 # 2. Clean clone of the repository at DFM_SHA with its submodules (DFM_TREE, DFM_ROOT). <prefix> = the project's
 # folder inside its repository (`git rev-parse --show-prefix`, empty at the top).
 dfm_clone_tree() {
-  local top="$1" prefix="$2" common url key path name ref
+  local top="$1" prefix="$2" common url key path name ref checked n=0
   local -a refopt
   DFM_TREE="$(mktemp -d "${TMPDIR:-/tmp}/${PROJECT_NAME:-app}-main.XXXXXX")" \
     || { err "Could not create a temporary directory for the clean tree."; return 1; }
@@ -112,13 +130,11 @@ dfm_clone_tree() {
   # Cloned from the common git directory: also right when the project is itself a linked worktree.
   common="$(cd "${top}" && cd "$(git rev-parse --git-common-dir)" && pwd -P)" \
     || { err "Could not locate the git directory of ${top}."; return 1; }
-  git clone --quiet --shared --no-checkout "${common}" "${DFM_TREE}" \
-    || { err "Could not clone ${top} into ${DFM_TREE}."; return 1; }
+  dfm_checked_copy "${common}" "${DFM_SHA}" "${DFM_TREE}" \
+    || { err "Could not copy ${DFM_SHA} from ${top}: an object of its repository is missing or is not what its name says (git -C ${top} fsck --full) — nothing was deployed."; return 1; }
   # Relative submodule URLs resolve against `origin`, as in the project (not against the project's path).
   url="$(git -C "${top}" remote get-url origin 2>/dev/null || true)"
-  if [[ -n "${url}" ]]; then
-    git -C "${DFM_TREE}" remote set-url origin "${url}" || return 1
-  fi
+  git -C "${DFM_TREE}" remote add origin "${url:-${common}}" || return 1
   git -C "${DFM_TREE}" -c advice.detachedHead=false checkout --quiet --detach "${DFM_SHA}" \
     || { err "Could not check out ${DFM_SHA} in the clean tree."; return 1; }
   while read -r key path; do
@@ -133,7 +149,11 @@ dfm_clone_tree() {
     refopt=()
     if [[ -e "${top}/${path}/.git" ]]; then
       ref="$(git -C "${top}/${path}" rev-parse --absolute-git-dir 2>/dev/null || true)"
-      if [[ -n "${ref}" ]]; then refopt=(--reference "${ref}"); fi
+      # Kept in the tree's own .git, which borrows from it. None when the copy fails: everything is then downloaded.
+      checked="${DFM_TREE}/.git/checked-libs/$(( n += 1 ))"
+      if [[ -n "${ref}" ]] && git "${DFM_FETCH[@]}" clone --quiet --mirror --no-local "${ref}" "${checked}" 2>/dev/null; then
+        refopt=(--reference "${checked}")
+      fi
     fi
     git -C "${DFM_TREE}" submodule update --init --quiet ${refopt[@]+"${refopt[@]}"} -- "${path}" </dev/null \
       || { err "Could not check out the submodule ${path} at the commit main records."; return 1; }

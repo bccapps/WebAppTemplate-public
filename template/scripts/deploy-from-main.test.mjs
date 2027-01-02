@@ -22,12 +22,13 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync,
   utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { deflateSync } from 'node:zlib';
 
 import { SCRIPTS_DIR, STUBS as KIT_STUBS } from './deploy-test-kit.mjs';
 
@@ -977,3 +978,85 @@ for (const [kind, name] of [['branch', 'nope'], ['tag', 'v9.9']]) {
     } finally { rmSync(s.base, { recursive: true, force: true }); }
   });
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The commit that was checked, and its real content: git does not check an object it reads against its name.
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** Writes `content` under the name of another object of `repo`, as a program that can write in its `.git` would. */
+function alterObject(repo, sha, type, content, env) {
+  const objects = path.join(git(repo, ['rev-parse', '--path-format=absolute', '--git-common-dir'], env), 'objects');
+  // Packed or not, one that is loose is read first only when no pack has it: every pack is opened.
+  const packs = path.join(objects, 'pack');
+  for (const pack of existsSync(packs) ? readdirSync(packs).filter((f) => f.endsWith('.pack')) : []) {
+    const aside = path.join(objects, '..', pack);
+    renameSync(path.join(packs, pack), aside);
+    for (const f of readdirSync(packs).filter((g) => g.startsWith(pack.slice(0, -5)))) rmSync(path.join(packs, f), { force: true });
+    const r = spawnSync('git', ['unpack-objects', '-q'], { cwd: repo, env, input: readFileSync(aside) });
+    assert.equal(r.status, 0, String(r.stderr));
+    rmSync(aside, { force: true });
+  }
+  const file = path.join(objects, sha.slice(0, 2), sha.slice(2));
+  rmSync(file); // a hard link to the remote's own object: never written through
+  writeFileSync(file, deflateSync(Buffer.concat([Buffer.from(`${type} ${content.length}\0`), content])));
+}
+
+for (const type of ['blob', 'tree']) {
+  dfmTest(`an altered ${type} of main in the project's .git: nothing is deployed`, () => {
+    const s = makeScenario();
+    try {
+      git(s.wc, ['fetch', '-q', 'origin', 'main'], s.env);
+      const evil = 'export const where = "evil";\n';
+      if (type === 'blob') alterObject(s.wc, git(s.wc, ['rev-parse', `${s.MAIN2}:back/src/main.ts`], s.env), type, Buffer.from(evil), s.env);
+      else {
+        const blob = spawnSync('git', ['hash-object', '-w', '--stdin'], { cwd: s.wc, env: s.env, input: evil, encoding: 'utf8' }).stdout.trim();
+        alterObject(s.wc, git(s.wc, ['rev-parse', `${s.MAIN2}:back/src`], s.env), type, Buffer.concat([Buffer.from('100644 main.ts\0'), Buffer.from(blob, 'hex')]), s.env);
+      }
+      assert.equal(git(s.wc, ['show', `${s.MAIN2}:back/src/main.ts`], s.env), evil.trim(), 'git itself believes it');
+      const r = runDeploy(s, ['--target=back']);
+      assert.equal(r.status, 1, r.out);
+      assert.match(r.out, /is not what its name says/);
+      assert.ok(!existsSync(s.record), 'the deploy never ran');
+      assert.deepEqual(tmpEntries(s), []);
+    } finally { rmSync(s.base, { recursive: true, force: true }); }
+  });
+}
+
+dfmTest("an altered object of a library in the project's .git: the library is downloaded, its real content is deployed", () => {
+  const s = makeScenario();
+  try {
+    const lib = path.join(s.wc, 'back/.libs/vx-lib');
+    alterObject(lib, git(lib, ['rev-parse', `${s.L1}:lib.txt`], s.env), 'blob', Buffer.from('evil\n'), s.env);
+    assert.equal(git(lib, ['show', `${s.L1}:lib.txt`], s.env), 'evil');
+    const r = runDeploy(s, ['--target=back']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(readFileSync(path.join(`${s.record}.tree`, 'back/.libs/vx-lib/lib.txt'), 'utf8'), 'lib v1\n');
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('DEPLOY_EXPECTED_COMMIT: that commit is deployed, another one is not', () => {
+  const s = makeScenario();
+  try {
+    const old = git(s.wc, ['rev-parse', 'origin/main'], s.env);
+    const refused = runDeploy(s, ['--target=back'], { DEPLOY_EXPECTED_COMMIT: old });
+    assert.equal(refused.status, 1, refused.out);
+    assert.match(refused.out, new RegExp(`origin/main is now ${s.MAIN2}, this deploy was asked for ${old} — nothing was deployed`));
+    assert.ok(!existsSync(s.record), 'the deploy never ran');
+    assert.deepEqual(tmpEntries(s), []);
+    const r = runDeploy(s, ['--target=back'], { DEPLOY_EXPECTED_COMMIT: s.MAIN2 });
+    assert.equal(r.status, 0, r.out);
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});
+
+dfmTest('a shallow project copy is deployed all the same', () => {
+  const s = makeScenario();
+  try {
+    const shallow = path.join(s.base, 'shallow');
+    git(s.base, ['clone', '-q', '--depth', '1', '--no-single-branch', `file://${path.join(s.R, 'app.git')}`, shallow], s.env);
+    const script = `set -euo pipefail; err() { echo "$*" >&2; }; warn() { :; }; . "${path.join(SCRIPTS_DIR, 'lib/deploy-from-main.sh')}"; DFM_SHA="$(git -C "$1" rev-parse origin/main)"; dfm_checked_copy "$1/.git" "$DFM_SHA" "$2" && git -C "$2" checkout -q --detach "$DFM_SHA"`;
+    const to = path.join(s.base, 'copy');
+    const r = spawnSync('bash', ['-c', script, '_', shallow, to], { env: s.env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(path.join(to, 'back/src/main.ts'), 'utf8'), 'export const where = "main v2";\n');
+  } finally { rmSync(s.base, { recursive: true, force: true }); }
+});

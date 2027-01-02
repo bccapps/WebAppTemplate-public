@@ -75,6 +75,7 @@ set -euo pipefail
 # the submodule commits it records), never the working copy, left untouched (lib/deploy-from-main.sh).
 # DEPLOY_GIT_REF=<name> DEPLOY_GIT_REF_KIND=branch|tag (set by `run.sh preprod|prod --branch <b>` / `--git-tag <t>`, whatever
 # DEPLOY_FROM_MAIN says): same clean-clone deploy, of origin/<branch> or of that tag instead of origin/main.
+# DEPLOY_EXPECTED_COMMIT=<full sha> (set by the caller, with either): nothing is deployed when the ref is another commit by then.
 #
 # Front hosts (Docker mode):
 #   FRONT_HOSTS (or REMOTE_HOST)
