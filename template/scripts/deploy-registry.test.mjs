@@ -139,6 +139,37 @@ test('--deploy --tag=<t> ships an already pushed tag: nothing compiled or built,
   } finally { p.cleanup(); }
 });
 
+/** Same, with the compose file of a self-hosted Postgres, whose db service reads back/.env.dev. */
+function postgresRegistryProject() {
+  const p = makeProject({ engine: 'postgres', extraBackEnv: REGISTRY_ENV });
+  p.seedImage('testapp_back:latest', 'v1');
+  return p;
+}
+
+test('--deploy --tag=<t> stages the env files the compose file reads, though it stages no source', () => {
+  const p = postgresRegistryProject();
+  try {
+    const r = p.run(['prod', '--target=back', '--deploy', '--tag=v1.2.3']);
+    assert.equal(r.status, 0, r.out);
+    assert.ok(indexOfLine(p.logLines(), /compose .* up -d back/) >= 0);
+  } finally { p.cleanup(); }
+});
+
+test('a staged project Compose cannot read stops the deploy BEFORE the maintenance window', () => {
+  const p = postgresRegistryProject();
+  try {
+    rmSync(path.join(p.root, 'back/.env.dev'));
+    const r = p.run(['prod', '--target=back', '--deploy', '--tag=v1.2.3']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /\.env\.dev not found/);
+    assert.match(r.out, /stopped before the switch, the current version keeps running/);
+    const lines = p.logLines();
+    assert.equal(indexOfLine(lines, /maintenance\.flag/), -1, 'no maintenance page');
+    assert.equal(indexOfLine(lines, /rm -sf back back-worker/), -1, 'the old back was never stopped');
+    assert.equal(p.image('testapp_back:latest'), 'v1');
+  } finally { p.cleanup(); }
+});
+
 test('--deploy without --tag is refused before anything happens', () => {
   const p = registryProject();
   try {

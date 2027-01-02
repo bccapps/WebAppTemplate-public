@@ -73,6 +73,12 @@ case "$cmd" in
     done
     sub="$1"; shift
     echo "COMPOSE_ENV[$sub]: BACK_NODE_ROLE=\${BACK_NODE_ROLE:-}" >> "$STUB_LOG"
+    # like Compose: the other env files the staged file names (docker-compose.yml: back/.env.dev) must exist too
+    case "$sub $*" in *--no-env-resolution*) ;; config*|up*)
+      for ref in $(grep -v '^ *#' "$dir/docker-compose.yml" 2>/dev/null | grep -oE '\\./(back|front)/\\.env\\.[A-Za-z0-9_.-]+' | sort -u); do
+        [ -f "$dir/\${ref#./}" ] || { echo "env file $dir/\${ref#./} not found: no such file or directory" >&2; exit 1; }
+      done ;;
+    esac
     case "$sub" in
       config)
         # like Compose: the env_file of every service must exist, unless told not to read them
@@ -219,6 +225,7 @@ ${extraBackEnv}
 `;
   write(path.join(root, 'back/.env'), backEnv('testapp'));
   write(path.join(root, 'back/.env.preprod'), backEnv('preprodapp'));
+  write(path.join(root, 'back/.env.dev'), 'PROJECT_NAME=devapp\n'); // docker-compose.yml reads it for db
   write(path.join(root, 'back/dist/main.js'), '// built\n');
   write(path.join(root, 'back/package.json'), '{}\n');
   write(path.join(root, 'front/.env'), 'VITE_PORT=3900\n');

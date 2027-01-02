@@ -405,18 +405,28 @@ test('restart.sh: the override is a second -f right after the compose file; abse
   try {
     const a = realScript(withO, 'restart.sh', ['prod']);
     assert.equal(a.status, 0, a.out);
-    const calls = withO.logLines().filter((l) => /^docker .*compose .* (rm|up) /.test(l));
+    const calls = withO.logLines().filter((l) => /^docker .*compose .* restart /.test(l));
     assert.ok(calls.length >= 2, calls.join('\n'));
     for (const l of calls) assert.match(l, new RegExp(`compose -f scripts/docker-compose\\.yml -f ${DEFAULT_OVERRIDE.replaceAll('.', '\\.')} --project-name `), l);
     const b = realScript(without, 'restart.sh', ['prod']);
     assert.equal(b.status, 0, b.out);
-    const calls2 = without.logLines().filter((l) => /^docker .*compose .* (rm|up) /.test(l));
+    const calls2 = without.logLines().filter((l) => /^docker .*compose .* restart /.test(l));
     assert.ok(calls2.length >= 2);
     for (const l of calls2) {
       assert.match(l, /compose -f scripts\/docker-compose\.yml --project-name /, l);
       assert.doesNotMatch(l, /override/);
     }
   } finally { withO.cleanup(); without.cleanup(); }
+});
+
+test('restart.sh restarts the same containers in place, the proxy last, and never recreates them from the local env file', () => {
+  const p = project();
+  try {
+    const r = realScript(p, 'restart.sh', ['prod']);
+    assert.equal(r.status, 0, r.out);
+    const calls = p.logLines().filter((l) => /^docker .*compose /.test(l)).map((l) => l.replace(/^.*--project-name \S+ /, ''));
+    assert.deepEqual(calls, ['restart back back-worker', 'restart back-lb front']);
+  } finally { p.cleanup(); }
 });
 
 test('restart.sh: an explicit missing override is refused before any compose call', () => {
@@ -434,7 +444,7 @@ test('restart.sh --harden: the hardened file first, the override second', () => 
   try {
     const r = realScript(p, 'restart.sh', ['prod', '--harden']);
     assert.equal(r.status, 0, r.out);
-    const up = p.logLines().find((l) => /compose .* up -d --no-build/.test(l));
+    const up = p.logLines().find((l) => /compose .* restart back/.test(l));
     assert.match(up, new RegExp(`compose -f ${HARDENED.replaceAll('.', '\\.')} -f ${DEFAULT_OVERRIDE.replaceAll('.', '\\.')} --project-name `));
   } finally { p.cleanup(); }
 });

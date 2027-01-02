@@ -221,6 +221,7 @@ BACK_BUILD_HOOK=./record-hook.sh
 SECRET_TOKEN=s3cr3t
 `;
   write(path.join(wc, 'back/.env'), backEnv);
+  write(path.join(wc, 'back/.env.dev'), 'PROJECT_NAME=devapp\n'); // docker-compose.yml reads it for db
   write(path.join(wc, 'back/.env.preprod'), backEnv.replace('PROJECT_NAME=testapp', 'PROJECT_NAME=preprodapp'));
   write(path.join(wc, 'front/.env'), 'VITE_PORT=3900\n');
   write(path.join(wc, 'front/.env.production'), 'VITE_MODE_FILE=1\n');
@@ -338,7 +339,7 @@ dfmTest('fake child: the tree is exactly the NEW origin/main + recorded submodul
     assert.equal(readFileSync(path.join(s.wc, 'back/.env'), 'utf8').replace('DEPLOY_FROM_MAIN=true\n', ''), backEnvT, 'only that line removed');
     assert.equal((lstatSync(path.join(t, 'back/.env')).mode & 0o777).toString(8), '600');
     assert.equal(readFileSync(path.join(t, 'back/.env.example'), 'utf8'), 'EXAMPLE=main\n', 'tracked file of main kept');
-    for (const f of ['back/.env.preprod', 'front/.env', 'front/.env.production', 'back/certs/ca.crt', 'keys/deploy.pem', 'back/local-pkg.tgz']) {
+    for (const f of ['back/.env.dev', 'back/.env.preprod', 'front/.env', 'front/.env.production', 'back/certs/ca.crt', 'keys/deploy.pem', 'back/local-pkg.tgz']) {
       assert.ok(existsSync(path.join(t, f)), `${f} staged`);
     }
     // node_modules: front = real dir of links + stamp, caches not linked; back = none

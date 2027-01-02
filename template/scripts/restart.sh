@@ -20,6 +20,10 @@ set -euo pipefail
 #   ./scripts/restart.sh preprod  SSH to preprod hosts, restart containers
 #   ./scripts/restart.sh prod     SSH to prod hosts, restart containers
 #
+# preprod / prod: the SAME containers are restarted in place, with the image and the environment their deploy gave them (SERVER_IP,
+# DEPLOY_REVISION, the internal DB_HOST and REDIS_URL exist only there). They used to be recreated from the local back/.env, which
+# holds none of these. To apply a changed back/.env or a new image, deploy: ./scripts/run.sh <env>.
+#
 # Options (preprod / prod only):
 #   --back-only    Restart back containers only (skip front)
 #   --front-only   Restart front containers only (skip back)
@@ -164,15 +168,27 @@ restart_remote() {
 
     [[ ${#svcs[@]} -eq 0 ]] && { warn "[${host}] No services to start after filtering"; continue; }
 
-    info "[${host}] Stopping services: ${svcs[*]}"
-    DOCKER_SSH_COMMAND="${docker_ssh_command}" \
-      docker "${compose_base[@]}" rm -sf "${svcs[@]}" 2>/dev/null || true
+    # A restart with no container succeeds without doing anything.
+    local -a found=()
+    for svc in "${svcs[@]}"; do
+      if [[ -n "$(DOCKER_SSH_COMMAND="${docker_ssh_command}" docker --context "${context_name}" ps -a -q \
+        -f "label=com.docker.compose.project=${project_name}" -f "label=com.docker.compose.service=${svc}")" ]]; then found+=("${svc}"); fi
+    done
+    if [[ ${#found[@]} -eq 0 ]]; then err "[${host}] No container of ${project_name} to restart (${svcs[*]}): deploy first, ./scripts/run.sh ${ENV}"; fi
 
-    info "[${host}] Starting services: ${svcs[*]}"
-    DOCKER_SSH_COMMAND="${docker_ssh_command}" \
-      docker "${compose_base[@]}" up -d --no-build "${svcs[@]}"
+    # back-lb and front after back: nginx resolves the name of back when it starts, and back may come back with another address.
+    local group
+    for group in "back back-worker" "back-lb front"; do
+      local -a batch=()
+      for svc in "${found[@]}"; do
+        if [[ " ${group} " == *" ${svc} "* ]]; then batch+=("${svc}"); fi
+      done
+      if [[ ${#batch[@]} -eq 0 ]]; then continue; fi
+      info "[${host}] Restarting in place: ${batch[*]}"
+      DOCKER_SSH_COMMAND="${docker_ssh_command}" docker "${compose_base[@]}" restart "${batch[@]}"
+    done
 
-    ok "[${host}] Services up: ${svcs[*]}"
+    ok "[${host}] Restarted: ${found[*]}"
 
   done < <(parse_hosts "${hosts_raw}")
 }

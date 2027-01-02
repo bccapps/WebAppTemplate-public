@@ -1662,6 +1662,7 @@ rm -f "${BUILD_CONTEXT_DIR}/docker-compose.yml.bak"
 # Project override (COMPOSE_OVERRIDE_FILE): Compose merges docker-compose.override.yml of the context on its own, in every
 # call below (no `-f` anywhere, only --project-directory).
 stage_compose_override "${BUILD_CONTEXT_DIR}"
+stage_compose_env_files "${BUILD_CONTEXT_DIR}"
 if [[ -n "${STAGED_COMPOSE_OVERRIDE}" ]]; then
   echo "==> [LOCAL] Compose override ${COMPOSE_OVERRIDE_PATH} merged on top of ${COMPOSE_FILE_PATH}"
 fi
@@ -2064,6 +2065,15 @@ deploy_back_host() {
     echo "==> [BACK:${target_host}] vmagent will push to: ${PROMETHEUS_REMOTE_WRITE_URLS}"
   fi
 
+  if ! VMAGENT_CONFIG_PATH="${remote_dir}/vmagent.yml" DOCKER_SSH_COMMAND="${docker_ssh_command}" \
+    compose_project_ready "${BUILD_CONTEXT_DIR}" docker --context "${context_name}" compose \
+    --project-directory "${BUILD_CONTEXT_DIR}" --project-name "${project_name}"; then
+    err "[BACK:${target_host}] Compose cannot read the staged project (reason above) — deploy stopped before the switch, the current version keeps running"
+    dv_restore_latest_tag "$(dv_back_image)"
+    dv_restore_voice_latest_tag
+    exit 1
+  fi
+
   # From here on the host is "switched": any failure rolls every switched host back (see lib/deploy-versions.sh).
   DV_SCOPE="all"
   dv_register_switched
@@ -2423,6 +2433,7 @@ stage_rollback_context() {
   cp "${COMPOSE_FILE_ABS}" "${BUILD_CONTEXT_DIR}/docker-compose.yml"
   portable_sed_inplace "${BUILD_CONTEXT_DIR}/docker-compose.yml" -e 's|\.\./back|./back|g' -e 's|\.\./front|./front|g'
   stage_compose_override "${BUILD_CONTEXT_DIR}"
+  stage_compose_env_files "${BUILD_CONTEXT_DIR}"
   cp "${BACK_ENV_FILE}" "${BUILD_CONTEXT_DIR}/.env"
   : > "${BUILD_CONTEXT_DIR}/back/.env"
   cp "${FRONT_ENV_FILE}" "${BUILD_CONTEXT_DIR}/front/.env"
@@ -2460,6 +2471,9 @@ run_manual_rollback() {
         refused=1
       elif [[ "${RESTORE_DB}" -eq 1 && "${IS_SQLITE_DB}" -eq 1 && -z "$(dv_current_db_backup || true)" ]]; then
         err "[BACK:${DV_HOST}] --restore-db: .deploy/current.json records no database backup on this host."
+        refused=1
+      elif ! VMAGENT_CONFIG_PATH="${DV_REMOTE_DIR}/vmagent.yml" compose_project_ready "${BUILD_CONTEXT_DIR}" dv_compose; then
+        err "[BACK:${DV_HOST}] Cannot roll back: Compose cannot read the staged project (reason above)."
         refused=1
       fi
     done

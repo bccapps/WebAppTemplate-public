@@ -164,6 +164,39 @@ stage_compose_override() {
   STAGED_COMPOSE_OVERRIDE="${dst}"
 }
 
+# Stages the other env files the staged compose files read (docker-compose.yml: back/.env.dev for db). A build stages the whole
+# back/; a tag already pushed and a rollback do not, and Compose then refused to start anything, the old containers being gone.
+stage_compose_env_files() {
+  local context="$1" ref
+  while IFS= read -r ref; do
+    if [[ -e "${context}/${ref}" || ! -f "${ref}" ]]; then continue; fi
+    mkdir -p "$(dirname "${context}/${ref}")"
+    if ! cp -p "${ref}" "${context}/${ref}"; then
+      echo "Error: could not stage ${ref}, which the compose file reads, into ${context}." >&2
+      exit 1
+    fi
+  done < <(cat "${context}/docker-compose.yml" ${STAGED_COMPOSE_OVERRIDE:+"${STAGED_COMPOSE_OVERRIDE}"} \
+    | grep -vE '^[[:space:]]*#' | grep -oE '\./(back|front)/\.env\.[A-Za-z0-9_.-]+' | sed 's|^\./||' | sort -u)
+}
+
+# compose_project_ready <context> <compose command...>: can Compose read the staged project (env files, variables, syntax)? It
+# only says so at `up`, once the old containers are gone, and the automatic rollback then fails on the same point: asked before
+# the switch, while the current version serves. Prints Compose's reason on stderr.
+compose_project_ready() {
+  local context="$1" out rc=0 front_env=""
+  shift
+  # `config` reads every service, the front included, which `--target=back` neither starts nor stages.
+  if [[ ! -e "${context}/front/.env" ]]; then
+    front_env="${context}/front/.env"
+    mkdir -p "${context}/front"
+    : > "${front_env}"
+  fi
+  out="$("$@" config -q 2>&1)" || rc=1
+  if [[ -n "${front_env}" ]]; then rm -f "${front_env}"; fi
+  if [[ "${rc}" -ne 0 ]]; then printf '%s\n' "${out}" | grep -v 'level=warning' >&2 || true; fi
+  return "${rc}"
+}
+
 override_preflight() {
   local file="${1:-}"
   (

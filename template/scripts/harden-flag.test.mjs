@@ -357,12 +357,12 @@ test('migrate-db.sh and restart.sh (real scripts): --harden conflict refused, fl
     const r = run('restart.sh', ['prod', '--harden']);
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, conflict);
-    assert.equal(indexOfLine(p.logLines(), /compose .* (up|rm) /), -1, 'nothing restarted');
+    assert.equal(indexOfLine(p.logLines(), /compose .* (up|rm|restart) /), -1, 'nothing restarted');
 
-    // without the flag the variable of back/.env is read as before: the restart reaches `docker compose up` on scripts/docker-compose.yml
+    // without the flag the variable of back/.env is read as before: the restart reaches `docker compose restart` on scripts/docker-compose.yml
     const plain = run('restart.sh', ['prod']);
     assert.equal(plain.status, 0, plain.out);
-    assert.ok(indexOfLine(p.logLines(), /compose -f scripts\/docker-compose\.yml .* up -d --no-build/) >= 0, p.logLines().join('\n'));
+    assert.ok(indexOfLine(p.logLines(), /compose -f scripts\/docker-compose\.yml .* restart back/) >= 0, p.logLines().join('\n'));
   } finally { p.cleanup(); }
 
   // flag on an env file that does not name any compose file: restart uses the hardened one
@@ -375,6 +375,6 @@ test('migrate-db.sh and restart.sh (real scripts): --harden conflict refused, fl
       },
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(indexOfLine(q.logLines(), /compose -f scripts\/docker-compose-hardened\.yml .* up -d --no-build/) >= 0, q.logLines().join('\n'));
+    assert.ok(indexOfLine(q.logLines(), /compose -f scripts\/docker-compose-hardened\.yml .* restart back/) >= 0, q.logLines().join('\n'));
   } finally { q.cleanup(); }
 });

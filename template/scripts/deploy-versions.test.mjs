@@ -343,6 +343,27 @@ test('manual rollback swaps latest and previous (images, env, state), restores t
   } finally { p.cleanup(); }
 });
 
+test('manual rollback with a compose file that reads back/.env.dev: staged; refused before anything stops when it is missing', () => {
+  const p = makeProject({ engine: 'postgres' });
+  p.seedImage('testapp_back:latest', 'v2');
+  p.seedImage('testapp_back:previous', 'v1');
+  try {
+    const devEnv = path.join(p.root, 'back/.env.dev');
+    rmSync(devEnv);
+    let r = p.run(['rollback', 'prod', '--target=back']);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, /Cannot roll back: Compose cannot read the staged project/);
+    assert.match(r.out, /Nothing was changed\./);
+    assert.equal(indexOfLine(p.logLines(), /rm -sf back back-worker/), -1);
+    assert.equal(p.image('testapp_back:latest'), 'v2');
+
+    writeFileSync(devEnv, 'PROJECT_NAME=devapp\n');
+    r = p.run(['rollback', 'prod', '--target=back']);
+    assert.equal(r.status, 0, r.out);
+    assert.equal(p.image('testapp_back:latest'), 'v1');
+  } finally { p.cleanup(); }
+});
+
 test('manual rollback: --restore-db without a recorded backup refuses before changing anything', () => {
   const p = makeProject();
   p.seedImage('testapp_back:latest', 'v2');
